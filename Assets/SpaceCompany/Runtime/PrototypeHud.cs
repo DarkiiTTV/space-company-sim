@@ -36,6 +36,7 @@ namespace SpaceCompany.Runtime
         public FinancePanel Finance { get; private set; }
         public ResearchPanel Research { get; private set; }
         public MarketPanel Market { get; private set; }
+        public FacilitiesPanel Facilities { get; private set; }
         public MarkerLabels Markers { get; private set; }
         public StatusOverlay Status { get; private set; }
         public StartMenu Menu { get; private set; }
@@ -101,6 +102,7 @@ namespace SpaceCompany.Runtime
             Finance = Add(new FinancePanel(this));
             Research = Add(new ResearchPanel(this));
             Market = Add(new MarketPanel(this));
+            Facilities = Add(new FacilitiesPanel(this));
             TopBar = Add(new TopBar(this));
 
             Menu = new StartMenu(this);
@@ -137,7 +139,11 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the launch market. Only one big panel is open at a time.</summary>
         public void ShowMarket(bool open) => ShowCenterPanel(Market, open);
 
-        private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible;
+        /// <summary>Opens or closes the buildings. Only one big panel is open at a time.</summary>
+        public void ShowFacilities(bool open) => ShowCenterPanel(Facilities, open);
+
+        private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
+                                       Facilities.Visible;
 
         private void CloseCenterPanels()
         {
@@ -146,6 +152,7 @@ namespace SpaceCompany.Runtime
             Finance.Visible = false;
             Research.Visible = false;
             Market.Visible = false;
+            Facilities.Visible = false;
         }
 
         private void ShowCenterPanel(HudPart panel, bool open)
@@ -203,11 +210,35 @@ namespace SpaceCompany.Runtime
         {
             Game.Company.Finances.QuarterClosed += OnQuarterClosed;
             WatchMarket(Game.Market);
+            WatchFacilities(Game.Company.Facilities);
             var profile = Game.Company.Profile;
             if (profile == null) return;
             string verb = profile.PresetId != null ? "You're now running" : "Founded";
             Status.Toast($"{verb} {profile.Name}, with headquarters in {profile.HqPlace}, {profile.HqCountry}.", 8f);
         }
+
+        private Core.Buildings.Facilities _watchedFacilities;
+
+        private void WatchFacilities(Core.Buildings.Facilities facilities)
+        {
+            if (_watchedFacilities != null)
+            {
+                _watchedFacilities.Completed -= OnFacilityCompleted;
+                _watchedFacilities.Deteriorated -= OnFacilityDeteriorated;
+            }
+            _watchedFacilities = facilities;
+            if (facilities == null) return;
+            facilities.Completed += OnFacilityCompleted;
+            facilities.Deteriorated += OnFacilityDeteriorated;
+        }
+
+        private void OnFacilityCompleted(Core.Buildings.Facility f) =>
+            Status.Toast($"{f.Name} is ready at level {f.Level}. " + Core.Buildings.FacilityCatalog.Effect(f.Kind, f.Level), 8f);
+
+        private void OnFacilityDeteriorated(Core.Buildings.Facility f) =>
+            Status.Toast(f.Status == Core.Buildings.FacilityStatus.OutOfService
+                ? $"{f.Name} is out of service ({f.Condition:0}%). Repair it in Facilities."
+                : $"{f.Name} is wearing out ({f.Condition:0}%) and works less well. Repair it in Facilities.", 8f);
 
         private Core.Market.ContractMarket _watchedMarket;
 
@@ -278,6 +309,7 @@ namespace SpaceCompany.Runtime
                 if (Game.Company != null) Game.Company.Finances.QuarterClosed -= OnQuarterClosed;
             }
             WatchMarket(null);
+            WatchFacilities(null);
             if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;
             if (InputAdapter.KeyboardCaptured == _typingCheck) InputAdapter.KeyboardCaptured = null;
             if (_panelSettings != null) Destroy(_panelSettings);

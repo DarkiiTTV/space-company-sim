@@ -1,3 +1,4 @@
+using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.World;
 using UnityEngine.UIElements;
 
@@ -8,7 +9,8 @@ namespace SpaceCompany.Runtime.UI
     {
         private readonly Estimates _estimates = new Estimates();
         private readonly Label _title, _subtitle;
-        private readonly Label _boost, _inclination, _downrange, _lease;
+        private readonly Label _boost, _inclination, _downrange, _lease, _pad;
+        private readonly Button _padButton;
         private readonly Label _rocketHeader, _leo, _sso;
 
         public SiteCard(PrototypeHud hud) : base(hud, Ui.Element("panel", "card", "card--left"))
@@ -21,6 +23,7 @@ namespace SpaceCompany.Runtime.UI
             _inclination = Ui.Stat(Root, "Lowest direct inclination");
             _downrange = Ui.Stat(Root, "Downrange");
             _lease = Ui.Stat(Root, "Land lease");
+            _pad = Ui.Stat(Root, "Your launch pad");
 
             Root.Add(Ui.Element("divider"));
             _rocketHeader = Ui.Label("", "section");
@@ -30,6 +33,8 @@ namespace SpaceCompany.Runtime.UI
 
             var actions = Ui.Row("actions");
             actions.Add(Ui.Button("Plan a launch", () => Hud.ShowLaunch(true), "btn--primary"));
+            _padButton = Ui.Button("Build a pad", () => Hud.Facilities.ShowFor(Game.SelectedSite));
+            actions.Add(_padButton);
             Root.Add(actions);
         }
 
@@ -45,6 +50,13 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_inclination, $"{site.MinimumInclinationDeg:F1}\u00b0");
             Ui.SetText(_downrange, Describe(site.Downrange));
             Ui.SetText(_lease, Format.Money(site.LandCostMillions));
+            var pad = Game.Company.Facilities.PadAt(site.Id);
+            string padText;
+            if (pad == null) padText = "none";
+            else if (pad.Level == 0) padText = $"being built, ready {pad.UpgradeDoneUtc:d MMM yyyy}";
+            else padText = $"level {pad.Level}, {pad.Condition:0}%" + (pad.Status == FacilityStatus.OutOfService ? ", out of service" : "");
+            Ui.SetText(_pad, padText);
+            Ui.SetText(_padButton, pad == null ? "Build a pad" : "Facilities");
 
             var bp = Game.ActiveBlueprint;
             Ui.SetText(_rocketHeader, bp != null ? $"{bp.Name.ToUpperInvariant()} FROM HERE" : "ROCKET FROM HERE");

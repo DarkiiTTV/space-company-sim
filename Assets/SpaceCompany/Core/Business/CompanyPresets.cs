@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Research;
@@ -55,6 +56,24 @@ namespace SpaceCompany.Core.Business
         /// <summary>Size of its research team.</summary>
         public ResearchTeam Team { get; set; } = ResearchTeam.Medium;
 
+        /// <summary>Building levels at the start (game estimates of each company's scale).</summary>
+        public int FactoryLevel { get; set; } = 1;
+        public int MissionControlLevel { get; set; } = 1;
+        public int LabLevel { get; set; } = 1;
+        public int PadLevel { get; set; } = 1;
+
+        /// <summary>Sets up the company's buildings: no satellite factory (real companies start as launch providers),
+        /// and a pad at each home site.</summary>
+        public void SetUpFacilities(Facilities facilities)
+        {
+            facilities.SetLevel(FacilityKind.RocketFactory, FactoryLevel);
+            facilities.SetLevel(FacilityKind.MissionControl, MissionControlLevel);
+            facilities.SetLevel(FacilityKind.ResearchLab, LabLevel);
+            facilities.SetLevel(FacilityKind.SatelliteFactory, 0);
+            foreach (var site in HomeSiteIds) facilities.AddPad(site, PadLevel);
+            facilities.MarkStart();
+        }
+
         /// <summary>Fresh copies of the company's rockets, ready for the Hangar.</summary>
         public List<RocketBlueprint> CreateRockets() => _rockets();
 
@@ -99,6 +118,7 @@ namespace SpaceCompany.Core.Business
             {
                 KnownTech = Known(Era1(TechBranch.Satellites), Tech.MethaneEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.AutonomousDocking, Tech.CrewCapsule),
                 Team = ResearchTeam.Large,
+                FactoryLevel = 3, MissionControlLevel = 3, LabLevel = 2, PadLevel = 3,
             },
 
             new CompanyPreset("rocketlab", "Rocket Lab",
@@ -128,6 +148,7 @@ namespace SpaceCompany.Core.Business
             {
                 KnownTech = Known(Era1(TechBranch.HumanFlight, TechBranch.Satellites), Tech.CompositeTanks, Tech.AlLiTanks, Tech.ThrottleRestart),
                 Team = ResearchTeam.Medium,
+                FactoryLevel = 2, MissionControlLevel = 2,
             },
 
             new CompanyPreset("blueorigin", "Blue Origin",
@@ -157,6 +178,7 @@ namespace SpaceCompany.Core.Business
             {
                 KnownTech = Known(Era1(TechBranch.Satellites), Tech.MethaneEngines, Tech.HydrogenEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding),
                 Team = ResearchTeam.Large,
+                FactoryLevel = 3, MissionControlLevel = 2, LabLevel = 2, PadLevel = 3,
             },
 
             new CompanyPreset("firefly", "Firefly Aerospace",

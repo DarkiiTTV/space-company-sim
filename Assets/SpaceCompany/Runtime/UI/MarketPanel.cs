@@ -126,7 +126,9 @@ namespace SpaceCompany.Runtime.UI
             bool feasible = option.Exists && option.CapacityKg >= contract.PayloadKg;
             string fit;
             if (!Game.Company.CanFlyOwnRockets) fit = "Your company can't fly its own rockets yet.";
-            else if (!option.Exists) fit = "None of your rockets can reach this orbit from any launch site.";
+            else if (!option.Exists) fit = Game.Company.Facilities.PadSites().Any()
+                ? "None of your rockets can reach this orbit from your launch pads."
+                : "You have no working launch pad. Build one in Facilities.";
             else if (feasible) fit = $"{option.Rocket.Name} from {option.Site.Name} can lift {Format.Tonnes(option.CapacityKg)} to this orbit.";
             else fit = $"Too heavy for your rockets: the best, {option.Rocket.Name} from {option.Site.Name}, lifts {Format.Tonnes(option.CapacityKg)}.";
             card.Add(Ui.Label(fit, feasible ? "good" : "warn", "contract-line"));
@@ -170,13 +172,22 @@ namespace SpaceCompany.Runtime.UI
         private static double BidFor(LaunchContract contract, float share) =>
             Math.Round(contract.BudgetMillions * share, contract.BudgetMillions < 20 ? 2 : 1);
 
+        /// <summary>The company's best rocket and pad for a contract's orbit: only sites with a working pad big enough for the rocket.</summary>
         private LaunchOption BestOwnOption(LaunchContract contract)
         {
             var company = Game.Company;
             if (!company.CanFlyOwnRockets) return default;
             var rockets = Game.Blueprints.Where(b => b.IsValid && b.Stages.Count <= company.MaxStages).ToList();
             foreach (var bp in rockets) bp.Tech = company.RocketTech;
-            return LaunchCapability.Best(rockets, LaunchSiteCatalog.All, contract.AltitudeKm, contract.InclinationDeg, company.AscentLossesMps);
+            var best = default(LaunchOption);
+            foreach (var site in company.Facilities.PadSites())
+            {
+                double capTonnes = company.Facilities.PadCapacityTonnes(site);
+                var fits = rockets.Where(b => b.ToDesign().WetMassKg / 1000 + contract.PayloadKg / 1000 <= capTonnes);
+                var option = LaunchCapability.Best(fits, new[] { site }, contract.AltitudeKm, contract.InclinationDeg, company.AscentLossesMps);
+                if (option.Exists && option.CapacityKg > best.CapacityKg) best = option;
+            }
+            return best;
         }
 
         // ----- Your contracts -------------------------------------------------------------------------

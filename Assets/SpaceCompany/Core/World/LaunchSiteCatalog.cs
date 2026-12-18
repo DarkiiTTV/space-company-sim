@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SpaceCompany.Core.Geo;
 
 namespace SpaceCompany.Core.World
 {
@@ -23,5 +24,31 @@ namespace SpaceCompany.Core.World
             new LaunchSite("saxavord", "Unst, Shetland", "United Kingdom", 60.82, -0.77, DownrangeSafety.OpenSea, 45),
             new LaunchSite("naro", "Goheung", "South Korea", 34.43, 127.53, DownrangeSafety.PartialSea, 65),
         };
+
+        public static LaunchSite Get(string id)
+        {
+            foreach (var site in All)
+            {
+                if (site.Id == id) return site;
+            }
+            return null;
+        }
+
+        /// <summary>The launch site closest to a place.</summary>
+        public static LaunchSite Nearest(GeodeticPosition position)
+        {
+            LaunchSite best = null;
+            double bestM = double.MaxValue;
+            foreach (var site in All)
+            {
+                double m = GreatCircle.DistanceM(position, site.Position);
+                if (m < bestM)
+                {
+                    bestM = m;
+                    best = site;
+                }
+            }
+            return best;
+        }
     }
 }

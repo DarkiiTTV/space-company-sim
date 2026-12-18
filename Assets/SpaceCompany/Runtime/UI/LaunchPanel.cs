@@ -354,6 +354,10 @@ namespace SpaceCompany.Runtime.UI
             _maxPayloadKg = _plan.Ascent.Reachable ? PayloadCalculator.MaxPayloadKg(_plan.Rocket, _plan.Ascent.DeltaVMps) : 0;
         }
 
+        /// <summary>Factory and pad checks for the company's own rocket at the selected site.</summary>
+        private string OwnLaunchProblem(RocketBlueprint bp) =>
+            _plan == null ? null : Game.Company.OwnLaunchProblem(_plan.Site, _plan.Rocket.WetMassKg + _plan.PayloadKg, Game.Clock.NowUtc);
+
         /// <summary>A site can launch straight into inclinations between its latitude and 180 minus its latitude.</summary>
         private static bool Reaches(LaunchSite site, double inclinationDeg) =>
             inclinationDeg >= site.MinimumInclinationDeg - 0.05 && inclinationDeg <= 180 - site.MinimumInclinationDeg + 0.05;
@@ -408,6 +412,7 @@ namespace SpaceCompany.Runtime.UI
                 if (!_plan.CanReachOrbit) verdict = _plan.Problem;
                 else if (!bp.IsHired && bp.Stages.Count > company.MaxStages)
                     verdict = $"Your company can only stack {company.MaxStages} stages until it researches Fairings and staging.";
+                else if (!bp.IsHired && OwnLaunchProblem(bp) is string padProblem) verdict = padProblem;
                 else if (payloadProblem != null) verdict = payloadProblem;
                 else if (!affordable) verdict = "Not enough cash for this launch. Borrow or raise money in Finances.";
                 else
@@ -449,6 +454,7 @@ namespace SpaceCompany.Runtime.UI
             var kind = PayloadKindNow;
             if (bp == null || company.PayloadProblem(kind, _plan.PayloadKg) != null) return;
             if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
+            if (!bp.IsHired && OwnLaunchProblem(bp) != null) return;
             if (_contract != null && bp.IsHired) return;
             if (!company.CanAfford(company.LaunchTotalMillions(bp.CostMillions, kind, _plan.PayloadKg))) return;
             string name = _payloadName.value.Trim();

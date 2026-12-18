@@ -30,7 +30,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _pauseIcon;
         private readonly Label _warp;
         private readonly Label _cash;
-        private readonly NavButton _finance, _research, _market, _sites, _satellites, _hangar, _launch;
+        private readonly NavButton _finance, _research, _market, _facilities, _sites, _satellites, _hangar, _launch;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -84,6 +84,7 @@ namespace SpaceCompany.Runtime.UI
             _research = Nav(nav, UiIcon.Research, "Research", () => Hud.ShowResearch(!Hud.Research.Visible));
             _market = Nav(nav, UiIcon.Market, "Market", () => Hud.ShowMarket(!Hud.Market.Visible));
             nav.Add(Ui.Element("nav-divider"));
+            _facilities = Nav(nav, UiIcon.Facilities, "Facilities", () => Hud.ShowFacilities(!Hud.Facilities.Visible));
             _sites = Nav(nav, UiIcon.Sites, "Sites", () => Hud.Sites.Visible = !Hud.Sites.Visible);
             _satellites = Nav(nav, UiIcon.Satellites, "Satellites", () => Hud.Satellites.Visible = !Hud.Satellites.Visible);
             nav.Add(Ui.Element("nav-divider"));
@@ -149,6 +150,8 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_finance, Hud.Finance.Visible);
             SetActive(_research, Hud.Research.Visible);
             SetActive(_market, Hud.Market.Visible);
+            SetActive(_facilities, Hud.Facilities.Visible);
+            RefreshFacilities();
             SetActive(_sites, Hud.Sites.Visible);
             SetActive(_satellites, Hud.Satellites.Visible);
             SetActive(_hangar, Hud.Hangar.Visible);
@@ -228,6 +231,23 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_market.Badge, shown > 9 ? "9+" : shown.ToString());
             Ui.SetClass(_market.Badge, "nav-badge--quiet", toFly == 0);
         }
+
+        /// <summary>A dot on Facilities when a building is worn or out of service.</summary>
+        private void RefreshFacilities()
+        {
+            var facilities = Game.Company.Facilities;
+            if (facilities.Version != _facilitiesVersion || facilities != _facilitiesSeen)
+            {
+                _facilitiesVersion = facilities.Version;
+                _facilitiesSeen = facilities;
+                _facilitiesNeedRepair = facilities.All.Any(f => f.Level > 0 && f.Condition < Core.Buildings.FacilityCatalog.WornBelow);
+            }
+            Ui.Show(_facilities.Dot, _facilitiesNeedRepair);
+        }
+
+        private int _facilitiesVersion = -1;
+        private object _facilitiesSeen;
+        private bool _facilitiesNeedRepair;
 
         private static void SetActive(NavButton nav, bool active) => Ui.SetClass(nav.Button, "nav-btn--active", active);
     }

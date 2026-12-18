@@ -87,8 +87,20 @@ namespace SpaceCompany.Core.Market
             if (contract.Status != ContractStatus.Open) return "Bidding has closed.";
             if (priceMillions <= 0) return "Bid a price above zero.";
             if (priceMillions > contract.BudgetMillions + 1e-9) return "The client won't pay more than its budget.";
+            if (contract.PlayerBidMillions == null && PlayerCommitments >= PlayerContractSlots)
+            {
+                return $"Mission control can handle {PlayerContractSlots} contract{(PlayerContractSlots == 1 ? "" : "s")} at a time, " +
+                       "counting bids. Upgrade it in Facilities, or withdraw a bid.";
+            }
             return null;
         }
+
+        /// <summary>Contracts the player has won and not finished, plus open bids.</summary>
+        public int PlayerCommitments => PlayerActive.Count() + _open.Count(c => c.PlayerBidMillions != null);
+
+        /// <summary>How many contracts mission control can handle at once.</summary>
+        public int PlayerContractSlots =>
+            Buildings.FacilityCatalog.ContractSlots(_player.Facilities.WorkingLevel(Buildings.FacilityKind.MissionControl));
 
         public void PlaceBid(LaunchContract contract, double priceMillions)
         {

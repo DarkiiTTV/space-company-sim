@@ -1341,3 +1341,67 @@
 .rep-track { flex-grow: 1; height: 6px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.1); margin-right: 8px; }
 .rep-fill { height: 6px; border-radius: 3px; background-color: rgb(51, 140, 237); }
 .sc-root Label.rep-value { min-width: 24px; -unity-text-align: middle-right; -unity-font-style: bold; }
+
+/* Facilities */
+
+.facilities { width: 980px; }
+.facilities-content { max-height: 780px; }
+
+.facility-grid { flex-direction: row; flex-wrap: wrap; margin-right: -8px; }
+
+.facility-card {
+    width: 469px;
+    background-color: rgba(255, 255, 255, 0.035);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    padding: 10px 12px;
+    margin: 0 8px 8px 0;
+}
+
+.facility-head { flex-direction: row; align-items: center; }
+.sc-root Label.facility-name { font-size: 15px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.facility-detail { font-size: 12px; margin: 2px 0 6px 0; }
+
+.facility-level { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.level-pip { width: 16px; height: 6px; border-radius: 3px; margin-right: 4px; background-color: rgba(255, 255, 255, 0.12); }
+.level-pip--on { background-color: rgb(236, 142, 44); }
+.level-pip--building { background-color: rgba(236, 142, 44, 0.4); }
+.sc-root Label.facility-level-text { margin-left: 6px; font-size: 13px; -unity-font-style: bold; }
+
+.facility-condition { flex-direction: row; align-items: center; margin-bottom: 6px; }
+.condition-track { flex-grow: 1; height: 6px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.1); margin-right: 8px; }
+.condition-fill { height: 6px; border-radius: 3px; background-color: rgb(0, 168, 136); }
+.condition-fill--worn { background-color: rgb(210, 142, 5); }
+.condition-fill--out { background-color: rgb(231, 102, 36); }
+.sc-root Label.condition-value { min-width: 38px; -unity-text-align: middle-right; font-size: 13px; -unity-font-style: bold; }
+
+.sc-root Label.facility-effect { font-size: 13px; white-space: normal; margin-top: 2px; }
+
+.facility-actions { flex-direction: row; align-items: center; margin-top: 8px; }
+
+.sc-root Label.chip {
+    font-size: 11px;
+    -unity-font-style: bold;
+    padding: 2px 8px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: rgb(200, 206, 218);
+}
+
+.sc-root Label.chip--good { background-color: rgba(0, 168, 136, 0.2); color: rgb(120, 220, 190); }
+.sc-root Label.chip--worn { background-color: rgba(210, 142, 5, 0.22); color: rgb(255, 200, 110); }
+.sc-root Label.chip--out { background-color: rgba(231, 102, 36, 0.25); color: rgb(255, 160, 120); }
+.sc-root Label.chip--building { background-color: rgba(51, 140, 237, 0.22); color: rgb(150, 195, 250); }
+
+.facility-newpad { flex-direction: row; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.sc-root Label.newpad-label { margin-right: 8px; }
+.newpad-dropdown { width: 260px; margin-right: 8px; }
+.sc-root Label.newpad-note { width: 100%; font-size: 12px; margin-top: 4px; }
+.facility-newpad .unity-base-field__input {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    padding: 3px 8px;
+}
+.facility-newpad .unity-base-popup-field__text { color: rgb(226, 231, 240); font-size: 14px; }

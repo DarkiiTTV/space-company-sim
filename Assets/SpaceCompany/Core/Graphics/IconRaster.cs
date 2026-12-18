@@ -18,6 +18,8 @@ namespace SpaceCompany.Core.Graphics
         Satellites,
         Hangar,
         Launch,
+        Facilities,
+        Save,
     }
 
     /// <summary>
@@ -92,6 +94,10 @@ namespace SpaceCompany.Core.Graphics
                     return Hangar(p);
                 case UiIcon.Launch:
                     return Rocket(Rotate(p, Math.PI / 4));
+                case UiIcon.Facilities:
+                    return Factory(p);
+                case UiIcon.Save:
+                    return Floppy(p);
                 default:
                     return 1;
             }
@@ -176,6 +182,34 @@ namespace SpaceCompany.Core.Graphics
             double window = Circle(p - new V2(0, 0.24), 0.1);
             double flame = Ellipse(p - new V2(0, -0.78), 0.11, 0.17);
             return Math.Min(Math.Max(Math.Min(body, fins), -window), flame);
+        }
+
+        private static double Factory(V2 p)
+        {
+            // Walls with a saw-tooth roof, and a chimney on the left.
+            double walls = Box(p, new V2(0, -0.45), 0.9, 0.38, 0.04);
+            double roof = 1e9;
+            for (int i = 0; i < 3; i++)
+            {
+                double x0 = -0.9 + i * 0.6;
+                roof = Math.Min(roof, Polygon(p, new V2(x0, -0.1), new V2(x0 + 0.6, -0.1), new V2(x0 + 0.6, 0.28)));
+            }
+            double chimney = Box(p, new V2(-0.7, 0.3), 0.12, 0.48, 0.02);
+            double building = Math.Min(Math.Min(walls, roof), chimney);
+            double windows = 1e9;
+            for (int i = 0; i < 3; i++) windows = Math.Min(windows, Box(p, new V2(-0.55 + i * 0.55, -0.42), 0.13, 0.13, 0.02));
+            return Math.Max(building, -windows);
+        }
+
+        private static double Floppy(V2 p)
+        {
+            // A disk: body with a cut corner, a shutter at the top and a label below.
+            double body = Math.Max(Box(p, new V2(0, 0), 0.82, 0.82, 0.1), (p.X + p.Y) / Math.Sqrt(2) - 0.9);
+            double shutter = Box(p, new V2(-0.05, 0.52), 0.42, 0.26, 0.04);
+            double slot = Box(p, new V2(0.16, 0.52), 0.09, 0.16, 0.02);
+            double label = Box(p, new V2(0, -0.38), 0.58, 0.36, 0.06);
+            double cut = Math.Min(Math.Max(shutter, -slot), label);
+            return Math.Max(body, -(cut + 0.0));
         }
 
         // ----- Shapes -------------------------------------------------------------------------------

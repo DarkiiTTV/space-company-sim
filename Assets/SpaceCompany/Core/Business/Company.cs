@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.World;
 
 namespace SpaceCompany.Core.Business
 {
@@ -44,12 +46,15 @@ namespace SpaceCompany.Core.Business
         private readonly RecurringItem _researchSalaries;
         private RocketTech _rocketTech;
         private int _rocketTechVersion = -1;
+        private int _rocketTechFacilities = -1;
         private bool _rocketTechPriced;
 
-        /// <summary>A launch provider with only cash: no staff, research team, assets, debt or history.</summary>
+        /// <summary>A launch provider with only cash: no staff, research team, buildings, assets, debt or history.</summary>
         public Company(string name, double startingFundsMillions)
             : this(name, new FinancialStart { CashMillions = startingFundsMillions }.Create(DefaultStartUtc), team: ResearchTeam.None)
         {
+            foreach (var kind in FacilityCatalog.HeadquartersKinds) Facilities.SetLevel(kind, 0);
+            Facilities.MarkStart();
         }
 
         /// <param name="knownTech">Starting knowledge; the company type's own list when null.</param>
@@ -68,9 +73,41 @@ namespace SpaceCompany.Core.Business
             _researchSalaries = new RecurringItem("Research team", LedgerCategory.Research,
                 ResearchTeamInfo.CostPerMonthMillions(Research.Team));
             Finances.AddRecurring(_researchSalaries);
-            Finances.MonthClosed += _ => Research.AddScience(ResearchTeamInfo.SciencePerMonth(Research.Team));
+            Finances.MonthClosed += _ => Research.AddScience(ResearchTeamInfo.SciencePerMonth(Research.Team) *
+                                                             FacilityCatalog.ScienceMultiplier(Facilities.WorkingLevel(FacilityKind.ResearchLab)));
             _startingTech = new HashSet<string>(Research.Known);
+
+            Facilities = new Facilities(Finances);
+            foreach (var (kind, level) in DefaultFacilities(focus)) Facilities.SetLevel(kind, level);
+            Facilities.MarkStart();
         }
+
+        /// <summary>Buildings each company type starts with at headquarters. Pads are placed when the company is founded.</summary>
+        public static IEnumerable<(FacilityKind kind, int level)> DefaultFacilities(CompanyFocus focus)
+        {
+            yield return (FacilityKind.ResearchLab, 1);
+            switch (focus)
+            {
+                case CompanyFocus.LaunchProvider:
+                    yield return (FacilityKind.RocketFactory, 1);
+                    yield return (FacilityKind.MissionControl, 1);
+                    break;
+                case CompanyFocus.SatelliteManufacturer:
+                    yield return (FacilityKind.SatelliteFactory, 1);
+                    yield return (FacilityKind.MissionControl, 1);
+                    break;
+                case CompanyFocus.SatelliteOperator:
+                case CompanyFocus.EarthObservation:
+                    yield return (FacilityKind.MissionControl, 1);
+                    break;
+                case CompanyFocus.PropulsionMaker:
+                    yield return (FacilityKind.RocketFactory, 1);
+                    break;
+            }
+        }
+
+        /// <summary>Launch pads, factories, the research lab and mission control.</summary>
+        public Facilities Facilities { get; }
 
         /// <summary>
         /// True for real companies: their rockets are already tuned to real performance and prices, so the
@@ -101,6 +138,7 @@ namespace SpaceCompany.Core.Business
         {
             Finances.Advance(nowUtc);
             Research.Advance(nowUtc);
+            Facilities.Advance(nowUtc);
         }
 
         public void SetResearchTeam(ResearchTeam team)
@@ -156,8 +194,10 @@ namespace SpaceCompany.Core.Business
         {
             get
             {
-                if (_rocketTech != null && _rocketTechVersion == Research.Version && _rocketTechPriced == RealRocketsPricedIn) return _rocketTech;
+                if (_rocketTech != null && _rocketTechVersion == Research.Version && _rocketTechPriced == RealRocketsPricedIn &&
+                    _rocketTechFacilities == Facilities.Version) return _rocketTech;
                 _rocketTechPriced = RealRocketsPricedIn;
+                _rocketTechFacilities = Facilities.Version;
                 var info = FocusInfo;
                 _rocketTechVersion = Research.Version;
                 System.Func<string, bool> now = Research.Knows;
@@ -169,6 +209,8 @@ namespace SpaceCompany.Core.Business
                     TankCostMultiplier = TankCost(now) / (priced ? TankCost(start) : 1),
                     EngineCostMultiplier = priced ? 1 : info.EngineCostMultiplier,
                     LaunchOperationsMultiplier = priced ? 1 : info.LaunchOperationsMultiplier,
+                    ProductionCostMultiplier = FacilityCatalog.RocketCostMultiplier(Facilities.WorkingLevel(FacilityKind.RocketFactory)) /
+                                               (priced ? FacilityCatalog.RocketCostMultiplier(Facilities.StartLevel(FacilityKind.RocketFactory)) : 1),
                 };
                 return _rocketTech;
             }
@@ -205,7 +247,22 @@ namespace SpaceCompany.Core.Business
         }
 
         public double SatelliteCostMillions(PayloadKind kind, double massKg) =>
-            SatelliteEconomics.BuildCostMillions(kind, massKg) * (kind == PayloadKind.TestMass ? 1 : FocusInfo.SatelliteCostMultiplier);
+            SatelliteEconomics.BuildCostMillions(kind, massKg) * (kind == PayloadKind.TestMass ? 1 : FocusInfo.SatelliteCostMultiplier *
+                FacilityCatalog.SatelliteCostMultiplier(Facilities.WorkingLevel(FacilityKind.SatelliteFactory)));
+
+        /// <summary>Why the company's own rocket can't fly from this site right now, or null if it can.</summary>
+        public string OwnLaunchProblem(LaunchSite site, double liftoffKg, DateTime nowUtc)
+        {
+            if (!CanFlyOwnRockets) return "Your company can fly its own rockets once it researches Telemetry and range safety.";
+            var factory = Facilities.Get(FacilityKind.RocketFactory);
+            if (factory.WorkingLevel <= 0)
+            {
+                return factory.Level > 0
+                    ? $"Your rocket factory is out of service ({factory.Condition:0}%). Repair it in Facilities."
+                    : "You need a rocket factory to build your own rockets. Build one in Facilities.";
+            }
+            return Facilities.PadProblem(site, liftoffKg, nowUtc);
+        }
 
         /// <summary>Monthly service income for a new satellite, with the company's strengths and ground network.</summary>
         public double SatelliteIncomeMillions(PayloadKind kind, double massKg)
@@ -231,10 +288,16 @@ namespace SpaceCompany.Core.Business
         /// Pays for a launch and the payload it carries, and records it. A satellite goes on the balance sheet as an
         /// asset and earns service income; a test mass is simply a cost. Every flight adds science.
         /// </summary>
+        /// <param name="ownRocket">The company's own rocket: it needs a working factory and a free pad at the site, and wears the pad.</param>
         public LaunchRecord RecordLaunch(LaunchPlan plan, string rocketName, string payloadName, double rocketCostMillions,
-            PayloadKind kind = PayloadKind.TestMass)
+            PayloadKind kind = PayloadKind.TestMass, bool ownRocket = false)
         {
             if (!plan.CanReachOrbit) throw new InvalidOperationException(plan.Problem);
+            if (ownRocket)
+            {
+                string padProblem = OwnLaunchProblem(plan.Site, plan.Rocket.WetMassKg + plan.PayloadKg, plan.LaunchUtc);
+                if (padProblem != null) throw new InvalidOperationException(padProblem);
+            }
             string problem = PayloadProblem(kind, plan.PayloadKg);
             if (problem != null) throw new InvalidOperationException(problem);
             double total = LaunchTotalMillions(rocketCostMillions, kind, plan.PayloadKg);
@@ -260,6 +323,7 @@ namespace SpaceCompany.Core.Business
             var record = new LaunchRecord(_launches.Count + 1, rocketName, plan.Site.Name, payloadName, plan.LaunchUtc,
                 total, success: true);
             _launches.Add(record);
+            if (ownRocket) Facilities.UsePad(plan.Site, plan.LaunchUtc);
             return record;
         }
     }

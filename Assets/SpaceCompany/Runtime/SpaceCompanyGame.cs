@@ -202,7 +202,7 @@ namespace SpaceCompany.Runtime
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
             plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));
             if (contract != null) kind = PayloadKind.Customer;
-            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired);
             if (contract != null) Market.CompletePlayerContract(contract, Clock.NowUtc);
             string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
             var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot);
@@ -248,16 +248,15 @@ namespace SpaceCompany.Runtime
             if (_headquarters != null) _headquarters.gameObject.SetActive(false);
         }
 
-        /// <summary>The company's main launch site, for a real company; null for a start-up.</summary>
+        /// <summary>The site of the company's first launch pad, or null if it has none.</summary>
         public LaunchSite HomeSite
         {
             get
             {
-                var preset = Company?.PresetId != null ? CompanyPresets.Get(Company.PresetId) : null;
-                if (preset == null || preset.HomeSiteIds.Count == 0) return null;
-                foreach (var site in LaunchSiteCatalog.All)
+                if (Company == null) return null;
+                foreach (var pad in Company.Facilities.Pads)
                 {
-                    if (site.Id == preset.HomeSiteIds[0]) return site;
+                    if (pad.Site != null) return pad.Site;
                 }
                 return null;
             }
@@ -269,16 +268,24 @@ namespace SpaceCompany.Runtime
             var info = CompanyFocusInfo.Get(focus);
             var finances = StartingCapitalInfo.FinancialStart(capital);
             finances.Assets.AddRange(info.Assets);
-            StartCompany(profile, finances, info.CreateRockets(), focus, null, null);
+            StartCompany(profile, finances, info.CreateRockets(), focus, null, null, facilities =>
+            {
+                // A launch company starts with a small pad at the launch site nearest its headquarters.
+                if (focus == CompanyFocus.LaunchProvider)
+                {
+                    facilities.AddPad(LaunchSiteCatalog.Nearest(profile.Headquarters).Id, 1);
+                    facilities.MarkStart();
+                }
+            });
         }
 
         /// <summary>Starts the game running a real company.</summary>
         public void TakeOver(CompanyPreset preset) =>
             StartCompany(preset.CreateProfile(), preset.CreateFinances(), preset.CreateRockets(),
-                CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team);
+                CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team, preset.SetUpFacilities);
 
         private void StartCompany(CompanyProfile profile, FinancialStart finances, List<RocketBlueprint> rockets,
-            CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team)
+            CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team, Action<Core.Buildings.Facilities> setUpFacilities)
         {
             var books = finances.Create(Clock.NowUtc, seed: Environment.TickCount);
             Company = new Company(profile.Name, books, focus, knownTech, team)
@@ -286,6 +293,7 @@ namespace SpaceCompany.Runtime
                 Profile = profile,
                 RealRocketsPricedIn = profile.PresetId != null,
             };
+            setUpFacilities?.Invoke(Company.Facilities);
             Company.Research.Completed += OnResearchCompleted;
             Market = new ContractMarket(Company, Clock.NowUtc, Environment.TickCount, RivalCatalog.Create(profile.PresetId),
                 RivalCatalog.StartingReputation(profile.PresetId));

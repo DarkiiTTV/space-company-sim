@@ -37,6 +37,12 @@ programs, all on a realistic 3D globe.
   (the client's satellite goes up on your rocket; you pay only for the rocket). The Rivals tab shows each
   company's rockets, launches this year, contracts won, backlog and reputation. Rivals are the real
   companies you didn't pick plus three fictional ones; their prices and launch rates are game estimates
+- **Facilities**: launch pads at launch sites, and a rocket factory, satellite factory, research lab and
+  mission control at headquarters, each with 3 levels. Building and upgrading cost money and take months.
+  Your own rockets need a pad at the site (bigger pads take heavier rockets and turn around faster); the
+  factories cut build costs, the lab makes more science and mission control handles more contracts at once.
+  Every building costs monthly upkeep and wears out (pads also with each launch): below 60% it works a level
+  lower, below 30% it stops until repaired. Switch maintenance off to save upkeep at the cost of faster wear
 - **Finances**: cash, debt, net worth, valuation, credit rating and your ownership stake; quarterly
   revenue and costs chart, monthly cash and net worth chart, quarterly reports (income and cash flow),
   balance sheet with depreciating assets, loans from lenders (rate depends on your rating, repay early

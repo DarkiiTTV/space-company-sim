@@ -246,6 +246,7 @@ namespace SpaceCompany.Tests
                 {
                     RealRocketsPricedIn = true,
                 };
+                preset.SetUpFacilities(company.Facilities);
                 Assert.That(company.MaxSatelliteKg, Is.EqualTo(0), preset.Name + " has no satellite know-how");
                 Assert.That(company.PayloadProblem(PayloadKind.Communications, 100), Is.Not.Null);
                 Assert.That(company.RocketTech.IsBaseline, Is.True, preset.Name + " rockets stay as tuned");
@@ -274,7 +275,7 @@ namespace SpaceCompany.Tests
             double cash = company.FundsMillions;
             company.Advance(Company.DefaultStartUtc.AddMonths(4));
             Assert.That(company.Research.Science, Is.EqualTo(science));
-            Assert.That(company.FundsMillions, Is.EqualTo(cash).Within(1e-9));
+            Assert.That(company.FundsMillions, Is.EqualTo(cash - company.Facilities.MonthlyUpkeepMillions).Within(1e-9));
         }
 
         [Test]

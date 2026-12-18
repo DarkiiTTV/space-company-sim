@@ -105,7 +105,7 @@ namespace SpaceCompany.Core.Rockets
         public string Provider { get; set; }
 
         public double CostMillions => HirePriceMillions
-            ?? Stages.Sum(s => s.Cost(Tech)) + LaunchOperationsMillions * Tech.LaunchOperationsMultiplier;
+            ?? (Stages.Sum(s => s.Cost(Tech)) + LaunchOperationsMillions * Tech.LaunchOperationsMultiplier) * Tech.ProductionCostMultiplier;
 
         public IEnumerable<string> ValidationErrors()
         {
