@@ -11,13 +11,19 @@ namespace SpaceCompany.Core.Rockets
         Methalox,
         /// <summary>Liquid hydrogen and liquid oxygen: highest efficiency, bulky tanks.</summary>
         Hydrolox,
+        /// <summary>Propane and liquid oxygen: denser and colder-stored than kerosene, simple to handle.</summary>
+        Propalox,
     }
 
-    /// <summary>An engine model the player can put on a stage. Names and numbers are original.</summary>
+    /// <summary>
+    /// An engine model the player can put on a stage. Generic engines (no <see cref="Maker"/>) have
+    /// original names and are open to every company; real engines belong to their real-world maker.
+    /// </summary>
     public sealed class EngineModel
     {
         public EngineModel(string id, string name, PropellantType propellant, double thrustSeaLevelN, double thrustVacuumN,
-            double ispSeaLevelS, double ispVacuumS, double massKg, double costMillions, string description)
+            double ispSeaLevelS, double ispVacuumS, double massKg, double costMillions, string description,
+            string maker = null)
         {
             Id = id;
             Name = name;
@@ -29,6 +35,7 @@ namespace SpaceCompany.Core.Rockets
             MassKg = massKg;
             CostMillions = costMillions;
             Description = description;
+            Maker = maker;
         }
 
         public string Id { get; }
@@ -41,6 +48,12 @@ namespace SpaceCompany.Core.Rockets
         public double MassKg { get; }
         public double CostMillions { get; }
         public string Description { get; }
+
+        /// <summary>Id of the company preset that builds this engine, or null for a generic engine anyone can use.</summary>
+        public string Maker { get; }
+
+        /// <summary>Whether a company started from <paramref name="presetId"/> (null for a custom start-up) may use it.</summary>
+        public bool AvailableTo(string presetId) => Maker == null || Maker == presetId;
 
         /// <summary>Vacuum-optimised engines have no useful thrust at sea level and can't be used on a first stage.</summary>
         public bool IsVacuumOnly => ThrustSeaLevelN <= 0;
@@ -64,7 +77,41 @@ namespace SpaceCompany.Core.Rockets
                 "Large methane engine for heavy boosters."),
             new EngineModel("tempest-v", "Tempest-V", PropellantType.Methalox, 0, 2_500_000, 0, 375, 1_900, 3.6,
                 "Tempest with a vacuum nozzle."),
+
+            // Real engines, for the real-company starts. Thrust and Isp are approximate public figures;
+            // masses that aren't published and all costs are game estimates.
+            new EngineModel("merlin-1d", "Merlin 1D", PropellantType.Kerolox, 845_000, 914_000, 282, 311, 470, 1.0,
+                "SpaceX's kerosene booster engine; nine of them power a Falcon 9 first stage.", "spacex"),
+            new EngineModel("merlin-vac", "Merlin Vacuum", PropellantType.Kerolox, 0, 981_000, 0, 348, 490, 1.5,
+                "Merlin with a large vacuum nozzle for the Falcon 9 second stage.", "spacex"),
+            new EngineModel("rutherford", "Rutherford", PropellantType.Kerolox, 24_900, 26_000, 303, 311, 35, 0.15,
+                "Rocket Lab's small 3D-printed engine with battery-driven electric pumps.", "rocketlab"),
+            new EngineModel("rutherford-vac", "Rutherford Vacuum", PropellantType.Kerolox, 0, 25_800, 0, 343, 40, 0.2,
+                "Rutherford with a vacuum nozzle for Electron's second stage.", "rocketlab"),
+            new EngineModel("be-4", "BE-4", PropellantType.Methalox, 2_400_000, 2_650_000, 310, 340, 2_100, 4.0,
+                "Blue Origin's big methane engine; seven lift New Glenn.", "blueorigin"),
+            new EngineModel("be-3u", "BE-3U", PropellantType.Hydrolox, 0, 710_000, 0, 445, 900, 4.5,
+                "Blue Origin's hydrogen upper-stage engine.", "blueorigin"),
+            new EngineModel("reaver", "Reaver", PropellantType.Kerolox, 184_000, 201_000, 296, 311, 220, 0.4,
+                "Firefly's kerosene booster engine; four power the Alpha first stage.", "firefly"),
+            new EngineModel("lightning", "Lightning", PropellantType.Kerolox, 0, 70_100, 0, 322, 120, 0.5,
+                "Firefly's upper-stage engine for Alpha.", "firefly"),
+            new EngineModel("aquila", "Aquila", PropellantType.Propalox, 75_000, 84_000, 290, 320, 150, 0.35,
+                "Isar Aerospace's propane engine; nine on the Spectrum first stage.", "isar"),
+            new EngineModel("aquila-vac", "Aquila Vacuum", PropellantType.Propalox, 0, 94_000, 0, 340, 170, 0.45,
+                "Aquila with a vacuum nozzle for Spectrum's second stage.", "isar"),
         };
+
+        /// <summary>Engines a company may use: the generic ones plus its own real engines.</summary>
+        public static IReadOnlyList<EngineModel> AvailableTo(string presetId)
+        {
+            var list = new List<EngineModel>();
+            foreach (var e in All)
+            {
+                if (e.AvailableTo(presetId)) list.Add(e);
+            }
+            return list;
+        }
 
         public static EngineModel Get(string id)
         {

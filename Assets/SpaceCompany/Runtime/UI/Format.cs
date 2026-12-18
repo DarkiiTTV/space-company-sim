@@ -5,8 +5,33 @@ namespace SpaceCompany.Runtime.UI
         public static string Tonnes(double kg) =>
             kg <= 0 ? "none" : (kg >= 10_000 ? $"{kg / 1000:N1} t" : $"{kg:N0} kg");
 
-        public static string Money(double millions) =>
-            System.Math.Abs(millions) >= 1000 ? $"${millions / 1000:N2}B" : $"${millions:N1}M";
+        public static string Money(double millions)
+        {
+            string sign = millions < 0 ? "-" : "";
+            double m = System.Math.Abs(millions);
+            if (m >= 1_000_000) return $"{sign}${m / 1_000_000:N2}T";
+            if (m >= 1000) return $"{sign}${m / 1000:N2}B";
+            return $"{sign}${m:N1}M";
+        }
+
+        /// <summary>Short money for chart axes: $250M, $1.2B, $2T.</summary>
+        public static string MoneyShort(double millions)
+        {
+            string sign = millions < 0 ? "-" : "";
+            double m = System.Math.Abs(millions);
+            if (m >= 1_000_000) return $"{sign}${Trim(m / 1_000_000)}T";
+            if (m >= 1000) return $"{sign}${Trim(m / 1000)}B";
+            if (m >= 1 || m == 0) return $"{sign}${Trim(m)}M";
+            return $"{sign}${m * 1000:0}k";
+        }
+
+        /// <summary>A signed change, such as +$12.0M or -$3.1B.</summary>
+        public static string Change(double millions) => (millions >= 0 ? "+" : "") + Money(millions);
+
+        public static string Percent(double percent) =>
+            percent >= 10 || percent == 0 ? $"{percent:0.#}%" : $"{percent:0.##}%";
+
+        private static string Trim(double v) => v >= 100 ? v.ToString("0") : v >= 10 ? v.ToString("0.#") : v.ToString("0.##");
 
         public static string Duration(double seconds)
         {

@@ -627,3 +627,301 @@
 }
 
 .sc-root Label.globe-hint-text { font-size: 16px; color: rgb(255, 214, 160); }
+
+.sc-root Label.wrap { white-space: normal; }
+
+/* Real-company starts */
+
+.unity-button.company-option {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 10px;
+    margin: 0 0 6px 0;
+    border-width: 2px;
+    border-color: rgba(0, 0, 0, 0);
+    border-radius: 10px;
+    -unity-text-align: middle-left;
+}
+
+.unity-button.company-option--selected {
+    border-color: rgb(236, 142, 44);
+    background-color: rgba(236, 142, 44, 0.14);
+}
+
+.company-option-logo { width: 44px; height: 44px; margin-right: 12px; flex-shrink: 0; }
+.company-option-text { flex-grow: 1; flex-shrink: 1; }
+.sc-root Label.company-option-name { font-size: 15px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.company-option-detail { font-size: 12px; white-space: normal; }
+.logo-preview--small { width: 96px; height: 96px; }
+.sc-root Label.preset-note { font-size: 12px; margin-top: 8px; }
+
+.sc-root Label.funds--negative { color: rgb(241, 138, 89); }
+
+/* Finances */
+
+.finance { width: 960px; }
+.finance-content { max-height: 800px; }
+
+.finance-alert {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 12px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: rgba(241, 138, 89, 0.6);
+    background-color: rgba(241, 138, 89, 0.12);
+}
+
+.sc-root Label.finance-alert-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    margin-right: 10px;
+    background-color: rgb(241, 138, 89);
+    color: rgb(24, 18, 10);
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.sc-root Label.finance-alert-text { white-space: normal; flex-shrink: 1; }
+.sc-root Label.finance-footnote { font-size: 12px; margin: 6px 0 4px 0; white-space: normal; }
+.sc-root Label.finance-note { font-size: 12px; margin-top: 6px; white-space: normal; }
+
+.tile-grid { flex-direction: row; flex-wrap: wrap; margin-bottom: 4px; }
+
+.stat-tile {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 140px;
+    margin: 0 8px 8px 0;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.sc-root Label.stat-tile-label { font-size: 12px; color: rgb(140, 151, 170); }
+.sc-root Label.stat-tile-value { font-size: 21px; -unity-font-style: bold; color: rgb(246, 248, 252); margin: 2px 0; }
+.sc-root Label.stat-tile-value-small { font-size: 15px; -unity-font-style: bold; color: rgb(246, 248, 252); white-space: normal; }
+.sc-root Label.stat-tile-delta { font-size: 12px; color: rgb(140, 151, 170); white-space: normal; }
+.sc-root Label.delta--good { color: rgb(10, 172, 35); }
+.sc-root Label.delta--bad { color: rgb(241, 138, 89); }
+
+/* Charts */
+
+.chart-card {
+    padding: 10px 12px 8px 12px;
+    margin: 0 8px 10px 0;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.03);
+}
+
+.chart-card-header { flex-direction: row; align-items: center; }
+.sc-root Label.chart-title { font-size: 15px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.chart-caption { font-size: 12px; margin: 2px 0 8px 0; white-space: normal; }
+.sc-root Label.chart-empty { font-size: 12px; margin-top: 4px; }
+
+.chart-legend { flex-direction: row; align-items: center; }
+.chart-legend-item { flex-direction: row; align-items: center; margin-left: 14px; }
+.chart-swatch { width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; flex-shrink: 0; }
+.sc-root Label.chart-legend-text { font-size: 12px; color: rgb(200, 206, 218); }
+
+.chart { position: relative; }
+.chart--bars { height: 210px; }
+.chart--lines { height: 190px; }
+.chart-body { flex-direction: row; flex-grow: 1; }
+.chart-y-labels { width: 58px; position: relative; flex-shrink: 0; margin-bottom: 20px; }
+
+.sc-root Label.chart-axis-label {
+    position: absolute;
+    right: 8px;
+    translate: 0 50%;
+    font-size: 11px;
+    color: rgb(120, 132, 152);
+    -unity-text-align: middle-right;
+}
+
+.chart-plot-column { flex-grow: 1; }
+.chart-plot { flex-grow: 1; position: relative; }
+
+.chart-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.chart-groups { flex-direction: row; }
+
+.chart-group {
+    flex-grow: 1;
+    flex-basis: 0;
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-end;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+}
+
+.chart-group--hover { background-color: rgba(255, 255, 255, 0.05); }
+
+.chart-bar {
+    width: 20px;
+    margin: 0 1px;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+}
+
+.chart-bar--faded { opacity: 0.45; }
+
+.chart-grid-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
+.chart-grid-line--zero { background-color: rgba(255, 255, 255, 0.28); }
+
+.chart-x-labels { flex-direction: row; height: 20px; flex-shrink: 0; }
+.chart-x-labels--line { position: relative; }
+
+.sc-root Label.chart-x-label {
+    flex-grow: 1;
+    flex-basis: 0;
+    font-size: 11px;
+    color: rgb(140, 151, 170);
+    -unity-text-align: middle-center;
+}
+
+.sc-root Label.chart-x-label--faded { color: rgb(100, 110, 128); }
+
+.sc-root Label.chart-x-label--line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    flex-grow: 0;
+    translate: -50% 0;
+}
+
+.chart-estimate-band {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background-color: rgba(255, 255, 255, 0.035);
+}
+
+.sc-root Label.chart-estimate-label { font-size: 11px; color: rgb(120, 132, 152); margin: 4px 6px; }
+
+.chart-crosshair {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background-color: rgba(255, 255, 255, 0.35);
+}
+
+.chart-dot {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    border-width: 2px;
+    border-color: rgb(12, 16, 26);
+}
+
+.chart-tooltip {
+    position: absolute;
+    top: 4px;
+    min-width: 180px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.1);
+    background-color: rgba(20, 26, 38, 0.97);
+}
+
+.sc-root Label.chart-tooltip-title { font-size: 12px; -unity-font-style: bold; color: rgb(246, 248, 252); margin-bottom: 4px; }
+.chart-tooltip-row { flex-direction: row; align-items: center; margin-top: 2px; }
+.sc-root Label.chart-tooltip-name { font-size: 12px; color: rgb(200, 206, 218); flex-grow: 1; margin-right: 12px; }
+.sc-root Label.chart-tooltip-value { font-size: 12px; -unity-font-style: bold; -unity-text-align: middle-right; }
+
+/* Quarterly report table */
+
+.report-table { margin: 0 8px 4px 0; }
+
+.report-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 3px 4px;
+    border-bottom-width: 1px;
+    border-color: rgba(255, 255, 255, 0.04);
+}
+
+.report-row--section { border-bottom-width: 0; }
+.sc-root Label.report-name { width: 230px; flex-shrink: 0; color: rgb(200, 206, 218); }
+.sc-root Label.report-cell { flex-grow: 1; flex-basis: 0; -unity-text-align: middle-right; }
+.sc-root Label.report-cell--open { color: rgb(170, 180, 196); }
+.report-row--head .unity-label { font-size: 12px; -unity-font-style: bold; color: rgb(140, 151, 170); }
+.report-row--total .unity-label { -unity-font-style: bold; }
+.report-row--result { background-color: rgba(255, 255, 255, 0.04); border-radius: 6px; }
+.report-row--result .unity-label { -unity-font-style: bold; color: rgb(246, 248, 252); }
+
+.transaction-row { flex-direction: row; align-items: center; padding: 2px 0; }
+.sc-root Label.transaction-date { width: 110px; font-size: 12px; }
+.sc-root Label.transaction-note { flex-grow: 1; flex-shrink: 1; overflow: hidden; }
+.sc-root Label.transaction-category { width: 160px; font-size: 12px; }
+.sc-root Label.transaction-amount { width: 110px; -unity-text-align: middle-right; -unity-font-style: bold; }
+
+/* Balance sheet */
+
+.balance-columns { flex-direction: row; align-items: flex-start; }
+.balance-column { flex-grow: 1; flex-basis: 0; margin-right: 8px; }
+.asset-row { margin-bottom: 4px; }
+.sc-root Label.asset-detail { font-size: 12px; white-space: normal; margin-bottom: 2px; }
+
+.stat-row--total {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top-width: 1px;
+    border-color: rgba(255, 255, 255, 0.1);
+}
+
+.stat-row--total .unity-label { -unity-font-style: bold; color: rgb(246, 248, 252); }
+
+/* Loans and investors */
+
+.rating-card { flex-direction: row; align-items: center; }
+
+.sc-root Label.rating-letter {
+    width: 110px;
+    font-size: 40px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    color: rgb(246, 248, 252);
+}
+
+.rating-text { flex-grow: 1; flex-shrink: 1; }
+.offer-row { flex-direction: row; align-items: center; }
+.offer-info { flex-grow: 1; flex-shrink: 1; margin-right: 10px; }
+.offer-info .unity-label { white-space: normal; }
+.sc-root Label.offer-title { -unity-font-style: bold; color: rgb(246, 248, 252); margin-bottom: 2px; }
+
+.owner-row { flex-direction: row; align-items: center; padding: 3px 0; }
+.sc-root Label.owner-name { width: 260px; flex-shrink: 0; }
+.sc-root Label.owner-name--you { width: 260px; flex-shrink: 0; -unity-font-style: bold; color: rgb(246, 248, 252); }
+
+.owner-track {
+    flex-grow: 1;
+    height: 8px;
+    margin: 0 12px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+.owner-fill { height: 100%; border-radius: 4px; background-color: rgba(200, 206, 218, 0.5); }
+.owner-fill--you { background-color: rgb(51, 140, 237); }
+.sc-root Label.owner-percent { width: 64px; -unity-text-align: middle-right; -unity-font-style: bold; }

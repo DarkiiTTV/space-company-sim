@@ -52,7 +52,7 @@ namespace SpaceCompany.Runtime.UI
             }
 
             var hq = Game.HeadquartersMarker;
-            if (hq != null) Place(cam, panel, hq, Game.Company.Name + " HQ", true, "marker-label--hq", false, 22);
+            if (hq != null && hq.gameObject.activeInHierarchy) Place(cam, panel, hq, Game.Company.Name + " HQ", true, "marker-label--hq", false, 22);
 
             // Drop labels whose marker has gone (for example a rocket that reached orbit).
             _stale.Clear();

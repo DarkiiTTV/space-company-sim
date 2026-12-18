@@ -12,6 +12,13 @@ programs, all on a realistic 3D globe.
 
 - Start menu: found your company with a name, a logo (badge, symbol and colours) and headquarters you
   place by clicking the globe; pick your starting money. The HQ shows on the globe with your logo
+- Or run a real company: SpaceX (Falcon 9), Rocket Lab (Electron), Blue Origin (New Glenn), Firefly
+  Aerospace (Alpha) or Isar Aerospace (Spectrum), each with its real headquarters, launch sites and
+  engines. Logos are generic stand-ins and the money figures are rough game estimates, not real financial data
+- **Finances**: cash, debt, net worth, valuation, credit rating and your ownership stake; quarterly
+  revenue and costs chart, monthly cash and net worth chart, quarterly reports (income and cash flow),
+  balance sheet with depreciating assets, loans from lenders (rate depends on your rating, repay early
+  any time) and investor offers that trade shares for cash
 - Country borders drawn on the globe (toggle in the status bar), your home country outlined, and the
   country under the cursor shown at the bottom
 - Real 3D Earth with terrain and satellite imagery streamed from Cesium ion
@@ -21,11 +28,13 @@ programs, all on a realistic 3D globe.
   inclination it can reach, and how much the starter rocket can carry to low orbit and sun-synchronous orbit
 - 4 demo satellites on real Keplerian orbits, with orbit lines and ground tracks
 - **Hangar**: design rockets from stages, choosing engines (7 original models across kerosene, methane and
-  hydrogen), engine counts and propellant; delta-v, thrust-to-weight, cost and payload update live
+  hydrogen, plus your real company's own engines), engine counts and propellant; delta-v,
+  thrust-to-weight, cost and payload update live
 - **Launch planner**: pick a site, rocket, target orbit (altitude and inclination, with presets for
   lowest, 51.6°, polar and sun-synchronous) and payload; see whether it reaches orbit, then pay and launch.
   The climb is animated and the payload joins your satellites in the right orbit over the launch site
-- Company funds: start with $250M; every launch costs the rocket's build and launch price
+- Every launch pays for the rocket and the satellite it carries; your satellites then earn a monthly
+  service income (placeholder numbers until contracts arrive) and lose book value over 10 years
 - Interface built with UI Toolkit: sharp text at any resolution, a slim top bar, cards that only appear
   for what you select, and lists you open when you need them (Sites, Satellites)
 - Orbit and rocket maths in a separate, engine-free C# library with unit tests
@@ -87,6 +96,9 @@ These also run on every push through GitHub Actions.
 
 - Launch site coordinates are approximate; land costs, the starter rocket and the 1,700 m/s ascent-loss
   allowance are gameplay placeholders.
+- Real engines use approximate public thrust and Isp figures; unpublished masses and all costs are
+  estimates. Real rockets are tuned so their expendable payload to a 300 km orbit lands near the
+  published figure. Real-company finances are rough estimates from late-2026 public reporting.
 - The globe uses Cesium World Terrain (ion asset 1) with Bing Maps Aerial imagery (ion asset 2).
 - Country shapes, land borders and cities come from [Natural Earth](https://www.naturalearthdata.com)
   (public domain), packed into `Assets/SpaceCompany/Resources/SpaceCompanyData` by

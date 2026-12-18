@@ -14,9 +14,6 @@ namespace SpaceCompany.Runtime.UI
     /// </summary>
     public sealed class HangarPanel : HudPart
     {
-        private static readonly List<string> EngineChoices =
-            EngineCatalog.All.Select(e => e.IsVacuumOnly ? e.Name + " (vacuum)" : e.Name).ToList();
-
         private readonly VisualElement _tabs;
         private readonly List<Button> _tabButtons = new List<Button>();
         private readonly TextField _name;
@@ -151,7 +148,7 @@ namespace SpaceCompany.Runtime.UI
             // Top of the rocket first, like it stands on the pad.
             for (int i = bp.Stages.Count - 1; i >= 0; i--)
             {
-                var view = new StageView(bp, i);
+                var view = new StageView(bp, i, EngineCatalog.AvailableTo(Game.Company.PresetId));
                 _stageViews.Insert(0, view);
                 _stageList.Add(view.Card);
             }
@@ -166,7 +163,7 @@ namespace SpaceCompany.Runtime.UI
 
         private void RefreshPerformance(RocketBlueprint bp)
         {
-            var site = Game.SelectedSite ?? LaunchSiteCatalog.All[0];
+            var site = Game.SelectedSite ?? Game.HomeSite ?? LaunchSiteCatalog.All[0];
             string key = Estimates.Signature(bp) + "|" + site.Id;
             if (key == _performanceKey) return;
             _performanceKey = key;
@@ -209,6 +206,8 @@ namespace SpaceCompany.Runtime.UI
         private sealed class StageView
         {
             private readonly RocketBlueprint _rocket;
+            private readonly List<EngineModel> _engines;
+            private readonly List<string> _engineChoices;
             private readonly DropdownField _engine;
             private readonly Label _engineInfo;
             private readonly Label _count;
@@ -216,10 +215,14 @@ namespace SpaceCompany.Runtime.UI
             private readonly Label _propellantValue;
             private readonly Label _masses;
 
-            public StageView(RocketBlueprint rocket, int index)
+            public StageView(RocketBlueprint rocket, int index, IReadOnlyList<EngineModel> available)
             {
                 _rocket = rocket;
                 Stage = rocket.Stages[index];
+                // The company's own engines plus the generic ones, and whatever this stage already uses.
+                _engines = available.ToList();
+                if (!_engines.Contains(Stage.Engine)) _engines.Add(Stage.Engine);
+                _engineChoices = _engines.Select(e => e.IsVacuumOnly ? e.Name + " (vacuum)" : e.Name).ToList();
                 Card = Ui.Element("stage-card");
 
                 var header = Ui.Element("header-row");
@@ -231,10 +234,10 @@ namespace SpaceCompany.Runtime.UI
                 Card.Add(header);
 
                 var engineRow = Ui.Field(Card, "Engine");
-                _engine = Ui.Dropdown(EngineChoices, EngineIndex(Stage.EngineId), e =>
+                _engine = Ui.Dropdown(_engineChoices, EngineIndex(Stage.EngineId), e =>
                 {
-                    int i = EngineChoices.IndexOf(e.newValue);
-                    if (i >= 0) Stage.EngineId = EngineCatalog.All[i].Id;
+                    int i = _engineChoices.IndexOf(e.newValue);
+                    if (i >= 0) Stage.EngineId = _engines[i].Id;
                 });
                 engineRow.Add(_engine);
                 _engineInfo = Ui.Label("", "muted", "engine-info");
@@ -271,7 +274,7 @@ namespace SpaceCompany.Runtime.UI
             {
                 var engine = Stage.Engine;
                 int engineIndex = EngineIndex(Stage.EngineId);
-                if (_engine.value != EngineChoices[engineIndex]) _engine.SetValueWithoutNotify(EngineChoices[engineIndex]);
+                if (_engine.value != _engineChoices[engineIndex]) _engine.SetValueWithoutNotify(_engineChoices[engineIndex]);
                 Ui.SetText(_engineInfo, $"{engine.Description}  {EngineStats(engine)}");
                 Ui.SetText(_count, Stage.EngineCount.ToString());
                 Ui.SetText(_propellantValue, $"{Stage.PropellantTonnes:N1} t");
@@ -279,11 +282,11 @@ namespace SpaceCompany.Runtime.UI
                     $"Dry {Format.Tonnes(Stage.DryMassKg)}   \u00b7   Full {Format.Tonnes(Stage.DryMassKg + Stage.PropellantKg)}   \u00b7   Cost {Format.Money(Stage.CostMillions)}");
             }
 
-            private static int EngineIndex(string id)
+            private int EngineIndex(string id)
             {
-                for (int i = 0; i < EngineCatalog.All.Count; i++)
+                for (int i = 0; i < _engines.Count; i++)
                 {
-                    if (EngineCatalog.All[i].Id == id) return i;
+                    if (_engines[i].Id == id) return i;
                 }
                 return 0;
             }

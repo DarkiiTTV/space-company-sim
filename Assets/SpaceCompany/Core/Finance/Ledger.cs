@@ -1,0 +1,147 @@
+using System;
+
+namespace SpaceCompany.Core.Finance
+{
+    /// <summary>What a booked amount of money is for.</summary>
+    public enum LedgerCategory
+    {
+        // Revenue
+        LaunchServices,
+        SatelliteServices,
+        ContractRevenue,
+        ExistingBusinessRevenue,
+
+        // Costs on the income statement
+        StaffAndFacilities,
+        ExistingBusinessCosts,
+        LaunchCosts,
+        Depreciation,
+        Interest,
+
+        // Investing (cash only)
+        CapitalSpending,
+        AssetSales,
+
+        // Financing (cash only)
+        LoanTaken,
+        LoanRepaid,
+        EquityRaised,
+        OwnerSupport,
+    }
+
+    public enum LedgerKind
+    {
+        Revenue,
+        Cost,
+        Investing,
+        Financing,
+    }
+
+    public static class LedgerCategoryInfo
+    {
+        public static LedgerKind Kind(LedgerCategory category)
+        {
+            switch (category)
+            {
+                case LedgerCategory.LaunchServices:
+                case LedgerCategory.SatelliteServices:
+                case LedgerCategory.ContractRevenue:
+                case LedgerCategory.ExistingBusinessRevenue:
+                    return LedgerKind.Revenue;
+                case LedgerCategory.CapitalSpending:
+                case LedgerCategory.AssetSales:
+                    return LedgerKind.Investing;
+                case LedgerCategory.LoanTaken:
+                case LedgerCategory.LoanRepaid:
+                case LedgerCategory.EquityRaised:
+                case LedgerCategory.OwnerSupport:
+                    return LedgerKind.Financing;
+                default:
+                    return LedgerKind.Cost;
+            }
+        }
+
+        /// <summary>Depreciation is a cost on paper only: it lowers profit but no cash leaves the company.</summary>
+        public static bool MovesCash(LedgerCategory category) => category != LedgerCategory.Depreciation;
+
+        /// <summary>Whether money of this kind normally comes in (+) rather than goes out (-).</summary>
+        public static bool IsInflow(LedgerCategory category)
+        {
+            switch (category)
+            {
+                case LedgerCategory.AssetSales:
+                case LedgerCategory.LoanTaken:
+                case LedgerCategory.EquityRaised:
+                case LedgerCategory.OwnerSupport:
+                    return true;
+                default:
+                    return Kind(category) == LedgerKind.Revenue;
+            }
+        }
+
+        public static string Label(LedgerCategory category)
+        {
+            switch (category)
+            {
+                case LedgerCategory.LaunchServices: return "Launch services";
+                case LedgerCategory.SatelliteServices: return "Satellite services";
+                case LedgerCategory.ContractRevenue: return "Contracts";
+                case LedgerCategory.ExistingBusinessRevenue: return "Other business";
+                case LedgerCategory.StaffAndFacilities: return "Staff and facilities";
+                case LedgerCategory.ExistingBusinessCosts: return "Other business costs";
+                case LedgerCategory.LaunchCosts: return "Launch costs";
+                case LedgerCategory.Depreciation: return "Depreciation";
+                case LedgerCategory.Interest: return "Interest";
+                case LedgerCategory.CapitalSpending: return "Capital spending";
+                case LedgerCategory.AssetSales: return "Asset sales";
+                case LedgerCategory.LoanTaken: return "Loans taken";
+                case LedgerCategory.LoanRepaid: return "Loan repayments";
+                case LedgerCategory.EquityRaised: return "Equity raised";
+                case LedgerCategory.OwnerSupport: return "Owner funding";
+                default: return category.ToString();
+            }
+        }
+
+        public static readonly LedgerCategory[] All = (LedgerCategory[])Enum.GetValues(typeof(LedgerCategory));
+    }
+
+    /// <summary>
+    /// One booked amount. <see cref="AmountMillions"/> is signed from the company's point of view:
+    /// positive when money comes in, negative when it goes out (or, for depreciation, when value is written off).
+    /// </summary>
+    public sealed class LedgerEntry
+    {
+        public LedgerEntry(DateTime utc, LedgerCategory category, double amountMillions, string note)
+        {
+            Utc = utc;
+            Category = category;
+            AmountMillions = amountMillions;
+            Note = note ?? "";
+        }
+
+        public DateTime Utc { get; }
+        public LedgerCategory Category { get; }
+        public double AmountMillions { get; }
+        public string Note { get; }
+    }
+
+    /// <summary>A monthly income or cost, such as payroll or an existing business line.</summary>
+    public sealed class RecurringItem
+    {
+        public RecurringItem(string name, LedgerCategory category, double monthlyMillions)
+        {
+            if (monthlyMillions < 0) throw new ArgumentOutOfRangeException(nameof(monthlyMillions), "Use a positive amount; the category sets the direction.");
+            Name = name;
+            Category = category;
+            MonthlyMillions = monthlyMillions;
+        }
+
+        public string Name { get; }
+        public LedgerCategory Category { get; }
+        /// <summary>Size per month, always positive.</summary>
+        public double MonthlyMillions { get; set; }
+        /// <summary>Signed monthly cash effect.</summary>
+        public double SignedMonthlyMillions => LedgerCategoryInfo.IsInflow(Category) ? MonthlyMillions : -MonthlyMillions;
+        public DateTime StartUtc { get; set; } = DateTime.MinValue;
+    }
+}

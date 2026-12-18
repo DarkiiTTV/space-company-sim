@@ -7,7 +7,7 @@ namespace SpaceCompany.Core.Rockets
     /// <summary>One stage as the player designs it: an engine model, how many, and how much propellant.</summary>
     public sealed class StageBlueprint
     {
-        /// <summary>Avionics, interstage and plumbing per stage, in kg.</summary>
+        /// <summary>Avionics, interstage and plumbing for a large stage, in kg. Small stages need less.</summary>
         public const double FixedStructureKg = 500;
 
         public const double MinPropellantTonnes = 1;
@@ -45,7 +45,10 @@ namespace SpaceCompany.Core.Rockets
         public double DryMassKg =>
             Engine.MassKg * EngineCount
             + PropellantKg * EngineCatalog.TankMassFraction(Engine.Propellant)
-            + FixedStructureKg;
+            + StructureKg;
+
+        /// <summary>Avionics, interstage and plumbing: 500 kg for big stages, scaled down for small ones.</summary>
+        public double StructureKg => System.Math.Min(FixedStructureKg, 100 + 0.04 * PropellantKg);
 
         /// <summary>Build cost in millions of dollars: engines, tanks and integration.</summary>
         public double CostMillions =>

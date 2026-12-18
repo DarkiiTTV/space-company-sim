@@ -33,6 +33,7 @@ namespace SpaceCompany.Runtime
         public SatellitesDrawer Satellites { get; private set; }
         public HangarPanel Hangar { get; private set; }
         public LaunchPanel Launch { get; private set; }
+        public FinancePanel Finance { get; private set; }
         public MarkerLabels Markers { get; private set; }
         public StatusOverlay Status { get; private set; }
         public StartMenu Menu { get; private set; }
@@ -95,6 +96,7 @@ namespace SpaceCompany.Runtime
             Satellites = Add(new SatellitesDrawer(this));
             Hangar = Add(new HangarPanel(this));
             Launch = Add(new LaunchPanel(this));
+            Finance = Add(new FinancePanel(this));
             TopBar = Add(new TopBar(this));
 
             Menu = new StartMenu(this);
@@ -116,17 +118,23 @@ namespace SpaceCompany.Runtime
         }
 
         /// <summary>Opens or closes the Hangar. Only one big panel is open at a time.</summary>
-        public void ShowHangar(bool open)
-        {
-            Hangar.Visible = open;
-            if (open) Launch.Visible = false;
-        }
+        public void ShowHangar(bool open) => ShowCenterPanel(Hangar, open);
 
         /// <summary>Opens or closes the launch planner. Only one big panel is open at a time.</summary>
-        public void ShowLaunch(bool open)
+        public void ShowLaunch(bool open) => ShowCenterPanel(Launch, open);
+
+        /// <summary>Opens or closes the finances. Only one big panel is open at a time.</summary>
+        public void ShowFinance(bool open) => ShowCenterPanel(Finance, open);
+
+        private void ShowCenterPanel(HudPart panel, bool open)
         {
-            Launch.Visible = open;
-            if (open) Hangar.Visible = false;
+            if (open)
+            {
+                Hangar.Visible = false;
+                Launch.Visible = false;
+                Finance.Visible = false;
+            }
+            panel.Visible = open;
         }
 
         private void LateUpdate()
@@ -155,10 +163,11 @@ namespace SpaceCompany.Runtime
             {
                 Menu.Back();
             }
-            else if (Hangar.Visible || Launch.Visible)
+            else if (Hangar.Visible || Launch.Visible || Finance.Visible)
             {
                 Hangar.Visible = false;
                 Launch.Visible = false;
+                Finance.Visible = false;
             }
             else if (Sites.Visible || Satellites.Visible)
             {
@@ -177,10 +186,16 @@ namespace SpaceCompany.Runtime
 
         private void OnCompanyFounded()
         {
+            Game.Company.Finances.QuarterClosed += OnQuarterClosed;
             var profile = Game.Company.Profile;
             if (profile == null) return;
-            Status.Toast($"{profile.Name} is open for business, with headquarters in {profile.HqPlace}, {profile.HqCountry}.", 8f);
+            string verb = profile.PresetId != null ? "You're now running" : "Founded";
+            Status.Toast($"{verb} {profile.Name}, with headquarters in {profile.HqPlace}, {profile.HqCountry}.", 8f);
         }
+
+        private void OnQuarterClosed(Core.Finance.QuarterReport report) =>
+            Status.Toast($"{report.Label} closed: revenue {Format.Money(report.Revenue)}, net income {Format.Change(report.NetIncome)}. " +
+                         $"Cash {Format.Money(report.CashEnd)}.", 7f);
 
         /// <summary>True when the mouse is over a panel or button (screen position, bottom-left origin).</summary>
         private bool IsPointerOverUi(Vector2 screenPosition)
@@ -211,6 +226,7 @@ namespace SpaceCompany.Runtime
             {
                 Game.SatelliteDeployed -= OnSatelliteDeployed;
                 Game.CompanyFounded -= OnCompanyFounded;
+                if (Game.Company != null) Game.Company.Finances.QuarterClosed -= OnQuarterClosed;
             }
             if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;
             if (InputAdapter.KeyboardCaptured == _typingCheck) InputAdapter.KeyboardCaptured = null;

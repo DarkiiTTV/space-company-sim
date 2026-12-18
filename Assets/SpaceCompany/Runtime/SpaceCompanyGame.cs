@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using SpaceCompany.Core.Business;
+using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Math;
@@ -148,7 +149,7 @@ namespace SpaceCompany.Runtime
         {
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
             plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc);
-            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, includeSatellite: true);
             string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
             var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot);
             _ascents.Add(view);
@@ -179,15 +180,51 @@ namespace SpaceCompany.Runtime
             {
                 _headquarters = GlobeMarker.CreateBillboard("Headquarters", texture, transform, 0.032f);
             }
+            _headquarters.gameObject.SetActive(true);
             _headquarters.SetTexture(texture);
             _headquarters.Label = label;
             _headquarters.EcefPosition = Wgs84.ToEcef(new GeodeticPosition(position.LatitudeDeg, position.LongitudeDeg, 6_000));
         }
 
-        /// <summary>Starts the game with the player's new company.</summary>
-        public void FoundCompany(CompanyProfile profile, StartingCapital capital)
+        /// <summary>Hides the headquarters marker (the start menu switched away from the spot it showed).</summary>
+        public void HideHeadquarters()
         {
-            Company = new Company(profile.Name, StartingCapitalInfo.FundsMillions(capital)) { Profile = profile };
+            if (_headquarters != null) _headquarters.gameObject.SetActive(false);
+        }
+
+        /// <summary>The company's main launch site, for a real company; null for a start-up.</summary>
+        public LaunchSite HomeSite
+        {
+            get
+            {
+                var preset = Company?.PresetId != null ? CompanyPresets.Get(Company.PresetId) : null;
+                if (preset == null || preset.HomeSiteIds.Count == 0) return null;
+                foreach (var site in LaunchSiteCatalog.All)
+                {
+                    if (site.Id == preset.HomeSiteIds[0]) return site;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>Starts the game with the player's new start-up.</summary>
+        public void FoundCompany(CompanyProfile profile, StartingCapital capital) =>
+            StartCompany(profile, StartingCapitalInfo.FinancialStart(capital), null);
+
+        /// <summary>Starts the game running a real company.</summary>
+        public void TakeOver(CompanyPreset preset) =>
+            StartCompany(preset.CreateProfile(), preset.CreateFinances(), preset.CreateRockets());
+
+        private void StartCompany(CompanyProfile profile, FinancialStart finances, List<RocketBlueprint> rockets)
+        {
+            var books = finances.Create(Clock.NowUtc, seed: Environment.TickCount);
+            Company = new Company(profile.Name, books) { Profile = profile };
+            if (rockets != null && rockets.Count > 0)
+            {
+                _blueprints.Clear();
+                _blueprints.AddRange(rockets);
+            }
+            ActiveBlueprint = _blueprints[0];
             _logoTexture = LogoTextures.Render(profile.Logo, 256, _logoTexture);
             PlaceHeadquarters(profile.Headquarters, _logoTexture, profile.Name);
 
@@ -196,6 +233,7 @@ namespace SpaceCompany.Runtime
 
             State = GameState.Playing;
             Clock.WarpIndex = 1;
+            if (HomeSite != null) SelectSite(HomeSite, flyTo: false);
             if (globeCamera != null)
             {
                 globeCamera.IdleSpinDegPerSecond = 0;
@@ -215,6 +253,7 @@ namespace SpaceCompany.Runtime
 
             Clock.Advance(Time.unscaledDeltaTime);
             DateTime now = Clock.NowUtc;
+            if (State == GameState.Playing) Company.Finances.Advance(now);
 
             if (sun != null) sun.UpdateSun(now);
 

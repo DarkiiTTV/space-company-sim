@@ -8,8 +8,8 @@ using UnityEngine.UIElements;
 namespace SpaceCompany.Runtime.UI
 {
     /// <summary>
-    /// Title screen, then the new-company setup: name, logo, headquarters (picked on the globe),
-    /// starting money and era.
+    /// Title screen, then the new-game setup: either found your own start-up (name, logo, headquarters
+    /// picked on the globe, starting money) or take over a real launch company.
     /// </summary>
     public sealed class StartMenu : HudPart
     {
@@ -35,6 +35,19 @@ namespace SpaceCompany.Runtime.UI
         private readonly List<(StartingCapital capital, Button button)> _capitalOptions = new List<(StartingCapital, Button)>();
         private Button _found;
         private Label _foundHint;
+
+        private Label _setupTitle, _setupSubtitle;
+        private Button _ownMode, _realMode;
+        private VisualElement _custom, _presets;
+        private readonly List<(CompanyPreset preset, Button button)> _presetButtons = new List<(CompanyPreset, Button)>();
+        private VisualElement _presetDetails;
+        private Image _presetLogo;
+        private Texture2D _presetTexture;
+        private readonly Dictionary<string, Texture2D> _presetIcons = new Dictionary<string, Texture2D>();
+        private Label _presetName, _presetSummary, _presetHq, _presetSites, _presetRockets;
+        private Label _presetCash, _presetDebt, _presetRevenue, _presetCosts, _presetValuation, _presetStake;
+        private bool _presetMode;
+        private CompanyPreset _preset;
 
         private LogoDesign _logo;
         private bool _logoDirty = true;
@@ -123,23 +136,37 @@ namespace SpaceCompany.Runtime.UI
         private VisualElement BuildSetup()
         {
             var panel = Ui.Element("panel", "setup");
-            Ui.Header(panel, "Found your company", ShowTitle);
-            panel.Add(Ui.Label("Choose a name and a logo, then click the globe to put your headquarters somewhere.", "subtitle"));
+            _setupTitle = Ui.Header(panel, "Found your company", ShowTitle);
+            _setupSubtitle = Ui.Label("", "subtitle");
+            panel.Add(_setupSubtitle);
 
             var scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.AddToClassList("setup-scroll");
             panel.Add(scroll);
 
+            // Start as: own start-up or a real company
+            _custom = Ui.Element("setup-section");
+            scroll.Add(Ui.Label("START AS", "section"));
+            var modeRow = Ui.Row("option-row");
+            _ownMode = Ui.Button("Your own start-up\nYour name, logo and headquarters", () => SetPresetMode(false), "option");
+            _realMode = Ui.Button("A real company\nSpaceX, Rocket Lab, Blue Origin and more", () => SetPresetMode(true), "option");
+            modeRow.Add(_ownMode);
+            modeRow.Add(_realMode);
+            scroll.Add(modeRow);
+
+            scroll.Add(_custom);
+            scroll.Add(BuildPresetSection());
+
             // Name
-            scroll.Add(Ui.Label("COMPANY NAME", "section"));
+            _custom.Add(Ui.Label("COMPANY NAME", "section"));
             var nameRow = Ui.Row("field-row");
             _name = Ui.TextField(40);
             nameRow.Add(_name);
             nameRow.Add(Ui.Button("Suggest", () => _name.value = CompanyNames.Random(_random), "btn--small"));
-            scroll.Add(nameRow);
+            _custom.Add(nameRow);
 
             // Logo
-            scroll.Add(Ui.Label("LOGO", "section"));
+            _custom.Add(Ui.Label("LOGO", "section"));
             var logoRow = Ui.Row("logo-row");
             _preview = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
             _preview.AddToClassList("logo-preview");
@@ -156,9 +183,9 @@ namespace SpaceCompany.Runtime.UI
             }
             logoControls.Add(shapes);
             logoRow.Add(logoControls);
-            scroll.Add(logoRow);
+            _custom.Add(logoRow);
 
-            scroll.Add(Ui.Label("Symbol", "field-caption"));
+            _custom.Add(Ui.Label("Symbol", "field-caption"));
             var symbols = Ui.Element("tile-row");
             foreach (LogoSymbol symbol in System.Enum.GetValues(typeof(LogoSymbol)))
             {
@@ -167,32 +194,32 @@ namespace SpaceCompany.Runtime.UI
                 _symbolTiles.Add((symbol, button, image, null));
                 symbols.Add(button);
             }
-            scroll.Add(symbols);
+            _custom.Add(symbols);
 
-            scroll.Add(Ui.Label("Badge colour", "field-caption"));
-            scroll.Add(SwatchRow(_backgroundSwatches, c => SetLogo(_logo.With(background: c))));
-            scroll.Add(Ui.Label("Symbol colour", "field-caption"));
-            scroll.Add(SwatchRow(_foregroundSwatches, c => SetLogo(_logo.With(foreground: c))));
+            _custom.Add(Ui.Label("Badge colour", "field-caption"));
+            _custom.Add(SwatchRow(_backgroundSwatches, c => SetLogo(_logo.With(background: c))));
+            _custom.Add(Ui.Label("Symbol colour", "field-caption"));
+            _custom.Add(SwatchRow(_foregroundSwatches, c => SetLogo(_logo.With(foreground: c))));
 
             var logoActions = Ui.Row("actions");
             _border = Ui.Toggle("Inner ring", _logo.Border, e => SetLogo(_logo.With(border: e.newValue)));
             logoActions.Add(_border);
             logoActions.Add(Ui.Element("spacer"));
             logoActions.Add(Ui.Button("Surprise me", () => SetLogo(LogoDesign.Random(_random)), "btn--small"));
-            scroll.Add(logoActions);
+            _custom.Add(logoActions);
 
             // Headquarters
-            scroll.Add(Ui.Label("HEADQUARTERS", "section"));
+            _custom.Add(Ui.Label("HEADQUARTERS", "section"));
             _hqPlace = Ui.Label("Not placed yet", "hq-place");
-            scroll.Add(_hqPlace);
+            _custom.Add(_hqPlace);
             _hqDetail = Ui.Label("Click anywhere on land. Your home country will matter for contracts later.", "muted");
-            scroll.Add(_hqDetail);
+            _custom.Add(_hqDetail);
             var hqActions = Ui.Row("actions");
             hqActions.Add(Ui.Button("Pick a capital city for me", PickRandomCapital, "btn--small"));
-            scroll.Add(hqActions);
+            _custom.Add(hqActions);
 
             // Starting money
-            scroll.Add(Ui.Label("STARTING MONEY", "section"));
+            _custom.Add(Ui.Label("STARTING MONEY", "section"));
             var capitalRow = Ui.Row("option-row");
             foreach (StartingCapital capital in System.Enum.GetValues(typeof(StartingCapital)))
             {
@@ -202,7 +229,7 @@ namespace SpaceCompany.Runtime.UI
                 _capitalOptions.Add((capital, button));
                 capitalRow.Add(button);
             }
-            scroll.Add(capitalRow);
+            _custom.Add(capitalRow);
 
             // Era
             scroll.Add(Ui.Label("ERA", "section"));
@@ -222,6 +249,127 @@ namespace SpaceCompany.Runtime.UI
             footer.Add(_found);
             panel.Add(footer);
             return panel;
+        }
+
+        private VisualElement BuildPresetSection()
+        {
+            _presets = Ui.Element("setup-section");
+            _presets.Add(Ui.Label("COMPANY", "section"));
+            foreach (var preset in CompanyPresets.All)
+            {
+                var p = preset;
+                var button = Ui.Button("", () => SelectPreset(p), "company-option");
+                var icon = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+                icon.AddToClassList("company-option-logo");
+                var texture = LogoTextures.Render(preset.Logo, TileSize, null);
+                _presetIcons[preset.Id] = texture;
+                icon.image = texture;
+                button.Add(icon);
+                var text = Ui.Element("company-option-text");
+                text.pickingMode = PickingMode.Ignore;
+                var name = Ui.Label(preset.Name, "company-option-name");
+                name.pickingMode = PickingMode.Ignore;
+                text.Add(name);
+                var difficulty = Ui.Label(preset.Difficulty, "muted", "company-option-detail");
+                difficulty.pickingMode = PickingMode.Ignore;
+                text.Add(difficulty);
+                button.Add(text);
+                _presetButtons.Add((preset, button));
+                _presets.Add(button);
+            }
+
+            _presetDetails = Ui.Element("setup-section");
+            var top = Ui.Row("logo-row");
+            _presetLogo = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+            _presetLogo.AddToClassList("logo-preview");
+            _presetLogo.AddToClassList("logo-preview--small");
+            top.Add(_presetLogo);
+            var intro = Ui.Element("logo-controls");
+            _presetName = Ui.Label("", "hq-place");
+            intro.Add(_presetName);
+            _presetSummary = Ui.Label("", "muted", "wrap");
+            intro.Add(_presetSummary);
+            top.Add(intro);
+            _presetDetails.Add(top);
+
+            var facts = Ui.Element("stage-card");
+            _presetHq = Ui.Stat(facts, "Headquarters");
+            _presetSites = Ui.Stat(facts, "Launch sites");
+            _presetRockets = Ui.Stat(facts, "Rockets");
+            _presetDetails.Add(facts);
+
+            _presetDetails.Add(Ui.Label("STARTING POSITION", "section"));
+            var money = Ui.Element("stage-card");
+            _presetCash = Ui.Stat(money, "Cash");
+            _presetDebt = Ui.Stat(money, "Debt");
+            _presetRevenue = Ui.Stat(money, "Revenue a month");
+            _presetCosts = Ui.Stat(money, "Running costs a month");
+            _presetValuation = Ui.Stat(money, "Valuation");
+            _presetStake = Ui.Stat(money, "Your stake");
+            _presetDetails.Add(money);
+            _presetDetails.Add(Ui.Label("Names, rockets, launch sites and headquarters are real. Logos are generic stand-ins, and the money " +
+                                        "figures are rough game estimates from public reporting, not real financial data.", "muted", "wrap", "preset-note"));
+            _presets.Add(_presetDetails);
+            return _presets;
+        }
+
+        private void SetPresetMode(bool on)
+        {
+            _presetMode = on;
+            if (on)
+            {
+                if (_preset == null) SelectPreset(CompanyPresets.All[0]);
+                else ShowPresetOnGlobe(_preset, flyTo: true);
+            }
+            else if (_hq.HasValue)
+            {
+                Game.PlaceHeadquarters(_hq.Value, _previewTexture, CompanyName);
+            }
+            else
+            {
+                Game.HideHeadquarters();
+            }
+        }
+
+        private void SelectPreset(CompanyPreset preset)
+        {
+            _preset = preset;
+            _presetMode = true;
+            _presetTexture = LogoTextures.Render(preset.Logo, 256, _presetTexture);
+            _presetLogo.image = _presetTexture;
+            _presetName.text = preset.Name;
+            _presetSummary.text = preset.Summary;
+            _presetHq.text = $"{preset.HqPlace}, {preset.HqCountry}";
+            var siteNames = new List<string>();
+            foreach (var id in preset.HomeSiteIds)
+            {
+                foreach (var site in LaunchSiteCatalog.All) if (site.Id == id) siteNames.Add(site.Name);
+            }
+            _presetSites.text = string.Join(", ", siteNames);
+            var rocketNames = new List<string>();
+            foreach (var rocket in preset.CreateRockets()) rocketNames.Add(rocket.Name);
+            _presetRockets.text = string.Join(", ", rocketNames);
+
+            var start = preset.CreateFinances();
+            var books = start.Create(Game.Clock.NowUtc);
+            _presetCash.text = Format.Money(books.Cash);
+            _presetDebt.text = books.Debt > 0 ? Format.Money(books.Debt) : "none";
+            _presetRevenue.text = Format.Money(start.MonthlyRevenue);
+            _presetCosts.text = Format.Money(start.MonthlyCosts);
+            _presetValuation.text = Format.Money(books.Valuation);
+            _presetStake.text = Format.Percent(books.PlayerStakePercent);
+
+            ShowPresetOnGlobe(preset, flyTo: true);
+        }
+
+        private void ShowPresetOnGlobe(CompanyPreset preset, bool flyTo)
+        {
+            Game.PlaceHeadquarters(preset.Headquarters, _presetTexture, preset.Name);
+            if (flyTo && Game.GlobeCamera != null)
+            {
+                Game.GlobeCamera.FlyTo(preset.Headquarters.LatitudeDeg, preset.Headquarters.LongitudeDeg,
+                    System.Math.Min(Game.GlobeCamera.AltitudeM, 8_000_000));
+            }
         }
 
         private static (Button, Image) Tile(System.Action onClick)
@@ -280,14 +428,14 @@ namespace SpaceCompany.Runtime.UI
             _border.SetValueWithoutNotify(_logo.Border);
 
             // Keep the marker on the globe in step with the design.
-            if (_hq.HasValue) Game.PlaceHeadquarters(_hq.Value, _previewTexture, CompanyName);
+            if (_hq.HasValue && !_presetMode) Game.PlaceHeadquarters(_hq.Value, _previewTexture, CompanyName);
         }
 
         private string CompanyName => string.IsNullOrWhiteSpace(_name.value) ? "Your company" : _name.value.Trim();
 
         private void OnGroundClicked(GeodeticPosition position)
         {
-            if (Visible && InSetup) SetHeadquarters(position, flyTo: false);
+            if (Visible && InSetup && !_presetMode) SetHeadquarters(position, flyTo: false);
         }
 
         private void PickRandomCapital()
@@ -353,6 +501,11 @@ namespace SpaceCompany.Runtime.UI
 
         private void Found()
         {
+            if (_presetMode)
+            {
+                if (_preset != null) Game.TakeOver(_preset);
+                return;
+            }
             if (!_hq.HasValue || _hqCountry == null || string.IsNullOrWhiteSpace(_name.value)) return;
             var profile = new CompanyProfile(_name.value, _logo, _hq.Value, _hqPlaceName, _hqCountry.Name, _hqCountry.IsoA3);
             Game.FoundCompany(profile, _capital);
@@ -364,13 +517,35 @@ namespace SpaceCompany.Runtime.UI
             if (_logoDirty) RenderLogo();
             if (!InSetup) return;
 
-            Ui.Show(_globeHint, !_hq.HasValue);
+            Ui.SetClass(_ownMode, "btn--active", !_presetMode);
+            Ui.SetClass(_realMode, "btn--active", _presetMode);
+            Ui.Show(_custom, !_presetMode);
+            Ui.Show(_presets, _presetMode);
+            Ui.Show(_presetDetails, _preset != null);
+            foreach (var (preset, button) in _presetButtons) Ui.SetClass(button, "company-option--selected", preset == _preset);
+            Ui.SetText(_setupTitle, _presetMode ? "Run a real company" : "Found your company");
+            Ui.SetText(_setupSubtitle, _presetMode
+                ? "Take over a real launch company with its rockets, launch sites and money."
+                : "Choose a name and a logo, then click the globe to put your headquarters somewhere.");
+
+            Ui.Show(_globeHint, !_presetMode && !_hq.HasValue);
             foreach (var (capital, button) in _capitalOptions) Ui.SetClass(button, "btn--active", capital == _capital);
 
-            bool hasName = !string.IsNullOrWhiteSpace(_name.value);
-            bool ready = hasName && _hq.HasValue;
+            bool ready;
+            if (_presetMode)
+            {
+                ready = _preset != null;
+                Ui.SetText(_found, _preset != null ? $"Run {_preset.Name}" : "Run company");
+                Ui.SetText(_foundHint, ready ? "" : "Pick a company.");
+            }
+            else
+            {
+                bool hasName = !string.IsNullOrWhiteSpace(_name.value);
+                ready = hasName && _hq.HasValue;
+                Ui.SetText(_found, "Found company");
+                Ui.SetText(_foundHint, !hasName ? "Give your company a name." : !_hq.HasValue ? "Place your headquarters on the globe." : "");
+            }
             if (_found.enabledSelf != ready) _found.SetEnabled(ready);
-            Ui.SetText(_foundHint, !hasName ? "Give your company a name." : !_hq.HasValue ? "Place your headquarters on the globe." : "");
         }
     }
 }

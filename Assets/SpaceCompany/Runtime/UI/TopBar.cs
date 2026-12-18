@@ -2,7 +2,7 @@ using UnityEngine.UIElements;
 
 namespace SpaceCompany.Runtime.UI
 {
-    /// <summary>Slim bar at the top: date, time warp, funds, and buttons that open the other panels.</summary>
+    /// <summary>Slim bar at the top: date, time warp, cash, and buttons that open the other panels.</summary>
     public sealed class TopBar : HudPart
     {
         private readonly Image _logo;
@@ -11,7 +11,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _warp;
         private readonly Button _pause;
         private readonly Label _funds;
-        private readonly Button _sites, _satellites, _hangar, _launch;
+        private readonly Button _finance, _sites, _satellites, _hangar, _launch;
 
         public TopBar(PrototypeHud hud) : base(hud, Ui.Element("panel", "topbar"))
         {
@@ -24,6 +24,7 @@ namespace SpaceCompany.Runtime.UI
             _warp = Ui.Label("", "warp");
             var faster = Ui.Button(">>", () => Game.Clock.FasterWarp(), "btn--small");
             _funds = Ui.Label("", "funds");
+            _finance = Ui.Button("Finances", () => Hud.ShowFinance(!Hud.Finance.Visible));
 
             _sites = Ui.Button("Sites", () => Hud.Sites.Visible = !Hud.Sites.Visible);
             _satellites = Ui.Button("Satellites", () => Hud.Satellites.Visible = !Hud.Satellites.Visible);
@@ -40,6 +41,7 @@ namespace SpaceCompany.Runtime.UI
             Root.Add(faster);
             Root.Add(Ui.Element("bar-divider"));
             Root.Add(_funds);
+            Root.Add(_finance);
             Root.Add(Ui.Element("bar-divider"));
             Root.Add(_sites);
             Root.Add(_satellites);
@@ -58,6 +60,8 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_warp, clock.IsPaused ? "paused" : $"{clock.Warp:N0}\u00d7");
             Ui.SetText(_pause, clock.IsPaused ? "Play" : "Pause");
             Ui.SetText(_funds, Format.Money(Game.Company.FundsMillions));
+            Ui.SetClass(_funds, "funds--negative", Game.Company.FundsMillions < 0);
+            Ui.SetClass(_finance, "btn--active", Hud.Finance.Visible);
 
             Ui.SetClass(_sites, "btn--active", Hud.Sites.Visible);
             Ui.SetClass(_satellites, "btn--active", Hud.Satellites.Visible);

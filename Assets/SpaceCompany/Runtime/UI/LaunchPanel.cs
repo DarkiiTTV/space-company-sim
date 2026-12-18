@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using SpaceCompany.Core.Business;
+using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.World;
@@ -25,7 +27,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Slider _altitude, _inclination, _mass;
         private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload;
         private readonly TextField _payloadName;
-        private readonly Label _deltaV, _heading, _climb, _period, _cost, _verdict;
+        private readonly Label _deltaV, _heading, _climb, _period, _satellite, _cost, _verdict;
         private readonly Button _launch;
 
         private int _rocketIndex;
@@ -33,6 +35,7 @@ namespace SpaceCompany.Runtime.UI
         private float _inclinationDeg;
         private float _payloadTonnes = 1;
         private int _payloadCounter = 1;
+        private string _autoName = "Pathfinder Sat 1";
         private LaunchSite _lastSite;
         private string _rocketChoicesKey;
 
@@ -109,7 +112,8 @@ namespace SpaceCompany.Runtime.UI
             _heading = Ui.Stat(summary, "Launch heading");
             _climb = Ui.Stat(summary, "Climb to orbit");
             _period = Ui.Stat(summary, "Orbit period");
-            _cost = Ui.Stat(summary, "Cost / funds after");
+            _satellite = Ui.Stat(summary, "Satellite build / income");
+            _cost = Ui.Stat(summary, "Total cost / cash after");
             _verdict = Ui.Label("", "verdict");
             summary.Add(_verdict);
             _form.Add(summary);
@@ -159,6 +163,11 @@ namespace SpaceCompany.Runtime.UI
             var bp = designs[_rocketIndex];
             RefreshRocketChoices(bp);
             Ui.SetText(_rocketCost, Format.Money(bp.CostMillions));
+
+            // Keep the suggested payload name in step with the rocket until the player types their own.
+            string autoName = $"{bp.Name} Sat {_payloadCounter}";
+            if (_payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
+            _autoName = autoName;
 
             _inclinationDeg = Mathf.Clamp(_inclinationDeg, MinInclination, 180);
             _altitude.SetValueWithoutNotify(_altitudeKm);
@@ -211,8 +220,11 @@ namespace SpaceCompany.Runtime.UI
 
         private void RefreshSummary(RocketBlueprint bp)
         {
-            bool affordable = Game.Company.CanAfford(bp.CostMillions);
-            Ui.SetText(_cost, $"{Format.Money(bp.CostMillions)} / {Format.Money(Game.Company.FundsMillions - bp.CostMillions)}");
+            double payloadKg = _payloadTonnes * 1000.0;
+            double total = Company.LaunchTotalMillions(bp.CostMillions, payloadKg, includeSatellite: true);
+            bool affordable = Game.Company.CanAfford(total);
+            Ui.SetText(_satellite, $"{Format.Money(SatelliteEconomics.BuildCostMillions(payloadKg))} / {Format.Money(SatelliteEconomics.MonthlyRevenueMillions(payloadKg))} a month");
+            Ui.SetText(_cost, $"{Format.Money(total)} / {Format.Money(Game.Company.FundsMillions - total)}");
             Ui.SetClass(_cost, "warn", !affordable);
 
             string verdict;
@@ -231,7 +243,7 @@ namespace SpaceCompany.Runtime.UI
             {
                 SetPlanStats(_plan);
                 if (!_plan.CanReachOrbit) verdict = _plan.Problem;
-                else if (!affordable) verdict = "Not enough money for this launch.";
+                else if (!affordable) verdict = "Not enough cash for this launch. Borrow or raise money in Finances.";
                 else
                 {
                     verdict = $"Ready to go, with {_plan.DeltaVMarginMps:N0} m/s to spare.";
@@ -267,13 +279,14 @@ namespace SpaceCompany.Runtime.UI
         {
             if (_plan == null || !_plan.CanReachOrbit) return;
             var bp = Game.Blueprints[_rocketIndex];
-            if (!Game.Company.CanAfford(bp.CostMillions)) return;
+            if (!Game.Company.CanAfford(Company.LaunchTotalMillions(bp.CostMillions, _plan.PayloadKg, includeSatellite: true))) return;
             string name = _payloadName.value.Trim();
             if (name.Length == 0) return;
 
             Game.Launch(_plan, bp, name);
             _payloadCounter++;
-            _payloadName.SetValueWithoutNotify($"{bp.Name} Sat {_payloadCounter}");
+            _autoName = $"{bp.Name} Sat {_payloadCounter}";
+            _payloadName.SetValueWithoutNotify(_autoName);
             _planKey = null;
 
             // Get out of the way so the climb is visible; the status notice shows its progress.

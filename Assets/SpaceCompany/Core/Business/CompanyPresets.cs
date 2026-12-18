@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using SpaceCompany.Core.Finance;
+using SpaceCompany.Core.Geo;
+using SpaceCompany.Core.Rockets;
+
+namespace SpaceCompany.Core.Business
+{
+    /// <summary>
+    /// A real launch company the player can take over instead of founding their own. Names, rockets,
+    /// headquarters and launch sites are real; logos are generic stand-ins, and the money figures are rough
+    /// game estimates from public reporting (late 2026), not real financial data.
+    /// </summary>
+    public sealed class CompanyPreset
+    {
+        private readonly Func<List<RocketBlueprint>> _rockets;
+        private readonly Func<FinancialStart> _finances;
+
+        public CompanyPreset(string id, string name, string summary, string difficulty, LogoDesign logo,
+            GeodeticPosition headquarters, string hqPlace, string hqCountry, string hqCountryIso, string[] homeSiteIds,
+            Func<List<RocketBlueprint>> rockets, Func<FinancialStart> finances)
+        {
+            Id = id;
+            Name = name;
+            Summary = summary;
+            Difficulty = difficulty;
+            Logo = logo;
+            Headquarters = headquarters;
+            HqPlace = hqPlace;
+            HqCountry = hqCountry;
+            HqCountryIso = hqCountryIso;
+            HomeSiteIds = homeSiteIds;
+            _rockets = rockets;
+            _finances = finances;
+        }
+
+        public string Id { get; }
+        public string Name { get; }
+        public string Summary { get; }
+        public string Difficulty { get; }
+        public LogoDesign Logo { get; }
+        public GeodeticPosition Headquarters { get; }
+        public string HqPlace { get; }
+        public string HqCountry { get; }
+        public string HqCountryIso { get; }
+
+        /// <summary>Launch sites the company flies from today (ids in <see cref="World.LaunchSiteCatalog"/>).</summary>
+        public IReadOnlyList<string> HomeSiteIds { get; }
+
+        /// <summary>Fresh copies of the company's rockets, ready for the Hangar.</summary>
+        public List<RocketBlueprint> CreateRockets() => _rockets();
+
+        /// <summary>Day-one books: cash, business lines, assets, debt and owners.</summary>
+        public FinancialStart CreateFinances() => _finances();
+
+        public CompanyProfile CreateProfile() =>
+            new CompanyProfile(Name, Logo, Headquarters, HqPlace, HqCountry, HqCountryIso, Id);
+    }
+
+    public static class CompanyPresets
+    {
+        private static Rgb C(int index) => LogoPalette.Colors[index];
+
+        public static IReadOnlyList<CompanyPreset> All { get; } = new List<CompanyPreset>
+        {
+            new CompanyPreset("spacex", "SpaceX",
+                "The industry giant. Flies Falcon 9 from Florida and California, runs Starlink, and went public in June 2026.",
+                "Sandbox: almost unlimited money",
+                new LogoDesign(LogoShape.Square, LogoSymbol.Delta, C(11), C(10), false),
+                new GeodeticPosition(25.997, -97.157, 0), "Starbase, Texas", "United States", "USA",
+                new[] { "cape-canaveral", "vandenberg" },
+                () => new List<RocketBlueprint> { Falcon9() },
+                () =>
+                {
+                    var f = new FinancialStart
+                    {
+                        CashMillions = 60_000, MarketPremiumMillions = 1_780_000, IsPublic = true,
+                        HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.08,
+                    };
+                    f.Recurring.Add(new RecurringItem("Starlink, launches and other business", LedgerCategory.ExistingBusinessRevenue, 2_000));
+                    f.Recurring.Add(new RecurringItem("Running costs (including AI)", LedgerCategory.ExistingBusinessCosts, 1_650));
+                    f.Assets.Add(new StartingAsset("Starlink constellation", AssetKind.Satellite, 25_000, 5));
+                    f.Assets.Add(new StartingAsset("AI data centres", AssetKind.Equipment, 30_000, 6));
+                    f.Assets.Add(new StartingAsset("Starbase and factories", AssetKind.Facility, 12_000, 25));
+                    f.Assets.Add(new StartingAsset("Launch pads and drone ships", AssetKind.LaunchInfrastructure, 6_000, 20));
+                    f.Loans.Add(new StartingLoan("Bondholders", 12_000, 7, 40));
+                    f.CapTable.Add(new Shareholder("You (founder and management)", 42, isPlayer: true));
+                    f.CapTable.Add(new Shareholder("Public shareholders", 58));
+                    return f;
+                }),
+
+            new CompanyPreset("rocketlab", "Rocket Lab",
+                "Leading small launcher. Flies Electron from New Zealand, builds spacecraft, and is developing the larger Neutron.",
+                "Normal: strong balance sheet, losing a little money",
+                new LogoDesign(LogoShape.Hexagon, LogoSymbol.Rocket, C(11), C(10), true),
+                new GeodeticPosition(33.83, -118.14, 0), "Long Beach, California", "United States", "USA",
+                new[] { "mahia" },
+                () => new List<RocketBlueprint> { Electron() },
+                () =>
+                {
+                    var f = new FinancialStart
+                    {
+                        CashMillions = 4_700, MarketPremiumMillions = 29_000, IsPublic = true,
+                        HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.12,
+                    };
+                    f.Recurring.Add(new RecurringItem("Launches and spacecraft sales", LedgerCategory.ExistingBusinessRevenue, 90));
+                    f.Recurring.Add(new RecurringItem("Production, R&D and overheads", LedgerCategory.ExistingBusinessCosts, 105));
+                    f.Assets.Add(new StartingAsset("Neutron development", AssetKind.Equipment, 900, 15));
+                    f.Assets.Add(new StartingAsset("Factories and test sites", AssetKind.Facility, 600, 20));
+                    f.Assets.Add(new StartingAsset("Launch Complexes 1, 2 and 3", AssetKind.LaunchInfrastructure, 350, 20));
+                    f.Assets.Add(new StartingAsset("Spacecraft production lines", AssetKind.Equipment, 300, 10));
+                    f.CapTable.Add(new Shareholder("You (founder and management)", 10, isPlayer: true));
+                    f.CapTable.Add(new Shareholder("Public shareholders", 90));
+                    return f;
+                }),
+
+            new CompanyPreset("blueorigin", "Blue Origin",
+                "Deep-pocketed heavy-lift newcomer. Flies New Glenn from Florida and builds BE-4 engines; raised its first outside money in December 2026.",
+                "Easy: lots of cash, few flights so far",
+                new LogoDesign(LogoShape.Circle, LogoSymbol.Globe, C(1), C(10), true),
+                new GeodeticPosition(47.41, -122.25, 0), "Kent, Washington", "United States", "USA",
+                new[] { "cape-canaveral" },
+                () => new List<RocketBlueprint> { NewGlenn() },
+                () =>
+                {
+                    var f = new FinancialStart
+                    {
+                        CashMillions = 12_000, MarketPremiumMillions = 117_000, IsPublic = false,
+                        HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.05,
+                    };
+                    f.Recurring.Add(new RecurringItem("Engines, New Shepard and NASA work", LedgerCategory.ExistingBusinessRevenue, 80));
+                    f.Recurring.Add(new RecurringItem("Running costs", LedgerCategory.ExistingBusinessCosts, 330));
+                    f.Recurring.Add(new RecurringItem("Founder funding", LedgerCategory.OwnerSupport, 100));
+                    f.Assets.Add(new StartingAsset("Factories in Kent, Florida and Alabama", AssetKind.Facility, 3_000, 25));
+                    f.Assets.Add(new StartingAsset("Launch Complex 36 and West Texas site", AssetKind.LaunchInfrastructure, 2_500, 20));
+                    f.Assets.Add(new StartingAsset("New Glenn fleet and tooling", AssetKind.Equipment, 1_500, 10));
+                    f.CapTable.Add(new Shareholder("You (founder)", 93, isPlayer: true));
+                    f.CapTable.Add(new Shareholder("Series A investors", 7));
+                    return f;
+                }),
+
+            new CompanyPreset("firefly", "Firefly Aerospace",
+                "Small-launch and lunar company. Flies Alpha from Vandenberg; revenue is climbing fast but it still burns cash.",
+                "Hard: about a year and a half of cash",
+                new LogoDesign(LogoShape.Diamond, LogoSymbol.Star, C(11), C(6), false),
+                new GeodeticPosition(30.50, -97.82, 0), "Cedar Park, Texas", "United States", "USA",
+                new[] { "vandenberg" },
+                () => new List<RocketBlueprint> { Alpha() },
+                () =>
+                {
+                    var f = new FinancialStart
+                    {
+                        CashMillions = 535, MarketPremiumMillions = 2_200, IsPublic = true,
+                        HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.25,
+                    };
+                    f.Recurring.Add(new RecurringItem("Launch, lunar and defence work", LedgerCategory.ExistingBusinessRevenue, 37));
+                    f.Recurring.Add(new RecurringItem("Production, R&D and overheads", LedgerCategory.ExistingBusinessCosts, 67));
+                    f.Assets.Add(new StartingAsset("Factory and test site in Briggs, Texas", AssetKind.Facility, 250, 20));
+                    f.Assets.Add(new StartingAsset("Launch pads", AssetKind.LaunchInfrastructure, 120, 20));
+                    f.Assets.Add(new StartingAsset("Lunar lander production", AssetKind.Equipment, 100, 10));
+                    f.CapTable.Add(new Shareholder("You (founder and management)", 6, isPlayer: true));
+                    f.CapTable.Add(new Shareholder("Major investors", 50));
+                    f.CapTable.Add(new Shareholder("Public shareholders", 44));
+                    return f;
+                }),
+
+            new CompanyPreset("isar", "Isar Aerospace",
+                "Europe's private launch hopeful. Spectrum reached orbit on its second flight in September 2026, flying from Andøya in Norway.",
+                "Hard: one young rocket and tight cash",
+                new LogoDesign(LogoShape.Shield, LogoSymbol.Chevrons, C(0), C(10), true),
+                new GeodeticPosition(48.06, 11.67, 0), "Ottobrunn, near Munich", "Germany", "DEU",
+                new[] { "andoya" },
+                () => new List<RocketBlueprint> { Spectrum() },
+                () =>
+                {
+                    var f = new FinancialStart
+                    {
+                        CashMillions = 300, MarketPremiumMillions = 1_600, IsPublic = false,
+                        HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.03,
+                    };
+                    f.Recurring.Add(new RecurringItem("Launch contracts and studies", LedgerCategory.ExistingBusinessRevenue, 1.5));
+                    f.Recurring.Add(new RecurringItem("Staff, test sites and production", LedgerCategory.ExistingBusinessCosts, 14));
+                    f.Assets.Add(new StartingAsset("Ottobrunn factory and test stands", AssetKind.Facility, 120, 20));
+                    f.Assets.Add(new StartingAsset("Andøya launch pad", AssetKind.LaunchInfrastructure, 40, 20));
+                    f.Loans.Add(new StartingLoan("Convertible notes", 165, 8, 20));
+                    f.CapTable.Add(new Shareholder("You (founders)", 25, isPlayer: true));
+                    f.CapTable.Add(new Shareholder("Venture investors", 75));
+                    return f;
+                }),
+        };
+
+        public static CompanyPreset Get(string id)
+        {
+            foreach (var p in All)
+            {
+                if (p.Id == id) return p;
+            }
+            return null;
+        }
+
+        // Propellant loads are tuned so each rocket's expendable payload to a 300 km orbit lands near its
+        // published figure: Falcon 9 ~20 t, Electron ~250 kg, New Glenn ~50 t, Alpha ~1.1 t, Spectrum ~1 t.
+
+        public static RocketBlueprint Falcon9() => new RocketBlueprint("Falcon 9", new[]
+        {
+            new StageBlueprint("merlin-1d", 9, 396),
+            new StageBlueprint("merlin-vac", 1, 93),
+        });
+
+        public static RocketBlueprint Electron() => new RocketBlueprint("Electron", new[]
+        {
+            new StageBlueprint("rutherford", 9, 10.5),
+            new StageBlueprint("rutherford-vac", 1, 2.6),
+        });
+
+        public static RocketBlueprint NewGlenn() => new RocketBlueprint("New Glenn", new[]
+        {
+            new StageBlueprint("be-4", 7, 850),
+            new StageBlueprint("be-3u", 2, 95),
+        });
+
+        public static RocketBlueprint Alpha() => new RocketBlueprint("Alpha", new[]
+        {
+            new StageBlueprint("reaver", 4, 40),
+            new StageBlueprint("lightning", 1, 7.5),
+        });
+
+        public static RocketBlueprint Spectrum() => new RocketBlueprint("Spectrum", new[]
+        {
+            new StageBlueprint("aquila", 9, 39),
+            new StageBlueprint("aquila-vac", 1, 7.5),
+        });
+    }
+}
