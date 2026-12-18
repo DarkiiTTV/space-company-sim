@@ -238,6 +238,28 @@ namespace SpaceCompany.Tests
         }
 
         [Test]
+        public void RealCompaniesStartAsLaunchProvidersWithRocketsAsTuned()
+        {
+            foreach (var preset in CompanyPresets.All)
+            {
+                var company = new Company(preset.Name, Cash(50), CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team)
+                {
+                    RealRocketsPricedIn = true,
+                };
+                Assert.That(company.MaxSatelliteKg, Is.EqualTo(0), preset.Name + " has no satellite know-how");
+                Assert.That(company.PayloadProblem(PayloadKind.Communications, 100), Is.Not.Null);
+                Assert.That(company.RocketTech.IsBaseline, Is.True, preset.Name + " rockets stay as tuned");
+
+                // Research done in the game still improves them.
+                if (!company.Research.Knows(Tech.SteelTanks))
+                {
+                    company.Research.Learn(Tech.SteelTanks);
+                    Assert.That(company.RocketTech.TankCostMultiplier, Is.LessThan(1));
+                }
+            }
+        }
+
+        [Test]
         public void ResearchTeamCostsSalaryAndMakesScience()
         {
             var company = new Company("Rocket Co", Cash(50), team: ResearchTeam.Medium);

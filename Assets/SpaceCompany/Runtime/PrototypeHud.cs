@@ -35,6 +35,7 @@ namespace SpaceCompany.Runtime
         public LaunchPanel Launch { get; private set; }
         public FinancePanel Finance { get; private set; }
         public ResearchPanel Research { get; private set; }
+        public MarketPanel Market { get; private set; }
         public MarkerLabels Markers { get; private set; }
         public StatusOverlay Status { get; private set; }
         public StartMenu Menu { get; private set; }
@@ -99,6 +100,7 @@ namespace SpaceCompany.Runtime
             Launch = Add(new LaunchPanel(this));
             Finance = Add(new FinancePanel(this));
             Research = Add(new ResearchPanel(this));
+            Market = Add(new MarketPanel(this));
             TopBar = Add(new TopBar(this));
 
             Menu = new StartMenu(this);
@@ -132,7 +134,10 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the science tree. Only one big panel is open at a time.</summary>
         public void ShowResearch(bool open) => ShowCenterPanel(Research, open);
 
-        private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible;
+        /// <summary>Opens or closes the launch market. Only one big panel is open at a time.</summary>
+        public void ShowMarket(bool open) => ShowCenterPanel(Market, open);
+
+        private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible;
 
         private void CloseCenterPanels()
         {
@@ -140,6 +145,7 @@ namespace SpaceCompany.Runtime
             Launch.Visible = false;
             Finance.Visible = false;
             Research.Visible = false;
+            Market.Visible = false;
         }
 
         private void ShowCenterPanel(HudPart panel, bool open)
@@ -196,11 +202,41 @@ namespace SpaceCompany.Runtime
         private void OnCompanyFounded()
         {
             Game.Company.Finances.QuarterClosed += OnQuarterClosed;
+            WatchMarket(Game.Market);
             var profile = Game.Company.Profile;
             if (profile == null) return;
             string verb = profile.PresetId != null ? "You're now running" : "Founded";
             Status.Toast($"{verb} {profile.Name}, with headquarters in {profile.HqPlace}, {profile.HqCountry}.", 8f);
         }
+
+        private Core.Market.ContractMarket _watchedMarket;
+
+        private void WatchMarket(Core.Market.ContractMarket market)
+        {
+            if (_watchedMarket != null)
+            {
+                _watchedMarket.PlayerWon -= OnContractWon;
+                _watchedMarket.PlayerLost -= OnContractLost;
+                _watchedMarket.PlayerMissedDeadline -= OnContractMissed;
+            }
+            _watchedMarket = market;
+            if (market == null) return;
+            market.PlayerWon += OnContractWon;
+            market.PlayerLost += OnContractLost;
+            market.PlayerMissedDeadline += OnContractMissed;
+        }
+
+        private void OnContractWon(Core.Market.LaunchContract c) =>
+            Status.Toast($"You won the {c.ClientName} contract: {c.PayloadName} for {Format.Money(c.PriceMillions)}. " +
+                         $"{Format.Money(c.AdvanceMillions)} paid now; launch by {c.LaunchByUtc:d MMM yyyy}.", 9f);
+
+        private void OnContractLost(Core.Market.LaunchContract c) =>
+            Status.Toast(c.WinnerName != null
+                ? $"{c.WinnerName} won the {c.ClientName} contract at {Format.Money(c.PriceMillions)}."
+                : $"{c.ClientName} cancelled its {c.PayloadName} contract.", 7f);
+
+        private void OnContractMissed(Core.Market.LaunchContract c) =>
+            Status.Toast($"Missed the launch deadline for {c.ClientName}. Penalty paid: {Format.Money(c.PenaltyMillions)}.", 9f);
 
         private void OnResearchCompleted(Core.Research.TechNode node) =>
             Status.Toast(node.IsFuture ? $"Research complete: {node.Name}." : $"Research complete: {node.Name}. {node.Effect}", 7f);
@@ -241,6 +277,7 @@ namespace SpaceCompany.Runtime
                 Game.ResearchCompleted -= OnResearchCompleted;
                 if (Game.Company != null) Game.Company.Finances.QuarterClosed -= OnQuarterClosed;
             }
+            WatchMarket(null);
             if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;
             if (InputAdapter.KeyboardCaptured == _typingCheck) InputAdapter.KeyboardCaptured = null;
             if (_panelSettings != null) Destroy(_panelSettings);

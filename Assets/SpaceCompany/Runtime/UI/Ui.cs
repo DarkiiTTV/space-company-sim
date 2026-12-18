@@ -33,6 +33,22 @@ namespace SpaceCompany.Runtime.UI
             return e;
         }
 
+        /// <summary>A drawn icon. Its size and colour come from the style sheet (width, height, -unity-background-image-tint-color).</summary>
+        public static VisualElement Icon(SpaceCompany.Core.Graphics.UiIcon icon, params string[] classes)
+        {
+            var e = Element(classes);
+            e.AddToClassList("icon");
+            e.pickingMode = PickingMode.Ignore;
+            SetIcon(e, icon);
+            return e;
+        }
+
+        public static void SetIcon(VisualElement element, SpaceCompany.Core.Graphics.UiIcon icon)
+        {
+            var texture = IconTextures.Get(icon);
+            if (element.style.backgroundImage.value.texture != texture) element.style.backgroundImage = new StyleBackground(texture);
+        }
+
         public static VisualElement Row(params string[] classes)
         {
             var row = Element(classes);

@@ -172,47 +172,211 @@
     margin-top: 12px;
 }
 
-.unity-button.btn--pause { min-width: 54px; }
 
-/* Top bar */
+/* Top bar: company · date and speed · cash · panels */
 
 .topbar {
     position: absolute;
-    top: 14px;
+    top: 12px;
     left: 50%;
     translate: -50% 0;
     flex-direction: row;
     align-items: center;
-    padding: 6px 10px;
-    border-radius: 14px;
+    padding: 5px 8px 5px 12px;
+    border-radius: 16px;
+    background-color: rgba(10, 14, 23, 0.92);
+    border-color: rgba(255, 255, 255, 0.08);
+    border-top-color: rgba(255, 255, 255, 0.16);
 }
 
-.sc-root Label.clock {
+.topbar-section { flex-direction: row; align-items: center; }
+.topbar-stack { flex-direction: column; justify-content: center; }
+
+.topbar-brand { margin-right: 2px; }
+
+.topbar-clock { min-width: 124px; margin-right: 10px; }
+
+.sc-root Label.topbar-date {
     font-size: 15px;
     -unity-font-style: bold;
-    min-width: 230px;
-    margin: 0 8px;
+    color: rgb(246, 248, 252);
 }
 
-.sc-root Label.warp {
-    color: rgb(140, 151, 170);
-    min-width: 64px;
+.sc-root Label.topbar-sub {
+    font-size: 12px;
+    color: rgb(130, 142, 162);
+    margin-top: 1px;
+}
+
+.sc-root Label.topbar-caption {
+    font-size: 10px;
+    -unity-font-style: bold;
+    letter-spacing: 1px;
+    color: rgb(120, 132, 152);
+}
+
+/* Game speed: one segmented control */
+
+.speed-control {
+    flex-direction: row;
+    align-items: center;
+    background-color: rgba(255, 255, 255, 0.05);
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    padding: 2px;
+}
+
+.unity-button.speed-btn {
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    border-radius: 7px;
+    background-color: rgba(0, 0, 0, 0);
+    align-items: center;
+    justify-content: center;
+}
+
+.unity-button.speed-btn:hover { background-color: rgba(255, 255, 255, 0.1); }
+.unity-button.speed-btn:active { background-color: rgba(255, 255, 255, 0.18); }
+.unity-button.speed-btn--paused { background-color: rgba(240, 150, 50, 0.24); }
+.unity-button.speed-btn--paused:hover { background-color: rgba(240, 150, 50, 0.34); }
+
+.icon { flex-shrink: 0; -unity-background-scale-mode: scale-to-fit; }
+
+.speed-icon {
+    width: 13px;
+    height: 13px;
+    -unity-background-image-tint-color: rgb(206, 213, 226);
+}
+
+.speed-btn:hover .speed-icon { -unity-background-image-tint-color: rgb(250, 251, 253); }
+.speed-btn--paused .speed-icon { -unity-background-image-tint-color: rgb(255, 196, 120); }
+
+.sc-root Label.speed-value {
+    min-width: 62px;
+    font-size: 13px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    color: rgb(206, 213, 226);
+}
+
+.sc-root Label.speed-value--paused { color: rgb(255, 196, 120); }
+
+/* Cash */
+
+.topbar-cash { min-width: 104px; margin: 0 4px; }
+
+.sc-root Label.funds {
+    font-size: 17px;
+    -unity-font-style: bold;
+    color: rgb(255, 205, 120);
+}
+
+/* Panel buttons: icon over label */
+
+.topbar-nav { margin-left: -2px; }
+
+.unity-button.nav-btn {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 66px;
+    height: 48px;
+    padding: 4px 6px 3px 6px;
+    margin: 0 1px;
+    border-radius: 10px;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.unity-button.nav-btn:hover { background-color: rgba(255, 255, 255, 0.07); }
+.unity-button.nav-btn:active { background-color: rgba(255, 255, 255, 0.13); }
+.unity-button.nav-btn--active { background-color: rgba(240, 150, 50, 0.16); }
+.unity-button.nav-btn--active:hover { background-color: rgba(240, 150, 50, 0.24); }
+
+.nav-icon-wrap { width: 20px; height: 20px; }
+
+.nav-icon {
+    width: 20px;
+    height: 20px;
+    -unity-background-image-tint-color: rgb(176, 186, 204);
+}
+
+.nav-btn:hover .nav-icon { -unity-background-image-tint-color: rgb(238, 241, 247); }
+.nav-btn--active .nav-icon { -unity-background-image-tint-color: rgb(255, 180, 90); }
+
+.sc-root Label.nav-label {
+    font-size: 11px;
+    margin-top: 4px;
+    color: rgb(150, 161, 180);
     -unity-text-align: middle-center;
 }
 
-.sc-root Label.funds {
-    font-size: 15px;
+.nav-btn:hover Label.nav-label { color: rgb(226, 231, 240); }
+.nav-btn--active Label.nav-label { color: rgb(255, 205, 140); }
+
+/* Count on the Market icon; orange means a contract is waiting for your launch. */
+.sc-root Label.nav-badge {
+    position: absolute;
+    top: -6px;
+    left: 13px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background-color: rgb(236, 142, 44);
+    color: rgb(24, 18, 10);
+    font-size: 10px;
     -unity-font-style: bold;
-    color: rgb(255, 205, 120);
-    margin: 0 12px;
-    min-width: 120px;
+    -unity-text-align: middle-center;
+}
+
+.sc-root Label.nav-badge--quiet {
+    background-color: rgb(74, 88, 112);
+    color: rgb(236, 240, 246);
+}
+
+/* Dot on Research when the team is idle and a project can start. */
+.nav-dot {
+    position: absolute;
+    top: -2px;
+    left: 17px;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background-color: rgb(236, 142, 44);
+}
+
+/* Progress of the running research project, under its button. */
+.nav-progress {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 2px;
+    height: 2px;
+    border-radius: 1px;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.nav-progress-fill {
+    height: 2px;
+    border-radius: 1px;
+    background-color: rgb(236, 142, 44);
+}
+
+.nav-divider {
+    width: 1px;
+    height: 30px;
+    background-color: rgba(255, 255, 255, 0.08);
+    margin: 0 5px;
 }
 
 .bar-divider {
     width: 1px;
-    height: 22px;
-    background-color: rgba(255, 255, 255, 0.12);
-    margin: 0 8px;
+    height: 34px;
+    background-color: rgba(255, 255, 255, 0.1);
+    margin: 0 12px;
 }
 
 /* Cards and drawers */
@@ -228,7 +392,7 @@
 
 .drawer {
     position: absolute;
-    top: 74px;
+    top: 84px;
     width: 300px;
     max-height: 560px;
 }
@@ -248,7 +412,7 @@
 
 .center-panel {
     position: absolute;
-    top: 74px;
+    top: 84px;
     left: 50%;
     translate: -50% 0;
 }
@@ -1083,3 +1247,97 @@
     border-radius: 6px;
     padding: 2px 6px;
 }
+
+/* Market: contract board, your contracts, rivals */
+
+.market { width: 900px; }
+.market-content { max-height: 760px; }
+
+.sc-root Label.market-note { margin-bottom: 8px; }
+
+.contract-card {
+    background-color: rgba(255, 255, 255, 0.035);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    border-left-width: 3px;
+    border-left-color: rgba(255, 255, 255, 0.12);
+    padding: 10px 12px;
+    margin-bottom: 8px;
+}
+
+.contract-card--bid { border-left-color: rgb(236, 142, 44); background-color: rgba(240, 150, 50, 0.06); }
+.contract-card--won { border-left-color: rgb(0, 168, 136); }
+
+.contract-head { flex-direction: row; align-items: center; margin-bottom: 4px; }
+
+.sc-root Label.contract-client { font-size: 15px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.contract-country { margin-left: 8px; font-size: 13px; }
+.sc-root Label.contract-budget { font-size: 15px; -unity-font-style: bold; color: rgb(255, 205, 120); }
+
+.sc-root Label.contract-line { margin-top: 2px; white-space: normal; }
+
+.contract-bid { flex-direction: row; align-items: center; margin-top: 8px; min-height: 30px; }
+
+.sc-root Label.contract-mybid { color: rgb(255, 205, 140); -unity-font-style: bold; white-space: normal; flex-shrink: 1; }
+.sc-root Label.contract-bid-label { min-width: 70px; }
+.sc-root Label.contract-bid-value { min-width: 120px; }
+
+.contract-bid .unity-slider { flex-grow: 1; margin: 0 8px; }
+
+.contract-bid .unity-base-slider__tracker {
+    background-color: rgba(255, 255, 255, 0.16);
+    border-width: 0;
+    border-radius: 2px;
+}
+
+.contract-bid .unity-base-slider__dragger {
+    background-color: rgb(236, 142, 44);
+    border-width: 0;
+    border-radius: 6px;
+}
+
+.history-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 5px 4px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(255, 255, 255, 0.05);
+}
+
+.sc-root Label.history-client { width: 190px; -unity-font-style: bold; }
+.sc-root Label.history-payload { width: 230px; }
+.sc-root Label.history-outcome { flex-grow: 1; flex-shrink: 1; white-space: normal; }
+
+.rival-table { margin-top: 4px; }
+
+.rival-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 4px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(255, 255, 255, 0.05);
+}
+
+.rival-row--head { padding-top: 0; }
+.rival-row--head Label.rival-cell { font-size: 11px; -unity-font-style: bold; color: rgb(120, 132, 152); white-space: normal; }
+.rival-row--you { background-color: rgba(240, 150, 50, 0.07); border-radius: 8px; }
+
+.rival-cell { flex-basis: 0; flex-grow: 1; flex-shrink: 1; padding-right: 10px; }
+.sc-root Label.rival-cell { font-size: 13px; }
+.rival-col-0 { flex-grow: 2.6; }
+.rival-col-1 { flex-grow: 1.8; }
+.rival-col-5 { flex-grow: 1.6; padding-right: 0; }
+
+.rival-name-cell { flex-direction: row; align-items: center; }
+.rival-logo { width: 30px; height: 30px; margin-right: 10px; flex-shrink: 0; }
+.rival-name-text { flex-shrink: 1; }
+.sc-root Label.rival-name { font-size: 14px; -unity-font-style: bold; color: rgb(246, 248, 252); white-space: normal; }
+.sc-root Label.rival-country { font-size: 12px; }
+.sc-root Label.wrap { white-space: normal; }
+.sc-root Label.rival-number { -unity-text-align: middle-left; -unity-font-style: bold; }
+
+.rival-rep { flex-direction: row; align-items: center; }
+.rep-track { flex-grow: 1; height: 6px; border-radius: 3px; background-color: rgba(255, 255, 255, 0.1); margin-right: 8px; }
+.rep-fill { height: 6px; border-radius: 3px; background-color: rgb(51, 140, 237); }
+.sc-root Label.rep-value { min-width: 24px; -unity-text-align: middle-right; -unity-font-style: bold; }

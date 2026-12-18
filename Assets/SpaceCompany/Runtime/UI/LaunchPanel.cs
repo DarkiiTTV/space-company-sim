@@ -3,6 +3,7 @@ using System.Linq;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
+using SpaceCompany.Core.Market;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.World;
 using UnityEngine;
@@ -12,7 +13,8 @@ namespace SpaceCompany.Runtime.UI
 {
     /// <summary>
     /// Launch planner: pick a rocket, a target orbit and a payload from the selected site,
-    /// see whether it can make it, then pay and launch.
+    /// see whether it can make it, then pay and launch. A won launch contract can be picked as the payload:
+    /// the client's satellite, orbit and mass are then fixed by the contract.
     /// </summary>
     public sealed class LaunchPanel : HudPart
     {
@@ -30,6 +32,8 @@ namespace SpaceCompany.Runtime.UI
         private readonly TextField _payloadName;
         private readonly Label _deltaV, _heading, _climb, _period, _satellite, _cost, _verdict;
         private readonly Button _launch;
+        private readonly VisualElement _presets;
+        private readonly Label _contractNote;
 
         private static readonly PayloadKind[] Kinds = { PayloadKind.TestMass, PayloadKind.Communications, PayloadKind.EarthImaging };
 
@@ -43,6 +47,9 @@ namespace SpaceCompany.Runtime.UI
         private string _autoName = "";
         private LaunchSite _lastSite;
         private string _rocketChoicesKey;
+        private string _kindChoicesKey;
+        private LaunchContract _contract;
+        private readonly List<LaunchContract> _contractChoices = new List<LaunchContract>();
 
         private string _planKey;
         private LaunchPlan _plan;
@@ -78,6 +85,7 @@ namespace SpaceCompany.Runtime.UI
 
             _form.Add(Ui.Label("TARGET ORBIT", "section"));
             var presets = Ui.Row("presets");
+            _presets = presets;
             presets.Add(Ui.Button("Lowest", () => _inclinationDeg = MinInclination, "btn--small"));
             presets.Add(Ui.Button("51.6\u00b0", () => _inclinationDeg = 51.6f, "btn--small"));
             presets.Add(Ui.Button("Polar", () => _inclinationDeg = 90f, "btn--small"));
@@ -110,10 +118,17 @@ namespace SpaceCompany.Runtime.UI
                     {
                         _kind = kind;
                         _kindChosen = true;
+                        SelectContract(null);
                     }
+                }
+                foreach (var contract in _contractChoices)
+                {
+                    if (ContractLabel(contract) == e.newValue) SelectContract(contract);
                 }
             });
             kindRow.Add(_payloadKind);
+            _contractNote = Ui.Label("", "muted", "hint");
+            _form.Add(_contractNote);
 
             var nameRow = Ui.Field(_form, "Name");
             _payloadName = Ui.TextField(40);
@@ -154,6 +169,25 @@ namespace SpaceCompany.Runtime.UI
             _selected = blueprint;
             _planKey = null;
         }
+
+        /// <summary>Plans the launch for a contract the player won: its payload, orbit and mass.</summary>
+        public void SelectContract(LaunchContract contract)
+        {
+            if (contract != null && (!contract.WonByPlayer || contract.Status != ContractStatus.Awarded)) contract = null;
+            if (contract == _contract) return;
+            if (contract == null && _contract != null) _payloadName.SetValueWithoutNotify(_autoName);
+            _contract = contract;
+            _planKey = null;
+            if (contract == null) return;
+            _altitudeKm = (float)contract.AltitudeKm;
+            _inclinationDeg = (float)contract.InclinationDeg;
+            _payloadTonnes = (float)(contract.PayloadKg / 1000.0);
+            _payloadName.SetValueWithoutNotify(contract.PayloadName);
+        }
+
+        private static string ContractLabel(LaunchContract contract) => $"Contract: {contract.PayloadName} for {contract.ClientName}";
+
+        private PayloadKind PayloadKindNow => _contract != null ? PayloadKind.Customer : _kind;
 
         /// <summary>The rocket picked in the list, or the site estimate rocket if that one can't fly.</summary>
         private RocketBlueprint CurrentRocket()
@@ -218,15 +252,40 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_rocketHint, hint);
             Ui.Show(_rocketHint, hint.Length > 0);
 
+            RefreshPayloadChoices();
+            if (_contract != null)
+            {
+                _altitudeKm = (float)_contract.AltitudeKm;
+                _inclinationDeg = (float)_contract.InclinationDeg;
+                _payloadTonnes = (float)(_contract.PayloadKg / 1000.0);
+            }
             DefaultKind();
-            if (_payloadKind.value != SatelliteEconomics.Label(_kind)) _payloadKind.SetValueWithoutNotify(SatelliteEconomics.Label(_kind));
+            string kindLabel = _contract != null ? ContractLabel(_contract) : SatelliteEconomics.Label(_kind);
+            if (_payloadKind.value != kindLabel) _payloadKind.SetValueWithoutNotify(kindLabel);
 
             // Keep the suggested payload name in step with the payload type until the player types their own.
             string autoName = AutoName();
-            if (_payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
+            if (_contract == null && _payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
             _autoName = autoName;
 
-            _inclinationDeg = Mathf.Clamp(_inclinationDeg, MinInclination, 180);
+            // A contract fixes the orbit and the mass; otherwise the player sets them.
+            bool free = _contract == null;
+            if (_altitude.enabledSelf != free)
+            {
+                _altitude.SetEnabled(free);
+                _inclination.SetEnabled(free);
+                _mass.SetEnabled(free);
+                _presets.SetEnabled(free);
+                _payloadName.SetEnabled(free);
+            }
+            if (_contract != null)
+            {
+                Ui.SetText(_contractNote, $"{_contract.ClientName} pays {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} once it's in orbit. " +
+                                          $"Launch by {_contract.LaunchByUtc:d MMM yyyy}. You pay only for the rocket.");
+            }
+            Ui.Show(_contractNote, _contract != null);
+
+            if (free) _inclinationDeg = Mathf.Clamp(_inclinationDeg, MinInclination, 180);
             _altitude.SetValueWithoutNotify(_altitudeKm);
             _inclination.SetValueWithoutNotify(_inclinationDeg);
             Ui.SetText(_altitudeValue, $"{_altitudeKm:N0} km");
@@ -235,13 +294,26 @@ namespace SpaceCompany.Runtime.UI
             Recalculate(site, bp);
 
             float massMax = Mathf.Max(0.1f, (float)(_maxPayloadKg / 1000 * 1.25));
+            if (_contract != null) massMax = Mathf.Max(massMax, _payloadTonnes);
             if (!Mathf.Approximately(_mass.highValue, massMax)) _mass.highValue = massMax;
-            _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
+            if (_contract == null) _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
             _mass.SetValueWithoutNotify(_payloadTonnes);
             Ui.SetText(_massValue, $"{_payloadTonnes:N2} t");
             Ui.SetText(_maxPayload, $"This rocket can lift up to {Format.Tonnes(_maxPayloadKg)} to this orbit.");
 
             RefreshSummary(bp);
+        }
+
+        /// <summary>Satellite types, plus one entry for each won contract waiting to fly.</summary>
+        private void RefreshPayloadChoices()
+        {
+            if (_contract != null && (!_contract.WonByPlayer || _contract.Status != ContractStatus.Awarded)) SelectContract(null);
+            _contractChoices.Clear();
+            if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerActive.OrderBy(c => c.LaunchByUtc));
+            string key = string.Join("|", _contractChoices.Select(c => c.Id));
+            if (key == _kindChoicesKey) return;
+            _kindChoicesKey = key;
+            _payloadKind.choices = Kinds.Select(SatelliteEconomics.Label).Concat(_contractChoices.Select(ContractLabel)).ToList();
         }
 
         private void RefreshRocketChoices(RocketBlueprint selected)
@@ -270,21 +342,40 @@ namespace SpaceCompany.Runtime.UI
                 return;
             }
 
+            if (_contract != null && !Reaches(site, _inclinationDeg))
+            {
+                _plan = null;
+                _maxPayloadKg = 0;
+                return;
+            }
+
             var target = new LaunchTarget("Target", _altitudeKm * 1000.0, _inclinationDeg);
             _plan = Game.PlanLaunch(site, bp, _payloadTonnes * 1000.0, target);
             _maxPayloadKg = _plan.Ascent.Reachable ? PayloadCalculator.MaxPayloadKg(_plan.Rocket, _plan.Ascent.DeltaVMps) : 0;
         }
 
+        /// <summary>A site can launch straight into inclinations between its latitude and 180 minus its latitude.</summary>
+        private static bool Reaches(LaunchSite site, double inclinationDeg) =>
+            inclinationDeg >= site.MinimumInclinationDeg - 0.05 && inclinationDeg <= 180 - site.MinimumInclinationDeg + 0.05;
+
         private void RefreshSummary(RocketBlueprint bp)
         {
             var company = Game.Company;
+            var kind = PayloadKindNow;
             double payloadKg = _payloadTonnes * 1000.0;
-            double total = company.LaunchTotalMillions(bp.CostMillions, _kind, payloadKg);
+            double total = company.LaunchTotalMillions(bp.CostMillions, kind, payloadKg);
             bool affordable = company.CanAfford(total);
-            string payloadProblem = company.PayloadProblem(_kind, payloadKg);
-            double income = company.SatelliteIncomeMillions(_kind, payloadKg);
-            Ui.SetText(_satellite, $"{Format.Money(company.SatelliteCostMillions(_kind, payloadKg))} / " +
-                (income > 0 ? $"{Format.Money(income)} a month" : "no income"));
+            string payloadProblem = company.PayloadProblem(kind, payloadKg);
+            double income = company.SatelliteIncomeMillions(kind, payloadKg);
+            if (_contract != null)
+            {
+                Ui.SetText(_satellite, $"client's / {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} on arrival");
+            }
+            else
+            {
+                Ui.SetText(_satellite, $"{Format.Money(company.SatelliteCostMillions(kind, payloadKg))} / " +
+                    (income > 0 ? $"{Format.Money(income)} a month" : "no income"));
+            }
             Ui.SetText(_cost, $"{Format.Money(total)} / {Format.Money(Game.Company.FundsMillions - total)}");
             Ui.SetClass(_cost, "warn", !affordable);
 
@@ -293,6 +384,17 @@ namespace SpaceCompany.Runtime.UI
             if (!bp.IsValid)
             {
                 verdict = string.Join(" ", bp.ValidationErrors()) + " Fix the design in the Hangar.";
+                SetPlanStats(null);
+            }
+            else if (_contract != null && bp.IsHired)
+            {
+                verdict = "Launch contracts fly on your own rockets. Pick one of your designs.";
+                SetPlanStats(_plan);
+            }
+            else if (_contract != null && !Reaches(Game.SelectedSite, _inclinationDeg))
+            {
+                verdict = $"This contract needs {_inclinationDeg:F1}\u00b0, but {Game.SelectedSite.Name} can't launch below " +
+                          $"{Game.SelectedSite.MinimumInclinationDeg:F1}\u00b0. Pick a site closer to the equator.";
                 SetPlanStats(null);
             }
             else if (_plan == null)
@@ -344,14 +446,18 @@ namespace SpaceCompany.Runtime.UI
             if (_plan == null || !_plan.CanReachOrbit) return;
             var bp = CurrentRocket();
             var company = Game.Company;
-            if (bp == null || company.PayloadProblem(_kind, _plan.PayloadKg) != null) return;
+            var kind = PayloadKindNow;
+            if (bp == null || company.PayloadProblem(kind, _plan.PayloadKg) != null) return;
             if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
-            if (!company.CanAfford(company.LaunchTotalMillions(bp.CostMillions, _kind, _plan.PayloadKg))) return;
+            if (_contract != null && bp.IsHired) return;
+            if (!company.CanAfford(company.LaunchTotalMillions(bp.CostMillions, kind, _plan.PayloadKg))) return;
             string name = _payloadName.value.Trim();
             if (name.Length == 0) return;
 
-            Game.Launch(_plan, bp, name, _kind);
-            _payloadCounter++;
+            var contract = _contract;
+            Game.Launch(_plan, bp, name, kind, contract);
+            if (contract == null) _payloadCounter++;
+            _contract = null;
             _autoName = AutoName();
             _payloadName.SetValueWithoutNotify(_autoName);
             _planKey = null;

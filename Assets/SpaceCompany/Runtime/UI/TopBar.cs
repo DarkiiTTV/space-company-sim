@@ -1,57 +1,163 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SpaceCompany.Core.Graphics;
+using SpaceCompany.Core.Research;
 using UnityEngine.UIElements;
 
 namespace SpaceCompany.Runtime.UI
 {
-    /// <summary>Slim bar at the top: date, time warp, cash, and buttons that open the other panels.</summary>
+    /// <summary>
+    /// The bar at the top: the company, the date and game speed, cash, and icon buttons that open the other panels.
+    /// Grouped into sections: company · time · money · panels (company, world, rockets).
+    /// </summary>
     public sealed class TopBar : HudPart
     {
+        private sealed class NavButton
+        {
+            public Button Button;
+            public Label Label;
+            public Label Badge;
+            public VisualElement Dot;
+            public VisualElement Progress;
+            public VisualElement ProgressFill;
+        }
+
         private readonly Image _logo;
         private readonly Label _company;
-        private readonly Label _clock;
-        private readonly Label _warp;
+        private readonly Label _date, _time;
         private readonly Button _pause;
-        private readonly Label _funds;
-        private readonly Button _finance, _research, _sites, _satellites, _hangar, _launch;
+        private readonly VisualElement _pauseIcon;
+        private readonly Label _warp;
+        private readonly Label _cash;
+        private readonly NavButton _finance, _research, _market, _sites, _satellites, _hangar, _launch;
+        private readonly HashSet<int> _seenContracts = new HashSet<int>();
+        private string _researchKey;
+        private bool _researchReady;
+        private object _seenMarket;
+        private int _toFlyVersion = -1;
+        private int _toFly;
 
         public TopBar(PrototypeHud hud) : base(hud, Ui.Element("panel", "topbar"))
         {
+            // Company
+            var brand = Ui.Row("topbar-section", "topbar-brand");
             _logo = new Image { scaleMode = UnityEngine.ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
             _logo.AddToClassList("company-logo");
             _company = Ui.Label("", "company-name");
-            _clock = Ui.Label("", "clock");
-            _pause = Ui.Button("Pause", () => Game.Clock.TogglePause(), "btn--small", "btn--pause");
-            var slower = Ui.Button("<<", () => Game.Clock.SlowerWarp(), "btn--small");
-            _warp = Ui.Label("", "warp");
-            var faster = Ui.Button(">>", () => Game.Clock.FasterWarp(), "btn--small");
-            _funds = Ui.Label("", "funds");
-            _finance = Ui.Button("Finances", () => Hud.ShowFinance(!Hud.Finance.Visible));
-            _research = Ui.Button("Research", () => Hud.ShowResearch(!Hud.Research.Visible));
+            brand.Add(_logo);
+            brand.Add(_company);
+            Root.Add(brand);
+            Root.Add(Ui.Element("bar-divider"));
 
-            _sites = Ui.Button("Sites", () => Hud.Sites.Visible = !Hud.Sites.Visible);
-            _satellites = Ui.Button("Satellites", () => Hud.Satellites.Visible = !Hud.Satellites.Visible);
-            _hangar = Ui.Button("Hangar", () => Hud.ShowHangar(!Hud.Hangar.Visible));
-            _launch = Ui.Button("Launch", () => Hud.ShowLaunch(!Hud.Launch.Visible));
+            // Date and game speed
+            var time = Ui.Row("topbar-section", "topbar-time");
+            var stack = Ui.Element("topbar-stack", "topbar-clock");
+            _date = Ui.Label("", "topbar-date");
+            _time = Ui.Label("", "topbar-sub");
+            stack.Add(_date);
+            stack.Add(_time);
+            time.Add(stack);
 
-            Root.Add(_logo);
-            Root.Add(_company);
+            var speed = Ui.Row("speed-control");
+            _pause = IconButton(UiIcon.Pause, () => Game.Clock.TogglePause(), out _pauseIcon);
+            speed.Add(_pause);
+            speed.Add(IconButton(UiIcon.Slower, () => Game.Clock.SlowerWarp(), out _));
+            _warp = Ui.Label("", "speed-value");
+            speed.Add(_warp);
+            speed.Add(IconButton(UiIcon.Faster, () => Game.Clock.FasterWarp(), out _));
+            time.Add(speed);
+            Root.Add(time);
             Root.Add(Ui.Element("bar-divider"));
-            Root.Add(_clock);
-            Root.Add(_pause);
-            Root.Add(slower);
-            Root.Add(_warp);
-            Root.Add(faster);
+
+            // Money
+            var money = Ui.Element("topbar-section", "topbar-stack", "topbar-cash");
+            money.Add(Ui.Label("CASH", "topbar-caption"));
+            _cash = Ui.Label("", "funds");
+            money.Add(_cash);
+            Root.Add(money);
             Root.Add(Ui.Element("bar-divider"));
-            Root.Add(_funds);
-            Root.Add(_finance);
-            Root.Add(_research);
-            Root.Add(Ui.Element("bar-divider"));
-            Root.Add(_sites);
-            Root.Add(_satellites);
-            Root.Add(_hangar);
-            Root.Add(_launch);
+
+            // Panels: running the company, the world, the rockets.
+            var nav = Ui.Row("topbar-section", "topbar-nav");
+            _finance = Nav(nav, UiIcon.Finances, "Finances", () => Hud.ShowFinance(!Hud.Finance.Visible));
+            _research = Nav(nav, UiIcon.Research, "Research", () => Hud.ShowResearch(!Hud.Research.Visible));
+            _market = Nav(nav, UiIcon.Market, "Market", () => Hud.ShowMarket(!Hud.Market.Visible));
+            nav.Add(Ui.Element("nav-divider"));
+            _sites = Nav(nav, UiIcon.Sites, "Sites", () => Hud.Sites.Visible = !Hud.Sites.Visible);
+            _satellites = Nav(nav, UiIcon.Satellites, "Satellites", () => Hud.Satellites.Visible = !Hud.Satellites.Visible);
+            nav.Add(Ui.Element("nav-divider"));
+            _hangar = Nav(nav, UiIcon.Hangar, "Hangar", () => Hud.ShowHangar(!Hud.Hangar.Visible));
+            _launch = Nav(nav, UiIcon.Launch, "Launch", () => Hud.ShowLaunch(!Hud.Launch.Visible));
+            Root.Add(nav);
+        }
+
+        private static Button IconButton(UiIcon icon, Action onClick, out VisualElement iconElement)
+        {
+            var button = Ui.Button("", onClick, "speed-btn");
+            iconElement = Ui.Icon(icon, "speed-icon");
+            button.Add(iconElement);
+            return button;
+        }
+
+        private static NavButton Nav(VisualElement parent, UiIcon icon, string text, Action onClick)
+        {
+            var nav = new NavButton { Button = Ui.Button("", onClick, "nav-btn") };
+            var iconWrap = Ui.Element("nav-icon-wrap");
+            iconWrap.pickingMode = PickingMode.Ignore;
+            iconWrap.Add(Ui.Icon(icon, "nav-icon"));
+            nav.Badge = Ui.Label("", "nav-badge");
+            nav.Badge.pickingMode = PickingMode.Ignore;
+            Ui.Show(nav.Badge, false);
+            iconWrap.Add(nav.Badge);
+            nav.Dot = Ui.Element("nav-dot");
+            nav.Dot.pickingMode = PickingMode.Ignore;
+            Ui.Show(nav.Dot, false);
+            iconWrap.Add(nav.Dot);
+            nav.Button.Add(iconWrap);
+
+            nav.Label = Ui.Label(text, "nav-label");
+            nav.Label.pickingMode = PickingMode.Ignore;
+            nav.Button.Add(nav.Label);
+
+            nav.Progress = Ui.Element("nav-progress");
+            nav.Progress.pickingMode = PickingMode.Ignore;
+            nav.ProgressFill = Ui.Element("nav-progress-fill");
+            nav.Progress.Add(nav.ProgressFill);
+            Ui.Show(nav.Progress, false);
+            nav.Button.Add(nav.Progress);
+            parent.Add(nav.Button);
+            return nav;
         }
 
         public override void Refresh()
+        {
+            RefreshLogo();
+
+            var clock = Game.Clock;
+            Ui.SetText(_date, clock.NowUtc.ToString("ddd d MMM yyyy"));
+            Ui.SetText(_time, clock.NowUtc.ToString("HH:mm:ss") + " UTC");
+            Ui.SetText(_warp, clock.IsPaused ? "Paused" : $"{clock.Warp:N0}\u00d7");
+            Ui.SetClass(_warp, "speed-value--paused", clock.IsPaused);
+            Ui.SetIcon(_pauseIcon, clock.IsPaused ? UiIcon.Play : UiIcon.Pause);
+            Ui.SetClass(_pause, "speed-btn--paused", clock.IsPaused);
+
+            Ui.SetText(_cash, Format.Money(Game.Company.FundsMillions));
+            Ui.SetClass(_cash, "funds--negative", Game.Company.FundsMillions < 0);
+
+            SetActive(_finance, Hud.Finance.Visible);
+            SetActive(_research, Hud.Research.Visible);
+            SetActive(_market, Hud.Market.Visible);
+            SetActive(_sites, Hud.Sites.Visible);
+            SetActive(_satellites, Hud.Satellites.Visible);
+            SetActive(_hangar, Hud.Hangar.Visible);
+            SetActive(_launch, Hud.Launch.Visible);
+
+            RefreshResearch();
+            RefreshMarket();
+        }
+
+        private void RefreshLogo()
         {
             // The logo as designed: badge and name together, or the badge with the name as text.
             var design = Game.Company.Profile?.Logo;
@@ -60,31 +166,68 @@ namespace SpaceCompany.Runtime.UI
             if (_logo.image != logo)
             {
                 _logo.image = logo;
-                float height = lockup ? 38 : 30;
+                float height = lockup ? 34 : 30;
                 _logo.style.height = height;
                 _logo.style.width = logo != null ? height * logo.width / (float)logo.height : height;
                 Ui.SetClass(_logo, "logo-plate--light", lockup && LogoTextures.NeedsLightPlate(design));
             }
             Ui.Show(_company, !lockup);
             Ui.SetText(_company, Game.Company.Name);
-
-            var clock = Game.Clock;
-            Ui.SetText(_clock, clock.NowUtc.ToString("ddd d MMM yyyy   HH:mm:ss") + " UTC");
-            Ui.SetText(_warp, clock.IsPaused ? "paused" : $"{clock.Warp:N0}\u00d7");
-            Ui.SetText(_pause, clock.IsPaused ? "Play" : "Pause");
-            Ui.SetText(_funds, Format.Money(Game.Company.FundsMillions));
-            Ui.SetClass(_funds, "funds--negative", Game.Company.FundsMillions < 0);
-            Ui.SetClass(_finance, "btn--active", Hud.Finance.Visible);
-            Ui.SetClass(_research, "btn--active", Hud.Research.Visible);
-            var research = Game.Company.Research;
-            Ui.SetText(_research, research.Active != null
-                ? $"Research {research.Progress(Game.Clock.NowUtc) * 100:0}%"
-                : $"Research · {research.Science:N0}");
-
-            Ui.SetClass(_sites, "btn--active", Hud.Sites.Visible);
-            Ui.SetClass(_satellites, "btn--active", Hud.Satellites.Visible);
-            Ui.SetClass(_hangar, "btn--active", Hud.Hangar.Visible);
-            Ui.SetClass(_launch, "btn--active", Hud.Launch.Visible);
         }
+
+        /// <summary>A progress line while a project runs; a dot when the team is idle and something can be started.</summary>
+        private void RefreshResearch()
+        {
+            var research = Game.Company.Research;
+            bool running = research.Active != null;
+            Ui.Show(_research.Progress, running);
+            if (running) _research.ProgressFill.style.width = Length.Percent((float)(research.Progress(Game.Clock.NowUtc) * 100));
+
+            string key = $"{research.Version}|{(int)research.Science}";
+            if (key != _researchKey)
+            {
+                _researchKey = key;
+                _researchReady = !running && TechTree.All.Any(n => !n.IsFuture && research.WhyNot(n) == null);
+            }
+            Ui.Show(_research.Dot, !running && _researchReady);
+        }
+
+        /// <summary>The badge shows contracts waiting for your launch, or new contracts you haven't looked at yet.</summary>
+        private void RefreshMarket()
+        {
+            var market = Game.Market;
+            if (market == null)
+            {
+                Ui.Show(_market.Badge, false);
+                return;
+            }
+            if (_seenMarket != market)
+            {
+                _seenMarket = market;
+                _seenContracts.Clear();
+                _toFlyVersion = -1;
+            }
+            if (Hud.Market.Visible)
+            {
+                foreach (var c in market.Open) _seenContracts.Add(c.Id);
+            }
+            if (_toFlyVersion != market.Version)
+            {
+                _toFlyVersion = market.Version;
+                _toFly = market.PlayerActive.Count();
+            }
+            int toFly = _toFly;
+            int unseen = 0;
+            foreach (var c in market.Open)
+            {
+                if (!_seenContracts.Contains(c.Id)) unseen++;
+            }
+            int shown = toFly > 0 ? toFly : unseen;
+            Ui.Show(_market.Badge, shown > 0);
+            Ui.SetText(_market.Badge, shown > 9 ? "9+" : shown.ToString());
+            Ui.SetClass(_market.Badge, "nav-badge--quiet", toFly == 0);
+        }
+
+        private static void SetActive(NavButton nav, bool active) => Ui.SetClass(nav.Button, "nav-btn--active", active);
     }
 }

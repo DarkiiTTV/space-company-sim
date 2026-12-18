@@ -85,11 +85,12 @@ namespace SpaceCompany.Core.Business
 
             var launch = new CompanyFocusInfo(CompanyFocus.LaunchProvider, "Launch provider",
                 "Build rockets and fly payloads to orbit.",
-                "Starts with a small launcher design, cheaper launch operations and extra science from every flight.", true)
+                "Starts with a small launcher design, cheaper launch operations and extra science from every flight. " +
+                "Earns money flying other companies' satellites; no satellites of its own to start with.", true)
             {
                 HomeBranch = TechBranch.Structures, LaunchOperationsMultiplier = 0.5, SciencePerLaunch = 10,
             };
-            launch.StartingTech.AddRange(new[] { Tech.KeroseneEngines, Tech.VacuumNozzles, Tech.Staging, Tech.Telemetry, Tech.CubeSats });
+            launch.StartingTech.AddRange(new[] { Tech.KeroseneEngines, Tech.VacuumNozzles, Tech.Staging, Tech.Telemetry });
             launch.Assets.Add(new StartingAsset("Engine test stand", AssetKind.LaunchInfrastructure, 12, 20));
             list.Add(launch);
 

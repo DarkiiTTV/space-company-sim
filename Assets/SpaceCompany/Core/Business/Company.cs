@@ -40,9 +40,11 @@ namespace SpaceCompany.Core.Business
         public const double FirstOrbitScience = 40;
 
         private readonly List<LaunchRecord> _launches = new List<LaunchRecord>();
+        private readonly HashSet<string> _startingTech;
         private readonly RecurringItem _researchSalaries;
         private RocketTech _rocketTech;
         private int _rocketTechVersion = -1;
+        private bool _rocketTechPriced;
 
         /// <summary>A launch provider with only cash: no staff, research team, assets, debt or history.</summary>
         public Company(string name, double startingFundsMillions)
@@ -67,7 +69,15 @@ namespace SpaceCompany.Core.Business
                 ResearchTeamInfo.CostPerMonthMillions(Research.Team));
             Finances.AddRecurring(_researchSalaries);
             Finances.MonthClosed += _ => Research.AddScience(ResearchTeamInfo.SciencePerMonth(Research.Team));
+            _startingTech = new HashSet<string>(Research.Known);
         }
+
+        /// <summary>
+        /// True for real companies: their rockets are already tuned to real performance and prices, so the
+        /// knowledge they start with (and their company-type strengths) must not improve them again.
+        /// Only research done in the game does.
+        /// </summary>
+        public bool RealRocketsPricedIn { get; set; }
 
         public string Name { get; set; }
 
@@ -146,19 +156,28 @@ namespace SpaceCompany.Core.Business
         {
             get
             {
-                if (_rocketTech != null && _rocketTechVersion == Research.Version) return _rocketTech;
+                if (_rocketTech != null && _rocketTechVersion == Research.Version && _rocketTechPriced == RealRocketsPricedIn) return _rocketTech;
+                _rocketTechPriced = RealRocketsPricedIn;
                 var info = FocusInfo;
                 _rocketTechVersion = Research.Version;
+                System.Func<string, bool> now = Research.Knows;
+                System.Func<string, bool> start = _startingTech.Contains;
+                bool priced = RealRocketsPricedIn;
                 _rocketTech = new RocketTech
                 {
-                    TankMassMultiplier = Research.Knows(Tech.CompositeTanks) ? 0.75 : Research.Knows(Tech.AlLiTanks) ? 0.85 : 1,
-                    TankCostMultiplier = Research.Knows(Tech.SteelTanks) ? 0.7 : 1,
-                    EngineCostMultiplier = info.EngineCostMultiplier,
-                    LaunchOperationsMultiplier = info.LaunchOperationsMultiplier,
+                    TankMassMultiplier = TankMass(now) / (priced ? TankMass(start) : 1),
+                    TankCostMultiplier = TankCost(now) / (priced ? TankCost(start) : 1),
+                    EngineCostMultiplier = priced ? 1 : info.EngineCostMultiplier,
+                    LaunchOperationsMultiplier = priced ? 1 : info.LaunchOperationsMultiplier,
                 };
                 return _rocketTech;
             }
         }
+
+        private static double TankMass(System.Func<string, bool> knows) =>
+            knows(Tech.CompositeTanks) ? 0.75 : knows(Tech.AlLiTanks) ? 0.85 : 1;
+
+        private static double TankCost(System.Func<string, bool> knows) => knows(Tech.SteelTanks) ? 0.7 : 1;
 
         /// <summary>Heaviest satellite the company can build, from its satellite bus knowledge.</summary>
         public double MaxSatelliteKg =>
@@ -170,7 +189,7 @@ namespace SpaceCompany.Core.Business
         /// <summary>Why the company can't fly this payload, or null if it can.</summary>
         public string PayloadProblem(PayloadKind kind, double massKg)
         {
-            if (kind == PayloadKind.TestMass) return null;
+            if (kind == PayloadKind.TestMass || kind == PayloadKind.Customer) return null;
             if (kind == PayloadKind.Communications && !Research.Knows(Tech.Comms))
                 return "Research Communications payloads to build communications satellites.";
             if (kind == PayloadKind.EarthImaging && !Research.Knows(Tech.Imaging))
@@ -222,7 +241,11 @@ namespace SpaceCompany.Core.Business
             if (!CanAfford(total)) throw new InvalidOperationException("Not enough funds.");
 
             Advance(plan.LaunchUtc);
-            if (kind != PayloadKind.TestMass && plan.PayloadKg > 0)
+            if (kind == PayloadKind.Customer)
+            {
+                Finances.Spend(LedgerCategory.LaunchCosts, total, $"{rocketName}: {payloadName}");
+            }
+            else if (kind != PayloadKind.TestMass && plan.PayloadKg > 0)
             {
                 Finances.BuyAsset(payloadName, AssetKind.Satellite, total, SatelliteEconomics.LifeYears,
                     SatelliteIncomeMillions(kind, plan.PayloadKg));

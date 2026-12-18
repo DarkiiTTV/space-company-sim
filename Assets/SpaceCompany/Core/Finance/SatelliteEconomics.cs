@@ -9,6 +9,8 @@ namespace SpaceCompany.Core.Finance
         Communications,
         /// <summary>Sells images and weather data.</summary>
         EarthImaging,
+        /// <summary>A client's satellite flown under a launch contract: the client builds it and keeps it.</summary>
+        Customer,
     }
 
     /// <summary>
@@ -30,7 +32,7 @@ namespace SpaceCompany.Core.Finance
 
         public static double BuildCostMillions(PayloadKind kind, double massKg)
         {
-            if (massKg <= 0) return 0;
+            if (massKg <= 0 || kind == PayloadKind.Customer) return 0;
             double tonnes = massKg / 1000;
             switch (kind)
             {
@@ -42,7 +44,7 @@ namespace SpaceCompany.Core.Finance
 
         public static double MonthlyRevenueMillions(PayloadKind kind, double massKg)
         {
-            if (massKg <= 0) return 0;
+            if (massKg <= 0 || kind == PayloadKind.Customer) return 0;
             double tonnes = massKg / 1000;
             switch (kind)
             {
@@ -57,6 +59,7 @@ namespace SpaceCompany.Core.Finance
             switch (kind)
             {
                 case PayloadKind.TestMass: return "Test mass";
+                case PayloadKind.Customer: return "Client satellite";
                 case PayloadKind.EarthImaging: return "Earth imaging satellite";
                 default: return "Communications satellite";
             }

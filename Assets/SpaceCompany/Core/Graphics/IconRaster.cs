@@ -1,0 +1,232 @@
+using System;
+
+namespace SpaceCompany.Core.Graphics
+{
+    using Math = System.Math;
+
+    /// <summary>Small interface icons, drawn for the game.</summary>
+    public enum UiIcon
+    {
+        Pause,
+        Play,
+        Slower,
+        Faster,
+        Finances,
+        Research,
+        Market,
+        Sites,
+        Satellites,
+        Hangar,
+        Launch,
+    }
+
+    /// <summary>
+    /// Draws the interface icons from signed distance functions, so they stay smooth at any size.
+    /// Icons are white with soft edges in the alpha channel; the interface tints them.
+    /// Shapes are laid out in a square from -1 to 1 with y pointing up.
+    /// </summary>
+    public static class IconRaster
+    {
+        private readonly struct V2
+        {
+            public readonly double X, Y;
+            public V2(double x, double y) { X = x; Y = y; }
+            public static V2 operator -(V2 a, V2 b) => new V2(a.X - b.X, a.Y - b.Y);
+            public static V2 operator +(V2 a, V2 b) => new V2(a.X + b.X, a.Y + b.Y);
+            public static V2 operator *(V2 a, double s) => new V2(a.X * s, a.Y * s);
+            public double Length => Math.Sqrt(X * X + Y * Y);
+            public static double Dot(V2 a, V2 b) => a.X * b.X + a.Y * b.Y;
+        }
+
+        public static readonly UiIcon[] All = (UiIcon[])Enum.GetValues(typeof(UiIcon));
+
+        /// <summary>RGBA bytes, bottom row first (the order textures expect).</summary>
+        public static byte[] RenderRgba(UiIcon icon, int size)
+        {
+            if (size < 4) throw new ArgumentOutOfRangeException(nameof(size));
+            var data = new byte[size * size * 4];
+            double pixel = 2.0 / size;
+            for (int row = 0; row < size; row++)
+            {
+                double y = -1 + (row + 0.5) * pixel;
+                for (int col = 0; col < size; col++)
+                {
+                    double x = -1 + (col + 0.5) * pixel;
+                    double coverage = Math.Max(0, Math.Min(1, 0.5 - Distance(icon, x, y) / pixel));
+                    int i = (row * size + col) * 4;
+                    data[i] = 255;
+                    data[i + 1] = 255;
+                    data[i + 2] = 255;
+                    data[i + 3] = (byte)Math.Round(coverage * 255);
+                }
+            }
+            return data;
+        }
+
+        /// <summary>Signed distance to the icon's shape: negative inside.</summary>
+        public static double Distance(UiIcon icon, double x, double y)
+        {
+            var p = new V2(x, y);
+            switch (icon)
+            {
+                case UiIcon.Pause:
+                    return Math.Min(Box(p, new V2(-0.32, 0), 0.15, 0.62, 0.07), Box(p, new V2(0.32, 0), 0.15, 0.62, 0.07));
+                case UiIcon.Play:
+                    return Polygon(p, new V2(-0.42, -0.66), new V2(0.68, 0), new V2(-0.42, 0.66)) - 0.06;
+                case UiIcon.Faster:
+                    return Math.Min(Polygon(p, new V2(-0.86, -0.56), new V2(-0.02, 0), new V2(-0.86, 0.56)),
+                        Polygon(p, new V2(0.02, -0.56), new V2(0.86, 0), new V2(0.02, 0.56))) - 0.05;
+                case UiIcon.Slower:
+                    return Distance(UiIcon.Faster, -x, y);
+                case UiIcon.Finances:
+                    return Finances(p);
+                case UiIcon.Research:
+                    return Flask(p);
+                case UiIcon.Market:
+                    return Briefcase(p);
+                case UiIcon.Sites:
+                    return Pin(p);
+                case UiIcon.Satellites:
+                    return Satellite(Rotate(p, -Math.PI / 4) * (1 / 1.12)) * 1.12;
+                case UiIcon.Hangar:
+                    return Hangar(p);
+                case UiIcon.Launch:
+                    return Rocket(Rotate(p, Math.PI / 4));
+                default:
+                    return 1;
+            }
+        }
+
+        // ----- Icons --------------------------------------------------------------------------------
+
+        private static double Finances(V2 p)
+        {
+            double bars = Math.Min(Box(p, new V2(-0.56, -0.38), 0.17, 0.3, 0.06),
+                Math.Min(Box(p, new V2(0, -0.2), 0.17, 0.48, 0.06), Box(p, new V2(0.56, 0.02), 0.17, 0.7, 0.06)));
+            return bars;
+        }
+
+        private static double Flask(V2 p)
+        {
+            double neck = Box(p, new V2(0, 0.5), 0.2, 0.36, 0);
+            double cone = Polygon(p, new V2(-0.2, 0.3), new V2(-0.74, -0.7), new V2(0.74, -0.7), new V2(0.2, 0.3)) - 0.08;
+            double glass = Math.Min(neck, cone);
+            double outline = Math.Abs(glass) - 0.065;
+            double liquid = Math.Max(glass + 0.17, p.Y + 0.22);
+            double rim = Box(p, new V2(0, 0.84), 0.33, 0.075, 0.04);
+            return Math.Min(Math.Min(outline, liquid), rim);
+        }
+
+        private static double Briefcase(V2 p)
+        {
+            double body = Box(p, new V2(0, -0.2), 0.88, 0.56, 0.14);
+            double seam = Box(p, new V2(0, -0.08), 1, 0.045, 0);
+            double clasp = Box(p, new V2(0, -0.08), 0.15, 0.12, 0.04);
+            double handle = Math.Abs(Box(p, new V2(0, 0.42), 0.3, 0.26, 0.12)) - 0.075;
+            handle = Math.Max(handle, 0.36 - p.Y);
+            double cut = Math.Min(seam, clasp - 0.06);
+            return Math.Min(Math.Min(Math.Max(body, -cut), clasp), handle);
+        }
+
+        private static double Pin(V2 p)
+        {
+            // A circle with lines tangent to it meeting at the point: a teardrop.
+            var center = new V2(0, 0.26);
+            const double r = 0.56;
+            var apex = new V2(0, -0.88);
+            double d = (center - apex).Length;
+            double half = Math.Asin(r / d);
+            double a1 = -Math.PI / 2 + (Math.PI / 2 - half);
+            double a2 = -Math.PI / 2 - (Math.PI / 2 - half);
+            var t1 = center + new V2(Math.Cos(a1), Math.Sin(a1)) * r;
+            var t2 = center + new V2(Math.Cos(a2), Math.Sin(a2)) * r;
+            double drop = Math.Min(Circle(p - center, r), Polygon(p, apex, t1, t2));
+            return Math.Max(drop, -Circle(p - center, 0.22));
+        }
+
+        private static double Satellite(V2 p)
+        {
+            double body = Box(p, new V2(0, 0), 0.2, 0.26, 0.05);
+            double panels = Math.Min(Box(p, new V2(-0.62, 0), 0.3, 0.2, 0.03), Box(p, new V2(0.62, 0), 0.3, 0.2, 0.03));
+            double cells = Math.Min(Box(p, new V2(-0.62, 0), 0.022, 1, 0), Box(p, new V2(0.62, 0), 0.022, 1, 0));
+            panels = Math.Max(panels, -cells);
+            double struts = Box(p, new V2(0, 0), 0.34, 0.035, 0);
+            double mast = Segment(p, new V2(0, 0.26), new V2(0, 0.46)) - 0.035;
+            double dish = Circle(p - new V2(0, 0.54), 0.1);
+            return Math.Min(Math.Min(body, panels), Math.Min(struts, Math.Min(mast, dish)));
+        }
+
+        private static double Hangar(V2 p)
+        {
+            double walls = Box(p, new V2(0, -0.4), 0.9, 0.42, 0.04);
+            double roof = Math.Max(Ellipse(p - new V2(0, -0.05), 0.9, 0.78), -p.Y - 0.05);
+            double building = Math.Min(walls, roof);
+            double door = Box(p, new V2(0, -0.48), 0.44, 0.48, 0);
+            double slats = Math.Min(Box(p, new V2(0, -0.62), 0.44, 0.045, 0), Box(p, new V2(0, -0.36), 0.44, 0.045, 0));
+            slats = Math.Max(slats, -0.86 - p.Y);
+            return Math.Min(Math.Max(building, -door), Math.Max(slats, building));
+        }
+
+        private static double Rocket(V2 p)
+        {
+            double body = Ellipse(p - new V2(0, 0.06), 0.27, 0.82);
+            body = Math.Max(body, -0.52 - p.Y);
+            double fins = Math.Min(Polygon(p, new V2(-0.18, -0.08), new V2(-0.2, -0.52), new V2(-0.52, -0.72), new V2(-0.5, -0.4)),
+                Polygon(p, new V2(0.18, -0.08), new V2(0.5, -0.4), new V2(0.52, -0.72), new V2(0.2, -0.52))) - 0.03;
+            double window = Circle(p - new V2(0, 0.24), 0.1);
+            double flame = Ellipse(p - new V2(0, -0.78), 0.11, 0.17);
+            return Math.Min(Math.Max(Math.Min(body, fins), -window), flame);
+        }
+
+        // ----- Shapes -------------------------------------------------------------------------------
+
+        private static V2 Rotate(V2 p, double angle)
+        {
+            double c = Math.Cos(angle), s = Math.Sin(angle);
+            return new V2(c * p.X - s * p.Y, s * p.X + c * p.Y);
+        }
+
+        private static double Circle(V2 p, double r) => p.Length - r;
+
+        private static double Box(V2 p, V2 center, double halfX, double halfY, double radius)
+        {
+            double qx = Math.Abs(p.X - center.X) - halfX + radius;
+            double qy = Math.Abs(p.Y - center.Y) - halfY + radius;
+            double outside = new V2(Math.Max(qx, 0), Math.Max(qy, 0)).Length;
+            return outside + Math.Min(Math.Max(qx, qy), 0) - radius;
+        }
+
+        private static double Segment(V2 p, V2 a, V2 b)
+        {
+            var pa = p - a;
+            var ba = b - a;
+            double h = Math.Max(0, Math.Min(1, V2.Dot(pa, ba) / V2.Dot(ba, ba)));
+            return (pa - ba * h).Length;
+        }
+
+        /// <summary>Close approximation of the distance to an ellipse with semi-axes a and b.</summary>
+        private static double Ellipse(V2 p, double a, double b)
+        {
+            double k0 = new V2(p.X / a, p.Y / b).Length;
+            double k1 = new V2(p.X / (a * a), p.Y / (b * b)).Length;
+            if (k1 < 1e-12) return -Math.Min(a, b);
+            return k0 * (k0 - 1) / k1;
+        }
+
+        private static double Polygon(V2 p, params V2[] v)
+        {
+            double d = V2.Dot(p - v[0], p - v[0]);
+            double s = 1;
+            for (int i = 0, j = v.Length - 1; i < v.Length; j = i, i++)
+            {
+                var e = v[j] - v[i];
+                var w = p - v[i];
+                var b = w - e * Math.Max(0, Math.Min(1, V2.Dot(w, e) / V2.Dot(e, e)));
+                d = Math.Min(d, V2.Dot(b, b));
+                bool c1 = p.Y >= v[i].Y, c2 = p.Y < v[j].Y, c3 = e.X * w.Y > e.Y * w.X;
+                if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) s = -s;
+            }
+            return s * Math.Sqrt(d);
+        }
+    }
+}

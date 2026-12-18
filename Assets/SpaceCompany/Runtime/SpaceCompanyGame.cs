@@ -4,6 +4,7 @@ using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Launch;
+using SpaceCompany.Core.Market;
 using SpaceCompany.Core.Math;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
@@ -42,10 +43,12 @@ namespace SpaceCompany.Runtime
         };
 
         private static readonly Color CompanySatelliteColor = new Color(1f, 0.82f, 0.3f);
+        private static readonly Color ClientSatelliteColor = new Color(0.75f, 0.9f, 1f);
 
         private readonly List<GlobeMarker> _siteMarkers = new List<GlobeMarker>();
         private readonly List<OrbitView> _orbitViews = new List<OrbitView>();
         private readonly List<AscentView> _ascents = new List<AscentView>();
+        private readonly Dictionary<AscentView, string> _ascentOwners = new Dictionary<AscentView, string>();
         private readonly List<RocketBlueprint> _blueprints = new List<RocketBlueprint>();
         private readonly List<RocketBlueprint> _hired = LaunchMarket.Vehicles();
         private readonly List<RocketBlueprint> _launchVehicles = new List<RocketBlueprint>();
@@ -60,6 +63,9 @@ namespace SpaceCompany.Runtime
         public GameState State { get; private set; } = GameState.Menu;
         public GameClock Clock { get; private set; }
         public Company Company { get; private set; }
+
+        /// <summary>Contracts and rival companies (null until a company is founded).</summary>
+        public ContractMarket Market { get; private set; }
 
         /// <summary>The company's logo as a texture (null until a company is founded).</summary>
         public Texture2D LogoTexture => State == GameState.Playing ? _logoTexture : null;
@@ -189,14 +195,19 @@ namespace SpaceCompany.Runtime
             blueprint == null || blueprint.IsHired ? LaunchBudget.DefaultAscentLossesMps : Company.AscentLossesMps;
 
         /// <summary>Pays for and starts a launch. The payload appears in orbit when the ascent finishes.</summary>
-        public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName, PayloadKind kind)
+        /// <param name="contract">A won launch contract this flight carries, or null for the company's own payload.</param>
+        public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName, PayloadKind kind,
+            LaunchContract contract = null)
         {
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
             plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));
+            if (contract != null) kind = PayloadKind.Customer;
             var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind);
+            if (contract != null) Market.CompletePlayerContract(contract, Clock.NowUtc);
             string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
             var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot);
             _ascents.Add(view);
+            _ascentOwners[view] = contract != null ? contract.ClientName : Company.Name;
 
             // Slow time down so the climb is visible (about a minute of real time).
             if (Clock.IsPaused || Clock.Warp > 10) Clock.WarpIndex = 2;
@@ -269,8 +280,14 @@ namespace SpaceCompany.Runtime
             CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team)
         {
             var books = finances.Create(Clock.NowUtc, seed: Environment.TickCount);
-            Company = new Company(profile.Name, books, focus, knownTech, team) { Profile = profile };
+            Company = new Company(profile.Name, books, focus, knownTech, team)
+            {
+                Profile = profile,
+                RealRocketsPricedIn = profile.PresetId != null,
+            };
             Company.Research.Completed += OnResearchCompleted;
+            Market = new ContractMarket(Company, Clock.NowUtc, Environment.TickCount, RivalCatalog.Create(profile.PresetId),
+                RivalCatalog.StartingReputation(profile.PresetId));
             _blueprints.Clear();
             if (rockets != null) _blueprints.AddRange(rockets);
             RefreshRocketTech();
@@ -304,7 +321,11 @@ namespace SpaceCompany.Runtime
 
             Clock.Advance(Time.unscaledDeltaTime);
             DateTime now = Clock.NowUtc;
-            if (State == GameState.Playing) Company.Advance(now);
+            if (State == GameState.Playing)
+            {
+                Company.Advance(now);
+                Market.Advance(now);
+            }
 
             if (sun != null) sun.UpdateSun(now);
 
@@ -426,8 +447,10 @@ namespace SpaceCompany.Runtime
                 ascent.Refresh(now, cam);
                 if (!ascent.Finished) continue;
 
-                var satellite = new SatelliteInfo(ascent.PayloadName, Company.Name, ascent.Plan.Orbit);
-                var view = AddSatellite(satellite, CompanySatelliteColor);
+                string owner = _ascentOwners.TryGetValue(ascent, out var o) ? o : Company.Name;
+                _ascentOwners.Remove(ascent);
+                var satellite = new SatelliteInfo(ascent.PayloadName, owner, ascent.Plan.Orbit);
+                var view = AddSatellite(satellite, owner == Company.Name ? CompanySatelliteColor : ClientSatelliteColor);
                 _ascents.RemoveAt(i);
                 Destroy(ascent.gameObject);
                 SelectSatellite(view);

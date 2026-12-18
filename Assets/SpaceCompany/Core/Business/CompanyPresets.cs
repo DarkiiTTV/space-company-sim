@@ -97,7 +97,7 @@ namespace SpaceCompany.Core.Business
                     return f;
                 })
             {
-                KnownTech = Known(Era1(), Tech.MethaneEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.AutonomousDocking, Tech.Comms, Tech.Imaging, Tech.MediumBus, Tech.CrewCapsule),
+                KnownTech = Known(Era1(TechBranch.Satellites), Tech.MethaneEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.AutonomousDocking, Tech.CrewCapsule),
                 Team = ResearchTeam.Large,
             },
 
@@ -126,7 +126,7 @@ namespace SpaceCompany.Core.Business
                     return f;
                 })
             {
-                KnownTech = Known(Era1(TechBranch.HumanFlight), Tech.CompositeTanks, Tech.AlLiTanks, Tech.ThrottleRestart, Tech.Comms, Tech.Imaging, Tech.MediumBus),
+                KnownTech = Known(Era1(TechBranch.HumanFlight, TechBranch.Satellites), Tech.CompositeTanks, Tech.AlLiTanks, Tech.ThrottleRestart),
                 Team = ResearchTeam.Medium,
             },
 
@@ -155,7 +155,7 @@ namespace SpaceCompany.Core.Business
                     return f;
                 })
             {
-                KnownTech = Known(Era1(), Tech.MethaneEngines, Tech.HydrogenEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.Comms),
+                KnownTech = Known(Era1(TechBranch.Satellites), Tech.MethaneEngines, Tech.HydrogenEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding),
                 Team = ResearchTeam.Large,
             },
 
@@ -184,7 +184,7 @@ namespace SpaceCompany.Core.Business
                     return f;
                 })
             {
-                KnownTech = Known(Era1(TechBranch.HumanFlight), Tech.AlLiTanks, Tech.CompositeTanks, Tech.MediumBus),
+                KnownTech = Known(Era1(TechBranch.HumanFlight, TechBranch.Satellites), Tech.AlLiTanks, Tech.CompositeTanks),
                 Team = ResearchTeam.Small,
             },
 
@@ -212,10 +212,12 @@ namespace SpaceCompany.Core.Business
                     return f;
                 })
             {
-                KnownTech = Known(Era1(TechBranch.HumanFlight)),
+                KnownTech = Known(Era1(TechBranch.HumanFlight, TechBranch.Satellites)),
                 Team = ResearchTeam.Small,
             },
         };
+
+        // Real companies start as launch providers: no satellite know-how of their own for now.
 
         /// <summary>Every era 1 node except those in the given branches.</summary>
         private static List<string> Era1(params TechBranch[] skip)
