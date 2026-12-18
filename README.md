@@ -84,3 +84,6 @@ These also run on every push through GitHub Actions.
 - Launch site coordinates are approximate; land costs, the starter rocket and the 1,700 m/s ascent-loss
   allowance are gameplay placeholders.
 - The globe uses Cesium World Terrain (ion asset 1) with Bing Maps Aerial imagery (ion asset 2).
+- If text looks pixelated in the editor's Game view (common with Windows display scaling such as 150%),
+  open the Game view's aspect menu (top left, e.g. "Free Aspect"), untick **Low Resolution Aspect Ratios**,
+  and drag the **Scale** slider back to 1x. Built players always render at full resolution.
