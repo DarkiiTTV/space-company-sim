@@ -11,3 +11,6 @@
 *.png binary
 *.jpg binary
 *.fbx binary
+*.bytes binary
+*.uss text eol=lf
+*.tss text eol=lf

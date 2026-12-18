@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Compile Include="../Assets/SpaceCompany/Core/**/*.cs" Link="Core/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="../Assets/SpaceCompany/Resources/SpaceCompanyData/*.bytes" Link="Data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

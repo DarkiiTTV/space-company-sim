@@ -39,6 +39,10 @@ namespace SpaceCompany.Core.Business
         }
 
         public string Name { get; set; }
+
+        /// <summary>Logo and headquarters, chosen when the company is founded.</summary>
+        public CompanyProfile Profile { get; set; }
+
         public double FundsMillions { get; private set; }
         public IReadOnlyList<LaunchRecord> Launches => _launches;
 

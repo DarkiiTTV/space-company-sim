@@ -11,6 +11,13 @@ using UnityEngine;
 
 namespace SpaceCompany.Runtime
 {
+    public enum GameState
+    {
+        /// <summary>Title screen and new-company setup.</summary>
+        Menu,
+        Playing,
+    }
+
     /// <summary>
     /// Root of the globe prototype: owns the game clock, spawns launch sites and satellites
     /// on the globe, and handles selection.
@@ -44,9 +51,28 @@ namespace SpaceCompany.Runtime
         };
         private Transform _satellitesRoot;
         private Vector2 _pressPosition;
+        private BordersView _borders;
+        private GlobeMarker _headquarters;
+        private Texture2D _logoTexture;
+        private Vector2 _countryCursor = new Vector2(float.NaN, float.NaN);
 
+        public GameState State { get; private set; } = GameState.Menu;
         public GameClock Clock { get; private set; }
         public Company Company { get; private set; }
+
+        /// <summary>The company's logo as a texture (null until a company is founded).</summary>
+        public Texture2D LogoTexture => State == GameState.Playing ? _logoTexture : null;
+
+        /// <summary>Raised when the player clicks the ground (not a marker or the interface). Used to place the HQ.</summary>
+        public event Action<GeodeticPosition> GroundClicked;
+
+        /// <summary>Raised once the player has founded their company and the game starts.</summary>
+        public event Action CompanyFounded;
+
+        public BordersView Borders => _borders;
+
+        /// <summary>The headquarters marker on the globe, if placed.</summary>
+        public GlobeMarker HeadquartersMarker => _headquarters;
 
         /// <summary>The player's rocket designs. Edited in the Hangar.</summary>
         public List<RocketBlueprint> Blueprints => _blueprints;
@@ -67,6 +93,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Point on the globe under the mouse, if any.</summary>
         public GeodeticPosition? CursorPosition { get; private set; }
 
+        /// <summary>Country under the mouse, if any.</summary>
+        public Country CursorCountry { get; private set; }
+
         /// <summary>The site, satellite or rocket marker under the mouse, if any.</summary>
         public GlobeMarker HoveredMarker { get; private set; }
 
@@ -81,6 +110,7 @@ namespace SpaceCompany.Runtime
             Clock = new GameClock(new DateTime(startYear, 1, 1, 9, 0, 0, DateTimeKind.Utc));
             Company = new Company(companyName, startingFundsMillions);
             ActiveBlueprint = _blueprints[0];
+            if (!Clock.IsPaused) Clock.TogglePause(); // time starts when the company is founded
             if (globeCamera == null) globeCamera = FindFirstObjectByType<GlobeCameraController>();
             if (sun == null) sun = FindFirstObjectByType<SunLight>();
         }
@@ -96,6 +126,9 @@ namespace SpaceCompany.Runtime
                 marker.Payload = site;
                 _siteMarkers.Add(marker);
             }
+
+            _borders = BordersView.Create(transform);
+            if (globeCamera != null) globeCamera.IdleSpinDegPerSecond = 2;
 
             _satellitesRoot = new GameObject("Satellites").transform;
             _satellitesRoot.SetParent(transform, false);
@@ -136,11 +169,49 @@ namespace SpaceCompany.Runtime
             return view;
         }
 
+        /// <summary>
+        /// Places (or moves) the headquarters marker. The start menu uses this to preview the
+        /// chosen spot before the company is founded.
+        /// </summary>
+        public void PlaceHeadquarters(GeodeticPosition position, Texture texture, string label)
+        {
+            if (_headquarters == null)
+            {
+                _headquarters = GlobeMarker.CreateBillboard("Headquarters", texture, transform, 0.032f);
+            }
+            _headquarters.SetTexture(texture);
+            _headquarters.Label = label;
+            _headquarters.EcefPosition = Wgs84.ToEcef(new GeodeticPosition(position.LatitudeDeg, position.LongitudeDeg, 6_000));
+        }
+
+        /// <summary>Starts the game with the player's new company.</summary>
+        public void FoundCompany(CompanyProfile profile, StartingCapital capital)
+        {
+            Company = new Company(profile.Name, StartingCapitalInfo.FundsMillions(capital)) { Profile = profile };
+            _logoTexture = LogoTextures.Render(profile.Logo, 256, _logoTexture);
+            PlaceHeadquarters(profile.Headquarters, _logoTexture, profile.Name);
+
+            var home = WorldAtlas.Countries?.ByIsoA3(profile.HqCountryIso);
+            if (_borders != null) _borders.Highlight(home, new Color(1f, 0.8f, 0.42f, 0.9f));
+
+            State = GameState.Playing;
+            Clock.WarpIndex = 1;
+            if (globeCamera != null)
+            {
+                globeCamera.IdleSpinDegPerSecond = 0;
+                globeCamera.FlyTo(profile.Headquarters.LatitudeDeg, profile.Headquarters.LongitudeDeg, 6_000_000);
+            }
+            CompanyFounded?.Invoke();
+        }
+
         private void Update()
         {
-            if (InputAdapter.KeyPressed(GameKey.Pause)) Clock.TogglePause();
-            if (InputAdapter.KeyPressed(GameKey.FasterWarp)) Clock.FasterWarp();
-            if (InputAdapter.KeyPressed(GameKey.SlowerWarp)) Clock.SlowerWarp();
+            if (State == GameState.Playing)
+            {
+                if (InputAdapter.KeyPressed(GameKey.Pause)) Clock.TogglePause();
+                if (InputAdapter.KeyPressed(GameKey.FasterWarp)) Clock.FasterWarp();
+                if (InputAdapter.KeyPressed(GameKey.SlowerWarp)) Clock.SlowerWarp();
+            }
 
             Clock.Advance(Time.unscaledDeltaTime);
             DateTime now = Clock.NowUtc;
@@ -184,11 +255,17 @@ namespace SpaceCompany.Runtime
             if (cam == null) return;
             Vector2 mouse = InputAdapter.MousePosition;
             bool overUi = GlobeCameraController.IsPointerOverUi != null && GlobeCameraController.IsPointerOverUi(mouse);
-            if (!overUi) HoveredMarker = FindMarkerAt(mouse, cam);
+            if (!overUi && State == GameState.Playing) HoveredMarker = FindMarkerAt(mouse, cam);
 
             if (InputAdapter.DragStarted) _pressPosition = mouse;
             if (!InputAdapter.ClickReleased || overUi) return;
             if ((mouse - _pressPosition).sqrMagnitude > 25) return; // it was a drag
+
+            if (State == GameState.Menu)
+            {
+                if (CursorPosition.HasValue) GroundClicked?.Invoke(CursorPosition.Value);
+                return;
+            }
 
             var best = HoveredMarker;
             if (best == null) return;
@@ -248,9 +325,28 @@ namespace SpaceCompany.Runtime
 
         private void UpdateCursor(Camera cam)
         {
+            CursorPosition = FindCursor(cam);
+            if (!CursorPosition.HasValue)
+            {
+                CursorCountry = null;
+                _countryCursor = new Vector2(float.NaN, float.NaN);
+                return;
+            }
+
+            // Country lookups cost a little, so only redo them when the cursor has moved.
+            var cursor = CursorPosition.Value;
+            var key = new Vector2((float)cursor.LatitudeDeg, (float)cursor.LongitudeDeg);
+            if (float.IsNaN(_countryCursor.x) || (key - _countryCursor).sqrMagnitude > 1e-4f)
+            {
+                _countryCursor = key;
+                CursorCountry = WorldAtlas.Countries?.Find(cursor.LatitudeDeg, cursor.LongitudeDeg);
+            }
+        }
+
+        private static GeodeticPosition? FindCursor(Camera cam)
+        {
             var globe = GlobeContext.Instance;
-            CursorPosition = null;
-            if (cam == null || globe == null || globe.Georeference == null) return;
+            if (cam == null || globe == null || globe.Georeference == null) return null;
 
             Ray ray = cam.ScreenPointToRay(InputAdapter.MousePosition);
             Vector3d origin = globe.WorldToEcef(ray.origin);
@@ -264,10 +360,10 @@ namespace SpaceCompany.Runtime
             double qb = 2 * Vector3d.Dot(o, d);
             double qc = Vector3d.Dot(o, o) - 1;
             double disc = qb * qb - 4 * qa * qc;
-            if (disc < 0) return;
+            if (disc < 0) return null;
             double t = (-qb - System.Math.Sqrt(disc)) / (2 * qa);
-            if (t < 0) return;
-            CursorPosition = Wgs84.FromEcef(origin + dir * t);
+            if (t < 0) return null;
+            return Wgs84.FromEcef(origin + dir * t);
         }
     }
 }

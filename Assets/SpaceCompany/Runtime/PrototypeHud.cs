@@ -21,6 +21,7 @@ namespace SpaceCompany.Runtime
         private UIDocument _document;
         private PanelSettings _panelSettings;
         private VisualElement _root;
+        private VisualElement _gameLayer;
         private Func<Vector2, bool> _pointerCheck;
         private Func<bool> _typingCheck;
 
@@ -34,6 +35,7 @@ namespace SpaceCompany.Runtime
         public LaunchPanel Launch { get; private set; }
         public MarkerLabels Markers { get; private set; }
         public StatusOverlay Status { get; private set; }
+        public StartMenu Menu { get; private set; }
 
         private void Awake()
         {
@@ -79,6 +81,11 @@ namespace SpaceCompany.Runtime
             _root.AddToClassList("sc-root");
             documentRoot.Add(_root);
 
+            // Everything for the running game lives in one layer, hidden while the start menu shows.
+            _gameLayer = new VisualElement { name = "game-layer", pickingMode = PickingMode.Ignore };
+            _gameLayer.AddToClassList("layer");
+            _root.Add(_gameLayer);
+
             // Order matters: later parts draw on top.
             Markers = Add(new MarkerLabels(this));
             Status = Add(new StatusOverlay(this));
@@ -90,16 +97,20 @@ namespace SpaceCompany.Runtime
             Launch = Add(new LaunchPanel(this));
             TopBar = Add(new TopBar(this));
 
+            Menu = new StartMenu(this);
+            _root.Add(Menu.Root);
+
             _pointerCheck = IsPointerOverUi;
             _typingCheck = IsTyping;
             GlobeCameraController.IsPointerOverUi = _pointerCheck;
             InputAdapter.KeyboardCaptured = _typingCheck;
             Game.SatelliteDeployed += OnSatelliteDeployed;
+            Game.CompanyFounded += OnCompanyFounded;
         }
 
         private T Add<T>(T part) where T : HudPart
         {
-            _root.Add(part.Root);
+            _gameLayer.Add(part.Root);
             _parts.Add(part);
             return part;
         }
@@ -123,19 +134,28 @@ namespace SpaceCompany.Runtime
             if (_root == null || Game == null || Game.Clock == null) return;
             if (InputAdapter.KeyPressed(GameKey.Cancel)) Cancel();
 
+            bool inMenu = Game.State == GameState.Menu;
+            Ui.Show(_gameLayer, !inMenu);
+            Menu.Visible = inMenu;
+
             // Clicking the globe while typing ends the typing, so the hotkeys work again.
             if (InputAdapter.DragStarted && IsTyping() && !IsPointerOverUi(InputAdapter.MousePosition))
             {
                 (_root.panel.focusController.focusedElement as VisualElement)?.Blur();
             }
 
-            foreach (var part in _parts) part.Refresh();
+            if (inMenu) Menu.Refresh();
+            else foreach (var part in _parts) part.Refresh();
         }
 
         /// <summary>Esc closes the topmost thing: a big panel, then the lists, then the selection.</summary>
         private void Cancel()
         {
-            if (Hangar.Visible || Launch.Visible)
+            if (Game.State == GameState.Menu)
+            {
+                Menu.Back();
+            }
+            else if (Hangar.Visible || Launch.Visible)
             {
                 Hangar.Visible = false;
                 Launch.Visible = false;
@@ -154,6 +174,13 @@ namespace SpaceCompany.Runtime
 
         private void OnSatelliteDeployed(Core.World.SatelliteInfo satellite) =>
             Status.Toast($"{satellite.Name} reached orbit.");
+
+        private void OnCompanyFounded()
+        {
+            var profile = Game.Company.Profile;
+            if (profile == null) return;
+            Status.Toast($"{profile.Name} is open for business, with headquarters in {profile.HqPlace}, {profile.HqCountry}.", 8f);
+        }
 
         /// <summary>True when the mouse is over a panel or button (screen position, bottom-left origin).</summary>
         private bool IsPointerOverUi(Vector2 screenPosition)
@@ -180,7 +207,11 @@ namespace SpaceCompany.Runtime
 
         private void OnDestroy()
         {
-            if (Game != null) Game.SatelliteDeployed -= OnSatelliteDeployed;
+            if (Game != null)
+            {
+                Game.SatelliteDeployed -= OnSatelliteDeployed;
+                Game.CompanyFounded -= OnCompanyFounded;
+            }
             if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;
             if (InputAdapter.KeyboardCaptured == _typingCheck) InputAdapter.KeyboardCaptured = null;
             if (_panelSettings != null) Destroy(_panelSettings);

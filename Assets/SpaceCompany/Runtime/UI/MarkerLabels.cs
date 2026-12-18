@@ -51,6 +51,9 @@ namespace SpaceCompany.Runtime.UI
                 Place(cam, panel, ascent.Marker, ascent.FlightName, true, "marker-label--rocket", false);
             }
 
+            var hq = Game.HeadquartersMarker;
+            if (hq != null) Place(cam, panel, hq, Game.Company.Name + " HQ", true, "marker-label--hq", false, 22);
+
             // Drop labels whose marker has gone (for example a rocket that reached orbit).
             _stale.Clear();
             foreach (var pair in _labels) if (!_seen.Contains(pair.Key)) _stale.Add(pair.Key);
@@ -61,7 +64,8 @@ namespace SpaceCompany.Runtime.UI
             }
         }
 
-        private void Place(Camera cam, IPanel panel, GlobeMarker marker, string text, bool wanted, string extraClass, bool selected)
+        private void Place(Camera cam, IPanel panel, GlobeMarker marker, string text, bool wanted, string extraClass, bool selected,
+            float offsetX = 10)
         {
             if (marker == null) return;
             _seen.Add(marker);
@@ -90,7 +94,7 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetClass(label, "marker-label--selected", selected);
             // Panel coordinates have their origin at the top left.
             Vector2 p = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screen.x, Screen.height - screen.y));
-            label.style.left = p.x + 10;
+            label.style.left = p.x + offsetX;
             label.style.top = p.y - 11;
         }
     }

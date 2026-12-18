@@ -5,6 +5,8 @@ namespace SpaceCompany.Runtime.UI
     /// <summary>Slim bar at the top: date, time warp, funds, and buttons that open the other panels.</summary>
     public sealed class TopBar : HudPart
     {
+        private readonly Image _logo;
+        private readonly Label _company;
         private readonly Label _clock;
         private readonly Label _warp;
         private readonly Button _pause;
@@ -13,6 +15,9 @@ namespace SpaceCompany.Runtime.UI
 
         public TopBar(PrototypeHud hud) : base(hud, Ui.Element("panel", "topbar"))
         {
+            _logo = new Image { scaleMode = UnityEngine.ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+            _logo.AddToClassList("company-logo");
+            _company = Ui.Label("", "company-name");
             _clock = Ui.Label("", "clock");
             _pause = Ui.Button("Pause", () => Game.Clock.TogglePause(), "btn--small", "btn--pause");
             var slower = Ui.Button("<<", () => Game.Clock.SlowerWarp(), "btn--small");
@@ -25,6 +30,9 @@ namespace SpaceCompany.Runtime.UI
             _hangar = Ui.Button("Hangar", () => Hud.ShowHangar(!Hud.Hangar.Visible));
             _launch = Ui.Button("Launch", () => Hud.ShowLaunch(!Hud.Launch.Visible));
 
+            Root.Add(_logo);
+            Root.Add(_company);
+            Root.Add(Ui.Element("bar-divider"));
             Root.Add(_clock);
             Root.Add(_pause);
             Root.Add(slower);
@@ -41,6 +49,10 @@ namespace SpaceCompany.Runtime.UI
 
         public override void Refresh()
         {
+            var logo = Game.LogoTexture;
+            if (_logo.image != logo) _logo.image = logo;
+            Ui.SetText(_company, Game.Company.Name);
+
             var clock = Game.Clock;
             Ui.SetText(_clock, clock.NowUtc.ToString("ddd d MMM yyyy   HH:mm:ss") + " UTC");
             Ui.SetText(_warp, clock.IsPaused ? "paused" : $"{clock.Warp:N0}\u00d7");

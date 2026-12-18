@@ -34,6 +34,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Set by the HUD so drags that start on a panel don't move the globe.</summary>
         public static System.Func<Vector2, bool> IsPointerOverUi;
 
+        /// <summary>Slow automatic turn of the globe (degrees of longitude per second), e.g. behind the title screen.</summary>
+        public double IdleSpinDegPerSecond { get; set; }
+
         public double LatitudeDeg => _latitude;
         public double LongitudeDeg => _longitude;
         public double AltitudeM => _altitude;
@@ -94,6 +97,7 @@ namespace SpaceCompany.Runtime
             }
 
             float dt = Time.unscaledDeltaTime;
+            if (!_dragging && IdleSpinDegPerSecond != 0) _targetLongitude += IdleSpinDegPerSecond * dt;
             double keyStep = visibleArcDeg * keyPanSpeed * dt;
             if (InputAdapter.KeyHeld(GameKey.PanUp)) _targetLatitude = Clamp(_targetLatitude + keyStep, -89, 89);
             if (InputAdapter.KeyHeld(GameKey.PanDown)) _targetLatitude = Clamp(_targetLatitude - keyStep, -89, 89);

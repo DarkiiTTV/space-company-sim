@@ -425,3 +425,205 @@
     background-color: rgba(70, 36, 10, 0.92);
     border-color: rgba(255, 170, 90, 0.4);
 }
+
+/* Layers */
+
+.layer,
+.menu-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+/* Company badge in the top bar */
+
+.company-logo {
+    width: 30px;
+    height: 30px;
+    margin: 0 8px 0 2px;
+}
+
+.sc-root Label.company-name {
+    font-size: 15px;
+    -unity-font-style: bold;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sc-root Label.marker-label--hq {
+    font-size: 14px;
+    -unity-font-style: bold;
+    color: rgb(255, 214, 160);
+    background-color: rgba(10, 14, 22, 0.75);
+}
+
+/* Title screen */
+
+.menu-title {
+    position: absolute;
+    left: 120px;
+    top: 0;
+    bottom: 0;
+    width: 600px;
+    justify-content: center;
+}
+
+.sc-root Label.game-title {
+    font-size: 76px;
+    -unity-font-style: bold;
+    color: rgb(246, 248, 252);
+    letter-spacing: 6px;
+}
+
+.sc-root Label.game-subtitle {
+    font-size: 20px;
+    color: rgb(255, 196, 110);
+    letter-spacing: 14px;
+    margin: -4px 0 22px 4px;
+}
+
+.sc-root Label.tagline {
+    font-size: 19px;
+    color: rgb(190, 198, 212);
+    white-space: normal;
+    margin: 0 0 40px 2px;
+}
+
+.menu-buttons { width: 320px; }
+
+.unity-button.btn--menu {
+    font-size: 19px;
+    padding: 12px 20px;
+    margin: 6px 0;
+    -unity-text-align: middle-left;
+    background-color: rgba(18, 24, 38, 0.85);
+}
+
+.unity-button.btn--menu.btn--primary {
+    background-color: rgb(236, 142, 44);
+    color: rgb(24, 18, 10);
+}
+
+.sc-root Label.menu-note { font-size: 12px; margin: -2px 0 6px 4px; }
+
+.sc-root Label.menu-footer {
+    position: absolute;
+    bottom: 30px;
+    left: 0;
+    width: 900px;
+    font-size: 12px;
+    color: rgb(110, 122, 142);
+}
+
+/* New company setup */
+
+.setup {
+    position: absolute;
+    left: 28px;
+    top: 28px;
+    bottom: 28px;
+    width: 500px;
+}
+
+.setup-scroll { flex-grow: 1; flex-shrink: 1; }
+
+.sc-root Label.field-caption {
+    font-size: 12px;
+    color: rgb(140, 151, 170);
+    margin: 8px 0 4px 0;
+}
+
+.logo-row { flex-direction: row; align-items: flex-start; }
+
+.logo-preview {
+    width: 150px;
+    height: 150px;
+    margin: 4px 16px 0 0;
+}
+
+.logo-controls { flex-grow: 1; flex-shrink: 1; }
+
+.tile-row { flex-direction: row; flex-wrap: wrap; }
+
+.unity-button.tile {
+    width: 52px;
+    height: 52px;
+    min-width: 52px;
+    padding: 4px;
+    margin: 0 6px 6px 0;
+    border-radius: 9px;
+    border-width: 2px;
+    border-color: rgba(0, 0, 0, 0);
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.unity-button.tile--selected {
+    border-color: rgb(236, 142, 44);
+    background-color: rgba(236, 142, 44, 0.16);
+}
+
+.tile-image { flex-grow: 1; }
+
+.swatch-row { flex-direction: row; flex-wrap: wrap; }
+
+.unity-button.swatch {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    padding: 0;
+    margin: 0 8px 6px 0;
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.unity-button.swatch--selected {
+    border-width: 3px;
+    border-color: rgb(255, 255, 255);
+}
+
+.sc-root Label.hq-place {
+    font-size: 17px;
+    -unity-font-style: bold;
+    color: rgb(255, 214, 160);
+    white-space: normal;
+    margin-bottom: 2px;
+}
+
+.option-row { flex-direction: row; }
+
+.unity-button.option {
+    flex-grow: 1;
+    flex-basis: 0;
+    padding: 9px 6px;
+    margin: 0 8px 0 0;
+    white-space: normal;
+    -unity-text-align: middle-center;
+    font-size: 13px;
+}
+
+.setup-footer {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.sc-root Label.found-hint { white-space: normal; max-width: 260px; }
+
+.globe-hint {
+    position: absolute;
+    top: 28px;
+    left: 50%;
+    translate: -50% 0;
+    padding: 10px 18px;
+    border-radius: 10px;
+}
+
+.sc-root Label.globe-hint-text { font-size: 16px; color: rgb(255, 214, 160); }

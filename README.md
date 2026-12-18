@@ -10,6 +10,10 @@ programs, all on a realistic 3D globe.
 
 ## What the prototype does
 
+- Start menu: found your company with a name, a logo (badge, symbol and colours) and headquarters you
+  place by clicking the globe; pick your starting money. The HQ shows on the globe with your logo
+- Country borders drawn on the globe (toggle in the status bar), your home country outlined, and the
+  country under the cursor shown at the bottom
 - Real 3D Earth with terrain and satellite imagery streamed from Cesium ion
 - Day and night lighting from the Sun's real position for the game date
 - Game clock with pause and time warp (1x to 100,000x)
@@ -84,6 +88,9 @@ These also run on every push through GitHub Actions.
 - Launch site coordinates are approximate; land costs, the starter rocket and the 1,700 m/s ascent-loss
   allowance are gameplay placeholders.
 - The globe uses Cesium World Terrain (ion asset 1) with Bing Maps Aerial imagery (ion asset 2).
+- Country shapes, land borders and cities come from [Natural Earth](https://www.naturalearthdata.com)
+  (public domain), packed into `Assets/SpaceCompany/Resources/SpaceCompanyData` by
+  `Tools/pack_natural_earth.py`.
 - If text looks pixelated in the editor's Game view (common with Windows display scaling such as 150%),
   open the Game view's aspect menu (top left, e.g. "Free Aspect"), untick **Low Resolution Aspect Ratios**,
   and drag the **Scale** slider back to 1x. Built players always render at full resolution.

@@ -14,6 +14,7 @@ namespace SpaceCompany.Runtime
         private Renderer _renderer;
         private Color _baseColor;
         private bool _highlighted;
+        private bool _billboard;
 
         public Vector3d EcefPosition { get; set; }
         public string Label { get; set; }
@@ -40,11 +41,38 @@ namespace SpaceCompany.Runtime
             return marker;
         }
 
+        /// <summary>A flat picture (such as a company logo) that always faces the camera.</summary>
+        public static GlobeMarker CreateBillboard(string name, Texture texture, Transform parent, float screenSize = 0.03f)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            Object.Destroy(go.GetComponent<Collider>());
+            var marker = go.AddComponent<GlobeMarker>();
+            marker.screenSize = screenSize;
+            marker._billboard = true;
+            marker._renderer = go.GetComponent<Renderer>();
+            var material = MaterialFactory.Unlit(Color.white);
+            material.mainTexture = texture;
+            marker._renderer.sharedMaterial = material;
+            marker._renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            marker._renderer.receiveShadows = false;
+            marker._baseColor = Color.white;
+            marker.Label = name;
+            return marker;
+        }
+
+        /// <summary>Swaps the picture on a billboard marker.</summary>
+        public void SetTexture(Texture texture)
+        {
+            if (_billboard) _renderer.sharedMaterial.mainTexture = texture;
+        }
+
         public void SetHighlighted(bool highlighted)
         {
             if (_highlighted == highlighted) return;
             _highlighted = highlighted;
-            _renderer.sharedMaterial.color = highlighted ? Color.white : _baseColor;
+            if (!_billboard) _renderer.sharedMaterial.color = highlighted ? Color.white : _baseColor;
         }
 
         private void LateUpdate()
@@ -59,6 +87,7 @@ namespace SpaceCompany.Runtime
             float distance = Vector3.Distance(cam.transform.position, world);
             float scale = distance * screenSize * (_highlighted ? 1.6f : 1f) * (cam.fieldOfView / 60f);
             transform.localScale = new Vector3(scale, scale, scale);
+            if (_billboard) transform.rotation = cam.transform.rotation;
 
             IsVisibleFromCamera = !IsBehindEarth(globe, cam.transform.position, world);
             _renderer.enabled = IsVisibleFromCamera;

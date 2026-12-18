@@ -11,6 +11,7 @@ namespace SpaceCompany.Runtime.UI
     public sealed class StatusOverlay : HudPart
     {
         private readonly Label _status;
+        private readonly Button _borders;
         private readonly VisualElement _help;
         private readonly VisualElement _toast;
         private readonly Label _toastText;
@@ -28,6 +29,11 @@ namespace SpaceCompany.Runtime.UI
             var bar = Ui.Element("panel", "status");
             _status = Ui.Label("", "status-text");
             bar.Add(_status);
+            _borders = Ui.Button("Borders", () =>
+            {
+                if (Game.Borders != null) Game.Borders.ShowBorders = !Game.Borders.ShowBorders;
+            }, "btn--small");
+            bar.Add(_borders);
             bar.Add(Ui.Button("?", () => Ui.Show(_help, !Ui.IsShown(_help)), "btn--small"));
             Root.Add(bar);
 
@@ -72,8 +78,11 @@ namespace SpaceCompany.Runtime.UI
         public override void Refresh()
         {
             string cursor = Game.CursorPosition.HasValue ? Game.CursorPosition.Value.ToString() : "space";
+            if (Game.CursorCountry != null) cursor += "   " + Game.CursorCountry.Name;
+            else if (Game.CursorPosition.HasValue) cursor += "   sea";
             double altitude = Game.GlobeCamera != null ? Game.GlobeCamera.AltitudeM : 0;
-            Ui.SetText(_status, $"Cursor  {cursor}      Camera  {Format.Km(altitude)}");
+            Ui.SetText(_status, $"{cursor}      Camera {Format.Km(altitude)}");
+            Ui.SetClass(_borders, "btn--active", Game.Borders != null && Game.Borders.ShowBorders);
 
             // A rocket on its way up takes over the notice until it reaches orbit.
             string message = null;
