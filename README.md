@@ -16,6 +16,12 @@ programs, all on a realistic 3D globe.
 - 12 real spaceport locations you can select; each shows Earth's rotation bonus, the lowest
   inclination it can reach, and how much the starter rocket can carry to low orbit and sun-synchronous orbit
 - 4 demo satellites on real Keplerian orbits, with orbit lines and ground tracks
+- **Hangar**: design rockets from stages, choosing engines (7 original models across kerosene, methane and
+  hydrogen), engine counts and propellant; delta-v, thrust-to-weight, cost and payload update live
+- **Launch planner**: pick a site, rocket, target orbit (altitude and inclination, with presets for
+  lowest, 51.6°, polar and sun-synchronous) and payload; see whether it reaches orbit, then pay and launch.
+  The climb is animated and the payload joins your satellites in the right orbit over the launch site
+- Company funds: start with $250M; every launch costs the rocket's build and launch price
 - Orbit and rocket maths in a separate, engine-free C# library with unit tests
 
 ## Open it in Unity
@@ -52,8 +58,8 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 
 | Path | What it holds |
 | --- | --- |
-| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, launch delta-v budget, launch sites |
-| `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, Sun light, prototype HUD |
+| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company funds, launch sites |
+| `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light, prototype HUD, Hangar and Launch windows |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |
 

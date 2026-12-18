@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Geo;
+using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Math;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.Time;
@@ -18,6 +20,8 @@ namespace SpaceCompany.Runtime
         [SerializeField] private GlobeCameraController globeCamera;
         [SerializeField] private SunLight sun;
         [SerializeField] private int startYear = 2027;
+        [SerializeField] private string companyName = "New Horizon Launch Co.";
+        [SerializeField] private double startingFundsMillions = 250;
 
         private static readonly Color SiteColor = new Color(1f, 0.62f, 0.15f);
         private static readonly Color[] SatelliteColors =
@@ -28,12 +32,32 @@ namespace SpaceCompany.Runtime
             new Color(1f, 0.95f, 0.4f),
         };
 
+        private static readonly Color CompanySatelliteColor = new Color(1f, 0.82f, 0.3f);
+
         private readonly List<GlobeMarker> _siteMarkers = new List<GlobeMarker>();
         private readonly List<OrbitView> _orbitViews = new List<OrbitView>();
+        private readonly List<AscentView> _ascents = new List<AscentView>();
+        private readonly List<RocketBlueprint> _blueprints = new List<RocketBlueprint>
+        {
+            RocketBlueprint.Pathfinder(),
+            RocketBlueprint.Skylark(),
+        };
+        private Transform _satellitesRoot;
         private Vector2 _pressPosition;
 
         public GameClock Clock { get; private set; }
-        public RocketDesign Rocket { get; } = RocketDesign.Pathfinder();
+        public Company Company { get; private set; }
+
+        /// <summary>The player's rocket designs. Edited in the Hangar.</summary>
+        public List<RocketBlueprint> Blueprints => _blueprints;
+
+        /// <summary>The design used for quick performance figures in the site panel.</summary>
+        public RocketBlueprint ActiveBlueprint { get; set; }
+
+        public IReadOnlyList<AscentView> Ascents => _ascents;
+
+        /// <summary>Raised when a payload reaches orbit.</summary>
+        public event Action<SatelliteInfo> SatelliteDeployed;
         public LaunchSite SelectedSite { get; private set; }
         public OrbitView SelectedSatellite { get; private set; }
         public IReadOnlyList<GlobeMarker> SiteMarkers => _siteMarkers;
@@ -52,6 +76,9 @@ namespace SpaceCompany.Runtime
         private void Awake()
         {
             Clock = new GameClock(new DateTime(startYear, 1, 1, 9, 0, 0, DateTimeKind.Utc));
+            Company = new Company(companyName, startingFundsMillions);
+            ActiveBlueprint = _blueprints[0];
+            GlobeCameraController.IsPointerOverUi = HudRegistry.IsPointerOver;
             if (globeCamera == null) globeCamera = FindFirstObjectByType<GlobeCameraController>();
             if (sun == null) sun = FindFirstObjectByType<SunLight>();
         }
@@ -68,13 +95,43 @@ namespace SpaceCompany.Runtime
                 _siteMarkers.Add(marker);
             }
 
-            var satellitesRoot = new GameObject("Satellites").transform;
-            satellitesRoot.SetParent(transform, false);
+            _satellitesRoot = new GameObject("Satellites").transform;
+            _satellitesRoot.SetParent(transform, false);
             var satellites = SatelliteCatalog.Demo(Clock.StartUtc);
             for (int i = 0; i < satellites.Count; i++)
             {
-                _orbitViews.Add(OrbitView.Create(satellites[i], SatelliteColors[i % SatelliteColors.Length], satellitesRoot));
+                _orbitViews.Add(OrbitView.Create(satellites[i], SatelliteColors[i % SatelliteColors.Length], _satellitesRoot));
             }
+        }
+
+        /// <summary>Plans a launch of <paramref name="blueprint"/> from a site, right now.</summary>
+        public LaunchPlan PlanLaunch(LaunchSite site, RocketBlueprint blueprint, double payloadKg, LaunchTarget target) =>
+            LaunchPlanner.Plan(site, blueprint.ToDesign(), payloadKg, target, Clock.NowUtc);
+
+        /// <summary>Pays for and starts a launch. The payload appears in orbit when the ascent finishes.</summary>
+        public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName)
+        {
+            // Re-plan for this exact moment: the orbit's orientation depends on launch time.
+            plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions);
+            string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
+            var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot);
+            _ascents.Add(view);
+
+            // Slow time down so the climb is visible (about a minute of real time).
+            if (Clock.IsPaused || Clock.Warp > 10) Clock.WarpIndex = 2;
+            if (globeCamera != null)
+            {
+                globeCamera.FlyTo(plan.Site.Position.LatitudeDeg, plan.Site.Position.LongitudeDeg, 4_000_000);
+            }
+            return view;
+        }
+
+        public OrbitView AddSatellite(SatelliteInfo satellite, Color color)
+        {
+            var view = OrbitView.Create(satellite, color, _satellitesRoot);
+            _orbitViews.Add(view);
+            return view;
         }
 
         private void Update()
@@ -90,6 +147,7 @@ namespace SpaceCompany.Runtime
 
             Camera cam = globeCamera != null ? globeCamera.Camera : Camera.main;
             foreach (var view in _orbitViews) view.Refresh(now, cam);
+            UpdateAscents(now, cam);
 
             UpdateCursor(cam);
             HandleClick(cam);
@@ -151,6 +209,23 @@ namespace SpaceCompany.Runtime
             else if (best.Payload is SatelliteInfo)
             {
                 SelectSatellite(_orbitViews.Find(v => v.Marker == best));
+            }
+        }
+
+        private void UpdateAscents(DateTime now, Camera cam)
+        {
+            for (int i = _ascents.Count - 1; i >= 0; i--)
+            {
+                var ascent = _ascents[i];
+                ascent.Refresh(now, cam);
+                if (!ascent.Finished) continue;
+
+                var satellite = new SatelliteInfo(ascent.PayloadName, Company.Name, ascent.Plan.Orbit);
+                var view = AddSatellite(satellite, CompanySatelliteColor);
+                _ascents.RemoveAt(i);
+                Destroy(ascent.gameObject);
+                SelectSatellite(view);
+                SatelliteDeployed?.Invoke(satellite);
             }
         }
 
