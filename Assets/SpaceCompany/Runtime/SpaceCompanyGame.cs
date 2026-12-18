@@ -197,7 +197,7 @@ namespace SpaceCompany.Runtime
         /// <summary>Pays for and starts a launch. The payload appears in orbit when the ascent finishes.</summary>
         /// <param name="contract">A won launch contract this flight carries, or null for the company's own payload.</param>
         public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName, PayloadKind kind,
-            LaunchContract contract = null)
+            ClientContract contract = null)
         {
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
             plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));

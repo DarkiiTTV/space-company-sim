@@ -249,25 +249,49 @@ namespace SpaceCompany.Runtime
                 _watchedMarket.PlayerWon -= OnContractWon;
                 _watchedMarket.PlayerLost -= OnContractLost;
                 _watchedMarket.PlayerMissedDeadline -= OnContractMissed;
+                _watchedMarket.PlayerCompleted -= OnContractCompleted;
             }
             _watchedMarket = market;
             if (market == null) return;
             market.PlayerWon += OnContractWon;
             market.PlayerLost += OnContractLost;
             market.PlayerMissedDeadline += OnContractMissed;
+            market.PlayerCompleted += OnContractCompleted;
         }
 
-        private void OnContractWon(Core.Market.LaunchContract c) =>
-            Status.Toast($"You won the {c.ClientName} contract: {c.PayloadName} for {Format.Money(c.PriceMillions)}. " +
-                         $"{Format.Money(c.AdvanceMillions)} paid now; launch by {c.LaunchByUtc:d MMM yyyy}.", 9f);
+        private void OnContractCompleted(Core.Market.ClientContract c) =>
+            Status.Toast(c.Type == Core.Market.ContractType.SatelliteBuild
+                ? $"Delivered {c.PayloadName} to {c.ClientName}: {Format.Money(c.PriceMillions - c.AdvanceMillions)} paid."
+                : $"Your {c.PayloadName} service for {c.ClientName} has ended. It earned {Format.Money(c.TotalValueMillions)}.", 8f);
 
-        private void OnContractLost(Core.Market.LaunchContract c) =>
+        private void OnContractWon(Core.Market.ClientContract c)
+        {
+            switch (c.Type)
+            {
+                case Core.Market.ContractType.SatelliteBuild:
+                    Status.Toast($"You won the {c.ClientName} order: build {c.PayloadName} for {Format.Money(c.PriceMillions)}. " +
+                                 $"Production has started; it's due {c.LaunchByUtc:d MMM yyyy}.", 9f);
+                    break;
+                case Core.Market.ContractType.Service:
+                    Status.Toast($"You won the {c.ClientName} contract: {c.PayloadName} at {Format.Money(c.PriceMillions)} a month " +
+                                 $"until {c.LaunchByUtc:d MMM yyyy}.", 9f);
+                    break;
+                default:
+                    Status.Toast($"You won the {c.ClientName} contract: {c.PayloadName} for {Format.Money(c.PriceMillions)}. " +
+                                 $"{Format.Money(c.AdvanceMillions)} paid now; launch by {c.LaunchByUtc:d MMM yyyy}.", 9f);
+                    break;
+            }
+        }
+
+        private void OnContractLost(Core.Market.ClientContract c) =>
             Status.Toast(c.WinnerName != null
                 ? $"{c.WinnerName} won the {c.ClientName} contract at {Format.Money(c.PriceMillions)}."
                 : $"{c.ClientName} cancelled its {c.PayloadName} contract.", 7f);
 
-        private void OnContractMissed(Core.Market.LaunchContract c) =>
-            Status.Toast($"Missed the launch deadline for {c.ClientName}. Penalty paid: {Format.Money(c.PenaltyMillions)}.", 9f);
+        private void OnContractMissed(Core.Market.ClientContract c) =>
+            Status.Toast(c.Type == Core.Market.ContractType.Service
+                ? $"Your satellites can no longer serve {c.ClientName}. Penalty paid: {Format.Money(c.PenaltyMillions)}."
+                : $"Missed the deadline for {c.ClientName}. Penalty paid: {Format.Money(c.PenaltyMillions)}.", 9f);
 
         private void OnResearchCompleted(Core.Research.TechNode node) =>
             Status.Toast(node.IsFuture ? $"Research complete: {node.Name}." : $"Research complete: {node.Name}. {node.Effect}", 7f);

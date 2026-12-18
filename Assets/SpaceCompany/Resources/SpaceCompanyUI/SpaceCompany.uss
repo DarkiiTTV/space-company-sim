@@ -1405,3 +1405,6 @@
     padding: 3px 8px;
 }
 .facility-newpad .unity-base-popup-field__text { color: rgb(226, 231, 240); font-size: 14px; }
+
+.contract-filters { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
+.contract-progress { flex-direction: row; align-items: center; margin: 6px 0 2px 0; }

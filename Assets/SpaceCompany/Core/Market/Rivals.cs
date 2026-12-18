@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using SpaceCompany.Core.Business;
+using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.World;
 
@@ -65,10 +66,14 @@ namespace SpaceCompany.Core.Market
         public IReadOnlyList<LaunchSite> Sites { get; }
     }
 
-    /// <summary>Another launch company competing for the same contracts.</summary>
+    /// <summary>Another company competing for the same contracts: it launches, builds satellites, or sells satellite services.</summary>
     public sealed class RivalCompany
     {
-        internal readonly List<LaunchContract> Backlog = new List<LaunchContract>();
+        /// <summary>Launches and satellite builds it has won and not finished.</summary>
+        internal readonly List<ClientContract> Backlog = new List<ClientContract>();
+
+        /// <summary>Services it is providing.</summary>
+        internal readonly List<ClientContract> Services = new List<ClientContract>();
 
         public RivalCompany(string id, string name, string country, LogoDesign logo, string presetId, IEnumerable<RivalVehicle> vehicles)
         {
@@ -100,15 +105,45 @@ namespace SpaceCompany.Core.Market
         /// <summary>Sells spare room on its big rocket to small satellites going to sun-synchronous orbit.</summary>
         public bool OffersRideshare { get; set; }
 
+        /// <summary>Heaviest satellite it builds for clients; 0 if it doesn't build satellites.</summary>
+        public double SatelliteMaxKg { get; set; }
+        /// <summary>Client satellites it can have in production at once.</summary>
+        public int BuildsAtOnce { get; set; }
+
+        /// <summary>Satellite services it sells (connectivity, imagery), and how many clients it can serve at once.</summary>
+        public PayloadKind[] ServiceKinds { get; set; } = new PayloadKind[0];
+        public int ServiceCapacity { get; set; }
+
+        public bool Launches => Vehicles.Count > 0;
+        public bool BuildsSatellites => SatelliteMaxKg > 0;
+        public bool SellsServices => ServiceKinds.Length > 0;
+
+        /// <summary>What it offers, in a few words.</summary>
+        public string Offers
+        {
+            get
+            {
+                var parts = new List<string>();
+                if (Launches) parts.Add(string.Join(", ", Vehicles.Select(v => v.Name)));
+                if (BuildsSatellites) parts.Add($"satellites up to {(SatelliteMaxKg >= 1000 ? $"{SatelliteMaxKg / 1000:0.#} t" : $"{SatelliteMaxKg:N0} kg")}");
+                if (SellsServices) parts.Add(string.Join(" and ", ServiceKinds.Select(k => k == PayloadKind.EarthImaging ? "imagery" : "connectivity")) + " service");
+                return string.Join("; ", parts);
+            }
+        }
+
+        internal int LaunchBacklog => Backlog.Count(c => c.Type == ContractType.Launch);
+        internal int BuildBacklog => Backlog.Count(c => c.Type == ContractType.SatelliteBuild);
+
         public int LaunchesThisYear { get; internal set; }
         public int LaunchesTotal { get; internal set; }
         public int Failures { get; internal set; }
         public int ContractsWon { get; internal set; }
         public double ContractRevenueMillions { get; internal set; }
-        public int BacklogCount => Backlog.Count;
+        /// <summary>Contracts won and still to fly, deliver or serve.</summary>
+        public int BacklogCount => Backlog.Count + Services.Count;
 
         /// <summary>Its cheapest rocket that can do the job, with the site it would use.</summary>
-        internal (RivalVehicle vehicle, LaunchSite site) CheapestFor(LaunchContract contract)
+        internal (RivalVehicle vehicle, LaunchSite site) CheapestFor(ClientContract contract)
         {
             foreach (var vehicle in Vehicles.OrderBy(v => v.PriceMillions))
             {
@@ -159,6 +194,13 @@ namespace SpaceCompany.Core.Market
             }
 
             AddPreset("spacex", 70, 30, 140, 0.99, 1.0, rideshare: true);
+            var spacex = list.FirstOrDefault(r => r.Id == "spacex");
+            if (spacex != null)
+            {
+                // Sells connectivity from its own constellation.
+                spacex.ServiceKinds = new[] { PayloadKind.Communications };
+                spacex.ServiceCapacity = 8;
+            }
             AddPreset("rocketlab", 8.5, 18, 2, 0.95, 0.97);
             AddPreset("blueorigin", 95, 8, 3, 0.9, 0.92);
             AddPreset("firefly", 15, 6, 1, 0.86, 0.95);
@@ -183,6 +225,38 @@ namespace SpaceCompany.Core.Market
                 new[] { new RivalVehicle(Renamed(hired[2], "Ridgeline Heavy"), 115, "cape-canaveral") })
             {
                 ContractLaunchesPerYear = 4, Reliability = 0.93, Reputation = 65, PriceFactor = 1.0,
+            });
+
+            // Satellite builders and service operators (all fictional).
+            list.Add(new RivalCompany("kettleby", "Kettleby Spacecraft", "United Kingdom",
+                new LogoDesign(LogoShape.Square, LogoSymbol.Satellite, palette[5], palette[10], false, "Kettleby Spacecraft"), null,
+                new RivalVehicle[0])
+            {
+                SatelliteMaxKg = 1_500, BuildsAtOnce = 4, Reliability = 0.9, Reputation = 60, PriceFactor = 1.0,
+            });
+            list.Add(new RivalCompany("novaform", "Novaform Systems", "United States",
+                new LogoDesign(LogoShape.Diamond, LogoSymbol.Constellation, palette[8], palette[10], true, "Novaform Systems"), null,
+                new RivalVehicle[0])
+            {
+                SatelliteMaxKg = 6_000, BuildsAtOnce = 5, Reliability = 0.93, Reputation = 75, PriceFactor = 1.08,
+            });
+            list.Add(new RivalCompany("lindqvist", "Lindqvist Orbital", "Sweden",
+                new LogoDesign(LogoShape.Circle, LogoSymbol.Orbit, palette[2], palette[10], false, "Lindqvist Orbital"), null,
+                new RivalVehicle[0])
+            {
+                SatelliteMaxKg = 300, BuildsAtOnce = 3, Reliability = 0.85, Reputation = 45, PriceFactor = 0.9,
+            });
+            list.Add(new RivalCompany("skyweave", "Skyweave Networks", "United States",
+                new LogoDesign(LogoShape.Hexagon, LogoSymbol.Globe, palette[4], palette[10], true, "Skyweave Networks"), null,
+                new RivalVehicle[0])
+            {
+                ServiceKinds = new[] { PayloadKind.Communications }, ServiceCapacity = 10, Reliability = 0.95, Reputation = 70, PriceFactor = 1.0,
+            });
+            list.Add(new RivalCompany("brightwater", "Brightwater Earth Data", "Canada",
+                new LogoDesign(LogoShape.Shield, LogoSymbol.Star, palette[6], palette[10], false, "Brightwater Earth Data"), null,
+                new RivalVehicle[0])
+            {
+                ServiceKinds = new[] { PayloadKind.EarthImaging }, ServiceCapacity = 8, Reliability = 0.95, Reputation = 60, PriceFactor = 0.95,
             });
             return list;
         }

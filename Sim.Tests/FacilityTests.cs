@@ -149,7 +149,13 @@ namespace SpaceCompany.Tests
             var market = new ContractMarket(company, Start, 7, RivalCatalog.Create(null), 30);
             int slots = market.PlayerContractSlots;
             Assert.That(slots, Is.EqualTo(2));
-            var open = market.Open.ToList();
+            var open = market.Open.Where(c => c.Type == ContractType.Launch).ToList();
+            for (int day = 1; open.Count <= slots && day < 90; day++)
+            {
+                market.Advance(Start.AddDays(day));
+                open = market.Open.Where(c => c.Type == ContractType.Launch).ToList();
+            }
+            Assert.That(open.Count, Is.GreaterThan(slots));
             for (int i = 0; i < slots; i++) market.PlaceBid(open[i], open[i].BudgetMillions);
             Assert.That(market.BidProblem(open[slots], open[slots].BudgetMillions), Does.Contain("Mission control"));
             // Changing a bid already placed is fine.

@@ -32,6 +32,28 @@ namespace SpaceCompany.Core.Business
         public bool Success { get; }
     }
 
+    /// <summary>One of the company's own satellites in orbit.</summary>
+    public sealed class OwnedSatellite
+    {
+        public OwnedSatellite(string name, PayloadKind kind, double massKg, DateTime launchUtc)
+        {
+            Name = name;
+            Kind = kind;
+            MassKg = massKg;
+            LaunchUtc = launchUtc;
+        }
+
+        public string Name { get; }
+        public PayloadKind Kind { get; }
+        public double MassKg { get; }
+        public DateTime LaunchUtc { get; }
+        public DateTime EndOfLifeUtc => LaunchUtc.AddYears((int)SatelliteEconomics.LifeYears);
+        public bool InService(DateTime nowUtc) => nowUtc < EndOfLifeUtc;
+
+        /// <summary>Service clients it can serve at once: one, plus three per tonne.</summary>
+        public int ServiceCapacity => 1 + (int)System.Math.Floor(MassKg / 1000 * 3);
+    }
+
     /// <summary>The player's company: its books, knowledge, profile and launch history.</summary>
     public sealed class Company
     {
@@ -42,6 +64,7 @@ namespace SpaceCompany.Core.Business
         public const double FirstOrbitScience = 40;
 
         private readonly List<LaunchRecord> _launches = new List<LaunchRecord>();
+        private readonly List<OwnedSatellite> _satellites = new List<OwnedSatellite>();
         private readonly HashSet<string> _startingTech;
         private readonly RecurringItem _researchSalaries;
         private RocketTech _rocketTech;
@@ -132,6 +155,24 @@ namespace SpaceCompany.Core.Business
 
         public double FundsMillions => Finances.Cash;
         public IReadOnlyList<LaunchRecord> Launches => _launches;
+
+        /// <summary>The company's own communications and imaging satellites.</summary>
+        public IReadOnlyList<OwnedSatellite> Satellites => _satellites;
+
+        /// <summary>Service clients the company's working satellites of a kind can serve at once.</summary>
+        public int ServiceCapacity(PayloadKind kind, DateTime nowUtc)
+        {
+            int capacity = 0;
+            foreach (var s in _satellites)
+            {
+                if (s.Kind == kind && s.InService(nowUtc)) capacity += s.ServiceCapacity;
+            }
+            return capacity;
+        }
+
+        /// <summary>Puts back a satellite and a launch from a saved game.</summary>
+        public void RestoreSatellite(OwnedSatellite satellite) => _satellites.Add(satellite);
+        public void RestoreLaunch(LaunchRecord record) => _launches.Add(record);
 
         /// <summary>Moves the books and research forward to the game time.</summary>
         public void Advance(DateTime nowUtc)
@@ -312,6 +353,7 @@ namespace SpaceCompany.Core.Business
             {
                 Finances.BuyAsset(payloadName, AssetKind.Satellite, total, SatelliteEconomics.LifeYears,
                     SatelliteIncomeMillions(kind, plan.PayloadKg));
+                _satellites.Add(new OwnedSatellite(payloadName, kind, plan.PayloadKg, plan.LaunchUtc));
             }
             else
             {

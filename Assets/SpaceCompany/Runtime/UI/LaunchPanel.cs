@@ -48,8 +48,8 @@ namespace SpaceCompany.Runtime.UI
         private LaunchSite _lastSite;
         private string _rocketChoicesKey;
         private string _kindChoicesKey;
-        private LaunchContract _contract;
-        private readonly List<LaunchContract> _contractChoices = new List<LaunchContract>();
+        private ClientContract _contract;
+        private readonly List<ClientContract> _contractChoices = new List<ClientContract>();
 
         private string _planKey;
         private LaunchPlan _plan;
@@ -171,9 +171,9 @@ namespace SpaceCompany.Runtime.UI
         }
 
         /// <summary>Plans the launch for a contract the player won: its payload, orbit and mass.</summary>
-        public void SelectContract(LaunchContract contract)
+        public void SelectContract(ClientContract contract)
         {
-            if (contract != null && (!contract.WonByPlayer || contract.Status != ContractStatus.Awarded)) contract = null;
+            if (contract != null && (!contract.WonByPlayer || contract.Status != ContractStatus.Awarded || contract.Type != ContractType.Launch)) contract = null;
             if (contract == _contract) return;
             if (contract == null && _contract != null) _payloadName.SetValueWithoutNotify(_autoName);
             _contract = contract;
@@ -185,7 +185,7 @@ namespace SpaceCompany.Runtime.UI
             _payloadName.SetValueWithoutNotify(contract.PayloadName);
         }
 
-        private static string ContractLabel(LaunchContract contract) => $"Contract: {contract.PayloadName} for {contract.ClientName}";
+        private static string ContractLabel(ClientContract contract) => $"Contract: {contract.PayloadName} for {contract.ClientName}";
 
         private PayloadKind PayloadKindNow => _contract != null ? PayloadKind.Customer : _kind;
 
@@ -309,7 +309,7 @@ namespace SpaceCompany.Runtime.UI
         {
             if (_contract != null && (!_contract.WonByPlayer || _contract.Status != ContractStatus.Awarded)) SelectContract(null);
             _contractChoices.Clear();
-            if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerActive.OrderBy(c => c.LaunchByUtc));
+            if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerLaunchesToFly.OrderBy(c => c.LaunchByUtc));
             string key = string.Join("|", _contractChoices.Select(c => c.Id));
             if (key == _kindChoicesKey) return;
             _kindChoicesKey = key;

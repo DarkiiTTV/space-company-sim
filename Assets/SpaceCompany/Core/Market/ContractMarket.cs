@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
@@ -11,16 +12,17 @@ namespace SpaceCompany.Core.Market
     using Math = System.Math;
 
     /// <summary>
-    /// The launch market: clients post contracts, the player and rival companies bid, the client picks a
-    /// winner on price and reputation, and the winner has a few months to fly it. Rivals also fly their own
-    /// missions and build (or lose) a reputation as they go.
+    /// The market: clients post contracts (launches, satellite builds and satellite services), the player and
+    /// rival companies bid, the client picks a winner on price and reputation, and the winner has a few months
+    /// to fly or deliver it, or serves it month by month. Rivals also fly their own missions and build (or lose)
+    /// a reputation as they go.
     /// </summary>
     public sealed class ContractMarket
     {
         public const string PlayerId = "player";
 
-        /// <summary>New contracts a month across the whole market, on average.</summary>
-        public const double ContractsPerMonth = 4.5;
+        /// <summary>New contracts a month across the whole market, on average (about 60% of them launches).</summary>
+        public const double ContractsPerMonth = 7.5;
 
         /// <summary>How much a rideshare bid is worth to a client against a dedicated launch.</summary>
         public const double RideshareHandicap = 4;
@@ -31,8 +33,8 @@ namespace SpaceCompany.Core.Market
         private readonly Company _player;
         private readonly Random _random;
         private readonly List<RivalCompany> _rivals;
-        private readonly List<LaunchContract> _open = new List<LaunchContract>();
-        private readonly List<LaunchContract> _closed = new List<LaunchContract>();
+        private readonly List<ClientContract> _open = new List<ClientContract>();
+        private readonly List<ClientContract> _closed = new List<ClientContract>();
         private int _nextId = 1;
         private DateTime _nextPostUtc;
         private DateTime _nextMonthUtc;
@@ -56,13 +58,16 @@ namespace SpaceCompany.Core.Market
         public IReadOnlyList<RivalCompany> Rivals => _rivals;
 
         /// <summary>Contracts taking bids, soonest to close first.</summary>
-        public IReadOnlyList<LaunchContract> Open => _open;
+        public IReadOnlyList<ClientContract> Open => _open;
 
         /// <summary>Every contract that has closed, newest first.</summary>
-        public IReadOnlyList<LaunchContract> Closed => _closed;
+        public IReadOnlyList<ClientContract> Closed => _closed;
 
-        /// <summary>Contracts the player has won and still has to fly.</summary>
-        public IEnumerable<LaunchContract> PlayerActive => _closed.Where(c => c.WonByPlayer && c.Status == ContractStatus.Awarded);
+        /// <summary>Contracts the player has won and not finished: launches to fly, satellites in production, services running.</summary>
+        public IEnumerable<ClientContract> PlayerActive => _closed.Where(c => c.WonByPlayer && c.Status == ContractStatus.Awarded);
+
+        /// <summary>Launch contracts the player has won and still has to fly.</summary>
+        public IEnumerable<ClientContract> PlayerLaunchesToFly => PlayerActive.Where(c => c.Type == ContractType.Launch);
 
         public double PlayerReputation { get; private set; }
         public int PlayerContractsWon { get; private set; }
@@ -73,20 +78,24 @@ namespace SpaceCompany.Core.Market
         /// <summary>Goes up when the open contracts or the player's bids change (not on every rival launch).</summary>
         public int BoardVersion { get; private set; }
 
-        public event Action<LaunchContract> PlayerWon;
+        public event Action<ClientContract> PlayerWon;
         /// <summary>The player bid but someone else won.</summary>
-        public event Action<LaunchContract> PlayerLost;
-        public event Action<LaunchContract> PlayerMissedDeadline;
-        public event Action<LaunchContract> Posted;
+        public event Action<ClientContract> PlayerLost;
+        public event Action<ClientContract> PlayerMissedDeadline;
+        /// <summary>A satellite the player built was delivered, or a service ran its full term.</summary>
+        public event Action<ClientContract> PlayerCompleted;
+        public event Action<ClientContract> Posted;
 
         // ----- Player actions ---------------------------------------------------------------------
 
         /// <summary>Why the player can't bid this price, or null.</summary>
-        public string BidProblem(LaunchContract contract, double priceMillions)
+        public string BidProblem(ClientContract contract, double priceMillions)
         {
             if (contract.Status != ContractStatus.Open) return "Bidding has closed.";
             if (priceMillions <= 0) return "Bid a price above zero.";
             if (priceMillions > contract.BudgetMillions + 1e-9) return "The client won't pay more than its budget.";
+            string capability = CapabilityProblem(contract);
+            if (capability != null) return capability;
             if (contract.PlayerBidMillions == null && PlayerCommitments >= PlayerContractSlots)
             {
                 return $"Mission control can handle {PlayerContractSlots} contract{(PlayerContractSlots == 1 ? "" : "s")} at a time, " +
@@ -95,6 +104,48 @@ namespace SpaceCompany.Core.Market
             return null;
         }
 
+        /// <summary>Why the player's company can't take on this work right now (other than price), or null.</summary>
+        public string CapabilityProblem(ClientContract contract)
+        {
+            switch (contract.Type)
+            {
+                case ContractType.SatelliteBuild:
+                {
+                    var factory = _player.Facilities.Get(FacilityKind.SatelliteFactory);
+                    if (factory.WorkingLevel <= 0)
+                    {
+                        return factory.Level > 0
+                            ? "Your satellite factory is out of service. Repair it in Facilities."
+                            : "You need a satellite factory to build satellites for clients. Build one in Facilities.";
+                    }
+                    string problem = _player.PayloadProblem(contract.SatelliteKind, contract.PayloadKg);
+                    if (problem != null) return problem;
+                    int slots = FacilityCatalog.SatelliteBuildSlots(factory.WorkingLevel);
+                    int used = PlayerActive.Count(c => c.Type == ContractType.SatelliteBuild) +
+                               _open.Count(c => c != contract && c.Type == ContractType.SatelliteBuild && c.PlayerBidMillions != null);
+                    if (used >= slots)
+                        return $"Your satellite factory can work on {slots} client build{(slots == 1 ? "" : "s")} at a time, counting bids. Upgrade it in Facilities.";
+                    return null;
+                }
+                case ContractType.Service:
+                {
+                    string what = contract.SatelliteKind == PayloadKind.EarthImaging ? "imaging" : "communications";
+                    int capacity = _player.ServiceCapacity(contract.SatelliteKind, NowUtc);
+                    if (capacity == 0) return $"You need a {what} satellite of your own in orbit to sell this service.";
+                    if (ServiceLoad(contract.SatelliteKind, contract) >= capacity)
+                        return $"Your {what} satellites already serve as many clients as they can ({capacity}). Launch another one.";
+                    return null;
+                }
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>Services of a kind the player runs or has bid on.</summary>
+        private int ServiceLoad(PayloadKind kind, ClientContract except = null) =>
+            PlayerActive.Count(c => c.Type == ContractType.Service && c.SatelliteKind == kind) +
+            _open.Count(c => c != except && c.Type == ContractType.Service && c.SatelliteKind == kind && c.PlayerBidMillions != null);
+
         /// <summary>Contracts the player has won and not finished, plus open bids.</summary>
         public int PlayerCommitments => PlayerActive.Count() + _open.Count(c => c.PlayerBidMillions != null);
 
@@ -102,7 +153,7 @@ namespace SpaceCompany.Core.Market
         public int PlayerContractSlots =>
             Buildings.FacilityCatalog.ContractSlots(_player.Facilities.WorkingLevel(Buildings.FacilityKind.MissionControl));
 
-        public void PlaceBid(LaunchContract contract, double priceMillions)
+        public void PlaceBid(ClientContract contract, double priceMillions)
         {
             string problem = BidProblem(contract, priceMillions);
             if (problem != null) throw new InvalidOperationException(problem);
@@ -110,7 +161,7 @@ namespace SpaceCompany.Core.Market
             Changed(board: true);
         }
 
-        public void WithdrawBid(LaunchContract contract)
+        public void WithdrawBid(ClientContract contract)
         {
             if (contract.Status != ContractStatus.Open || contract.PlayerBidMillions == null) return;
             contract.PlayerBidMillions = null;
@@ -118,9 +169,9 @@ namespace SpaceCompany.Core.Market
         }
 
         /// <summary>The player flew a contract: the client pays the rest of the price.</summary>
-        public void CompletePlayerContract(LaunchContract contract, DateTime launchUtc)
+        public void CompletePlayerContract(ClientContract contract, DateTime launchUtc)
         {
-            if (!contract.WonByPlayer || contract.Status != ContractStatus.Awarded)
+            if (!contract.WonByPlayer || contract.Status != ContractStatus.Awarded || contract.Type != ContractType.Launch)
                 throw new InvalidOperationException("That contract isn't waiting for your launch.");
             contract.Status = ContractStatus.Completed;
             contract.LaunchedUtc = launchUtc;
@@ -131,7 +182,7 @@ namespace SpaceCompany.Core.Market
         }
 
         /// <summary>Rivals that could fly this contract and would bid on it.</summary>
-        public IEnumerable<RivalCompany> InterestedRivals(LaunchContract contract) =>
+        public IEnumerable<RivalCompany> InterestedRivals(ClientContract contract) =>
             _rivals.Where(r => RivalBid(r, contract, out _, out _) != null);
 
         // ----- Time -----------------------------------------------------------------------------
@@ -146,8 +197,13 @@ namespace SpaceCompany.Core.Market
                 foreach (var r in _rivals)
                 {
                     foreach (var c in r.Backlog) if (c.ScheduledLaunchUtc < next) next = c.ScheduledLaunchUtc;
+                    foreach (var c in r.Services) if (c.LaunchByUtc < next) next = c.LaunchByUtc;
                 }
-                foreach (var c in PlayerActive) if (c.LaunchByUtc < next) next = c.LaunchByUtc;
+                foreach (var c in PlayerActive)
+                {
+                    var due = PlayerEventUtc(c);
+                    if (due < next) next = due;
+                }
                 if (next > nowUtc) break;
 
                 NowUtc = next;
@@ -169,12 +225,74 @@ namespace SpaceCompany.Core.Market
                     {
                         var due = r.Backlog.FirstOrDefault(c => c.ScheduledLaunchUtc == next);
                         if (due != null) RivalFlies(r, due);
+                        var ended = r.Services.FirstOrDefault(c => c.LaunchByUtc == next);
+                        if (ended != null) RivalServiceEnds(r, ended);
                     }
-                    var late = PlayerActive.FirstOrDefault(c => c.LaunchByUtc == next);
-                    if (late != null) MissDeadline(late);
+                    var mine = PlayerActive.FirstOrDefault(c => PlayerEventUtc(c) == next);
+                    if (mine != null) PlayerEvent(mine, next);
                 }
             }
             if (nowUtc > NowUtc) NowUtc = nowUtc;
+        }
+
+        /// <summary>When something next happens to one of the player's contracts.</summary>
+        private static DateTime PlayerEventUtc(ClientContract c)
+        {
+            switch (c.Type)
+            {
+                case ContractType.SatelliteBuild: return c.BuildDoneUtc < c.LaunchByUtc ? c.BuildDoneUtc : c.LaunchByUtc;
+                case ContractType.Service: return c.NextPaymentUtc < c.LaunchByUtc ? c.NextPaymentUtc : c.LaunchByUtc;
+                default: return c.LaunchByUtc;
+            }
+        }
+
+        private void PlayerEvent(ClientContract c, DateTime now)
+        {
+            switch (c.Type)
+            {
+                case ContractType.SatelliteBuild:
+                    if (c.BuildDoneUtc <= c.LaunchByUtc && c.BuildDoneUtc == now) DeliverBuild(c);
+                    else MissDeadline(c);
+                    break;
+                case ContractType.Service:
+                    if (c.NextPaymentUtc == now && now <= c.LaunchByUtc)
+                    {
+                        _player.Earn(c.PriceMillions, LedgerCategory.SatelliteServices, $"{c.PayloadName} for {c.ClientName}");
+                        c.NextPaymentUtc = c.NextPaymentUtc.AddMonths(1);
+                        Changed(board: false);
+                    }
+                    if (c.LaunchByUtc == now && c.NextPaymentUtc > now)
+                    {
+                        c.Status = ContractStatus.Completed;
+                        c.LaunchedUtc = now;
+                        PlayerReputation = Math.Min(99, PlayerReputation + ReputationForSuccess / 2);
+                        Changed(board: true);
+                        PlayerCompleted?.Invoke(c);
+                    }
+                    break;
+                default:
+                    MissDeadline(c);
+                    break;
+            }
+        }
+
+        private void DeliverBuild(ClientContract c)
+        {
+            c.Status = ContractStatus.Completed;
+            c.LaunchedUtc = c.BuildDoneUtc;
+            _player.Earn(c.PriceMillions - c.AdvanceMillions, LedgerCategory.ContractRevenue, $"{c.ClientName}: {c.PayloadName} delivered");
+            PlayerReputation = Math.Min(99, PlayerReputation + ReputationForSuccess);
+            Changed(board: true);
+            PlayerCompleted?.Invoke(c);
+        }
+
+        private void RivalServiceEnds(RivalCompany rival, ClientContract c)
+        {
+            rival.Services.Remove(c);
+            c.Status = ContractStatus.Completed;
+            c.LaunchedUtc = c.LaunchByUtc;
+            rival.ContractRevenueMillions += c.TotalValueMillions;
+            Changed(board: false);
         }
 
         private double NextGapDays()
@@ -185,6 +303,24 @@ namespace SpaceCompany.Core.Market
 
         private void StartMonth(DateTime monthUtc)
         {
+            // Client builds stall while the satellite factory is out of service.
+            if (_player.Facilities.WorkingLevel(FacilityKind.SatelliteFactory) <= 0)
+            {
+                foreach (var c in PlayerActive.Where(c => c.Type == ContractType.SatelliteBuild).ToList())
+                {
+                    c.BuildDoneUtc = c.BuildDoneUtc.AddMonths(1);
+                }
+            }
+
+            // Satellites that reached the end of their life can't keep serving clients: drop the newest services first.
+            foreach (var kind in new[] { PayloadKind.Communications, PayloadKind.EarthImaging })
+            {
+                int capacity = _player.ServiceCapacity(kind, monthUtc);
+                var running = PlayerActive.Where(c => c.Type == ContractType.Service && c.SatelliteKind == kind)
+                    .OrderByDescending(c => c.AwardedUtc).ToList();
+                for (int i = 0; i < running.Count - capacity; i++) MissDeadline(running[i]);
+            }
+
             if (monthUtc.Month == 1)
             {
                 foreach (var r in _rivals) r.LaunchesThisYear = 0;
@@ -221,6 +357,15 @@ namespace SpaceCompany.Core.Market
 
         // ----- Contracts -------------------------------------------------------------------------
 
+        /// <summary>Puts a contract on the board (tests, and loading a saved game).</summary>
+        internal void AddOpen(ClientContract contract)
+        {
+            _open.Add(contract);
+            _open.Sort((a, b) => a.BidsCloseUtc.CompareTo(b.BidsCloseUtc));
+            if (contract.Id >= _nextId) _nextId = contract.Id + 1;
+            Changed(board: true);
+        }
+
         private void Post(DateTime postedUtc)
         {
             var contract = ContractGenerator.Create(_nextId++, postedUtc, _random);
@@ -231,11 +376,24 @@ namespace SpaceCompany.Core.Market
         }
 
         /// <summary>What a rival would bid, or null if it can't or won't.</summary>
-        private double? RivalBid(RivalCompany rival, LaunchContract contract, out bool rideshare, out RivalVehicle vehicle)
+        private double? RivalBid(RivalCompany rival, ClientContract contract, out bool rideshare, out RivalVehicle vehicle)
         {
             rideshare = false;
             vehicle = null;
-            if (rival.Backlog.Count >= rival.ContractLaunchesPerYear) return null;
+            switch (contract.Type)
+            {
+                case ContractType.SatelliteBuild:
+                {
+                    if (!rival.BuildsSatellites || contract.PayloadKg > rival.SatelliteMaxKg || rival.BuildBacklog >= rival.BuildsAtOnce) return null;
+                    double price = SatelliteEconomics.BuildCostMillions(contract.SatelliteKind, contract.PayloadKg) * 1.3 * rival.PriceFactor;
+                    if (price * 0.92 > contract.BudgetMillions) return null;
+                    return Math.Min(contract.BudgetMillions, price);
+                }
+                case ContractType.Service:
+                    if (Array.IndexOf(rival.ServiceKinds, contract.SatelliteKind) < 0 || rival.Services.Count >= rival.ServiceCapacity) return null;
+                    return Math.Min(contract.BudgetMillions, contract.BudgetMillions * 0.86 * rival.PriceFactor);
+            }
+            if (!rival.Launches || rival.LaunchBacklog >= rival.ContractLaunchesPerYear) return null;
 
             var (cheapest, _) = rival.CheapestFor(contract);
             if (cheapest != null && cheapest.PriceMillions * rival.PriceFactor * 0.92 <= contract.BudgetMillions)
@@ -258,7 +416,7 @@ namespace SpaceCompany.Core.Market
         public static double Score(double bidMillions, double budgetMillions, double reputation, bool rideshare = false) =>
             bidMillions / budgetMillions * (1.2 - reputation / 100 * 0.4) * (rideshare ? RideshareHandicap : 1);
 
-        private void Award(LaunchContract contract)
+        private void Award(ClientContract contract)
         {
             _open.Remove(contract);
             var bids = new List<(string id, string name, double price, double score, RivalCompany rival)>();
@@ -297,23 +455,53 @@ namespace SpaceCompany.Core.Market
                 var r = winner.rival;
                 r.ContractsWon++;
                 double windowDays = (contract.LaunchByUtc - contract.AwardedUtc).TotalDays;
-                contract.ScheduledLaunchUtc = contract.AwardedUtc.AddDays(Math.Min(30, windowDays / 3) + _random.NextDouble() * windowDays * 0.6);
-                r.Backlog.Add(contract);
+                switch (contract.Type)
+                {
+                    case ContractType.Service:
+                        r.Services.Add(contract);
+                        break;
+                    case ContractType.SatelliteBuild:
+                        contract.ScheduledLaunchUtc = contract.AwardedUtc.AddDays(contract.BuildMonths * 30.4 * (0.85 + 0.3 * _random.NextDouble()));
+                        r.Backlog.Add(contract);
+                        break;
+                    default:
+                        contract.ScheduledLaunchUtc = contract.AwardedUtc.AddDays(Math.Min(30, windowDays / 3) + _random.NextDouble() * windowDays * 0.6);
+                        r.Backlog.Add(contract);
+                        break;
+                }
                 if (contract.PlayerBidMillions != null) PlayerLost?.Invoke(contract);
             }
             else
             {
                 PlayerContractsWon++;
-                _player.Earn(contract.AdvanceMillions, LedgerCategory.LaunchServices, $"Advance from {contract.ClientName}");
+                switch (contract.Type)
+                {
+                    case ContractType.SatelliteBuild:
+                        _player.Earn(contract.AdvanceMillions, LedgerCategory.ContractRevenue, $"Advance from {contract.ClientName}");
+                        _player.Finances.Spend(LedgerCategory.SatelliteBuilds,
+                            _player.SatelliteCostMillions(contract.SatelliteKind, contract.PayloadKg),
+                            $"Building {contract.PayloadName} for {contract.ClientName}");
+                        contract.BuildDoneUtc = contract.AwardedUtc.AddMonths(contract.BuildMonths);
+                        break;
+                    case ContractType.Service:
+                        contract.NextPaymentUtc = contract.AwardedUtc.AddMonths(1);
+                        break;
+                    default:
+                        _player.Earn(contract.AdvanceMillions, LedgerCategory.LaunchServices, $"Advance from {contract.ClientName}");
+                        break;
+                }
                 PlayerWon?.Invoke(contract);
             }
         }
 
-        private void RivalFlies(RivalCompany rival, LaunchContract contract)
+        private void RivalFlies(RivalCompany rival, ClientContract contract)
         {
             rival.Backlog.Remove(contract);
-            rival.LaunchesThisYear++;
-            rival.LaunchesTotal++;
+            if (contract.Type == ContractType.Launch)
+            {
+                rival.LaunchesThisYear++;
+                rival.LaunchesTotal++;
+            }
             contract.LaunchedUtc = contract.ScheduledLaunchUtc;
             if (_random.NextDouble() <= rival.Reliability)
             {
@@ -331,16 +519,27 @@ namespace SpaceCompany.Core.Market
             Changed(board: false);
         }
 
-        private void MissDeadline(LaunchContract contract)
+        private void MissDeadline(ClientContract contract)
         {
             contract.Status = ContractStatus.Failed;
-            _player.Finances.Spend(LedgerCategory.LaunchCosts, contract.PenaltyMillions, $"Missed launch for {contract.ClientName}");
+            switch (contract.Type)
+            {
+                case ContractType.SatelliteBuild:
+                    _player.Finances.Spend(LedgerCategory.SatelliteBuilds, contract.PenaltyMillions, $"Late delivery for {contract.ClientName}");
+                    break;
+                case ContractType.Service:
+                    _player.Finances.Record(LedgerCategory.SatelliteServices, -contract.PenaltyMillions, $"Service dropped for {contract.ClientName}");
+                    break;
+                default:
+                    _player.Finances.Spend(LedgerCategory.LaunchCosts, contract.PenaltyMillions, $"Missed launch for {contract.ClientName}");
+                    break;
+            }
             PlayerReputation = Math.Max(5, PlayerReputation - ReputationForFailure);
             Changed(board: true);
             PlayerMissedDeadline?.Invoke(contract);
         }
 
-        private void Close(LaunchContract contract)
+        private void Close(ClientContract contract)
         {
             _closed.Insert(0, contract);
             if (_closed.Count > 400)

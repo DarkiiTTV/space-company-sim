@@ -22,7 +22,7 @@ namespace SpaceCompany.Tests
             var random = new Random(1);
             for (int i = 0; i < 300; i++)
             {
-                var c = ContractGenerator.Create(i, Company.DefaultStartUtc, random);
+                var c = ContractGenerator.CreateLaunch(i, Company.DefaultStartUtc, random);
                 Assert.That(c.PayloadKg, Is.GreaterThan(0));
                 Assert.That(c.BudgetMillions, Is.GreaterThan(0));
                 Assert.That(c.BidsCloseUtc, Is.GreaterThan(c.PostedUtc));
@@ -60,12 +60,12 @@ namespace SpaceCompany.Tests
         {
             var player = Player();
             var market = Market(player);
-            var contract = market.Open[0];
+            var contract = market.Open.First(c => c.Type == ContractType.Launch);
             Assert.Throws<InvalidOperationException>(() => market.PlaceBid(contract, contract.BudgetMillions * 1.5));
 
             double bid = Math.Round(contract.BudgetMillions * 0.2, 2);
             market.PlaceBid(contract, bid);
-            LaunchContract won = null;
+            ClientContract won = null;
             market.PlayerWon += c => won = c;
             double cash = player.FundsMillions;
             market.Advance(contract.BidsCloseUtc);
@@ -74,7 +74,7 @@ namespace SpaceCompany.Tests
             Assert.That(contract.Status, Is.EqualTo(ContractStatus.Awarded));
             Assert.That(contract.PriceMillions, Is.EqualTo(bid));
             Assert.That(market.PlayerActive, Does.Contain(contract));
-            Assert.That(player.FundsMillions, Is.EqualTo(cash + bid * LaunchContract.AdvanceShare).Within(1e-9));
+            Assert.That(player.FundsMillions, Is.EqualTo(cash + bid * ClientContract.AdvanceShare).Within(1e-9));
             Assert.That(contract.LaunchByUtc, Is.EqualTo(contract.BidsCloseUtc.AddMonths(contract.LaunchWindowMonths)));
 
             double reputation = market.PlayerReputation;
@@ -90,9 +90,9 @@ namespace SpaceCompany.Tests
         {
             var player = Player();
             var market = Market(player);
-            var contract = market.Open[0];
+            var contract = market.Open.First(c => c.Type == ContractType.Launch);
             market.PlaceBid(contract, Math.Round(contract.BudgetMillions * 0.2, 2));
-            LaunchContract missed = null;
+            ClientContract missed = null;
             market.PlayerMissedDeadline += c => missed = c;
             market.Advance(contract.BidsCloseUtc);
             double cash = player.FundsMillions;
@@ -110,7 +110,7 @@ namespace SpaceCompany.Tests
         {
             var market = Market(Player(), seed: 3, preset: "rocketlab");
             market.Advance(Company.DefaultStartUtc.AddYears(1));
-            Assert.That(market.Closed.Count, Is.InRange(35, 90), "about 4.5 contracts a month");
+            Assert.That(market.Closed.Count, Is.InRange(60, 140), "about 7.5 contracts a month");
             Assert.That(market.Closed.Count(c => c.WinnerId != null), Is.GreaterThan(15));
             Assert.That(market.Rivals.Sum(r => r.LaunchesTotal), Is.GreaterThan(50));
             Assert.That(market.Rivals.First(r => r.Id == "spacex").ContractsWon, Is.GreaterThan(0));

@@ -31,12 +31,17 @@ programs, all on a realistic 3D globe.
   engines. They start as pure launch providers, with no satellite know-how or satellites of their own.
   Logos are generic stand-ins and the money figures are rough game estimates, not real financial data
 - **Market**: clients (fictional companies, and governments, defence ministries and universities of real
-  countries) post launch contracts with a payload, target orbit, budget and deadline. You and the rival
+  countries) post three kinds of contract. **Satellite builds**: a manufacturer with a satellite factory and
+  the right know-how builds the client's satellite (paying the build cost up front) and is paid on delivery;
+  a factory out of service delays production. **Services**: an operator sells connectivity or imagery from its
+  own satellites in orbit for 12 to 36 months, paid monthly (each satellite serves one client plus three per
+  tonne). **Launches**: launch contracts with a payload, target orbit, budget and deadline. You and the rival
   launch companies bid; clients pick on price and reputation. The winner gets 20% on signing and the rest
   after launch, and pays a 30% penalty for missing the deadline. Fly a won contract from the Launch planner
   (the client's satellite goes up on your rocket; you pay only for the rocket). The Rivals tab shows each
-  company's rockets, launches this year, contracts won, backlog and reputation. Rivals are the real
-  companies you didn't pick plus three fictional ones; their prices and launch rates are game estimates
+  company's offer, launches this year, contracts won, contracts in hand and reputation. Rivals are the real
+  companies you didn't pick plus fictional launchers, satellite builders and operators; their prices and rates
+  are game estimates. Mission control limits how many contracts you take on at once
 - **Facilities**: launch pads at launch sites, and a rocket factory, satellite factory, research lab and
   mission control at headquarters, each with 3 levels. Building and upgrading cost money and take months.
   Your own rockets need a pad at the site (bigger pads take heavier rockets and turn around faster); the

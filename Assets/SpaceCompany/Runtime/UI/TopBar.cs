@@ -218,7 +218,7 @@ namespace SpaceCompany.Runtime.UI
             if (_toFlyVersion != market.Version)
             {
                 _toFlyVersion = market.Version;
-                _toFly = market.PlayerActive.Count();
+                _toFly = market.PlayerLaunchesToFly.Count();
             }
             int toFly = _toFly;
             int unseen = 0;

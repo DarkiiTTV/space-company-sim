@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
 
 namespace SpaceCompany.Core.Market
@@ -75,7 +76,110 @@ namespace SpaceCompany.Core.Market
             "United States", "Germany", "United Kingdom", "Japan", "Switzerland", "Netherlands", "Canada", "Sweden",
         };
 
-        public static LaunchContract Create(int id, DateTime postedUtc, Random random)
+        /// <summary>Shares of new contracts by type: mostly launches, then satellite builds, then services.</summary>
+        public const double LaunchShare = 0.6;
+        public const double BuildShare = 0.22;
+
+        private sealed class BuildJob
+        {
+            public string Type;
+            public PayloadKind Kind;
+            public double MinKg, MaxKg;
+            public ClientKind[] Clients;
+        }
+
+        private static readonly BuildJob[] BuildJobs =
+        {
+            new BuildJob { Type = "Internet-of-things satellite", Kind = PayloadKind.Communications, MinKg = 25, MaxKg = 200, Clients = new[] { ClientKind.Company } },
+            new BuildJob { Type = "Communications satellite", Kind = PayloadKind.Communications, MinKg = 300, MaxKg = 3_000, Clients = new[] { ClientKind.Company, ClientKind.Government } },
+            new BuildJob { Type = "Earth imaging satellite", Kind = PayloadKind.EarthImaging, MinKg = 80, MaxKg = 900, Clients = new[] { ClientKind.Company, ClientKind.Government, ClientKind.Defence } },
+            new BuildJob { Type = "Weather satellite", Kind = PayloadKind.EarthImaging, MinKg = 500, MaxKg = 3_000, Clients = new[] { ClientKind.Government } },
+            new BuildJob { Type = "Science satellite", Kind = PayloadKind.EarthImaging, MinKg = 100, MaxKg = 1_500, Clients = new[] { ClientKind.Science, ClientKind.Government } },
+        };
+
+        private static readonly (string name, PayloadKind kind, ClientKind[] clients, double minFee, double maxFee)[] ServiceJobs =
+        {
+            ("Maritime broadband", PayloadKind.Communications, new[] { ClientKind.Company }, 0.15, 0.5),
+            ("Rural internet backhaul", PayloadKind.Communications, new[] { ClientKind.Company, ClientKind.Government }, 0.12, 0.45),
+            ("In-flight connectivity", PayloadKind.Communications, new[] { ClientKind.Company }, 0.2, 0.6),
+            ("Sensor data relay", PayloadKind.Communications, new[] { ClientKind.Company, ClientKind.Science }, 0.06, 0.2),
+            ("Emergency communications", PayloadKind.Communications, new[] { ClientKind.Government, ClientKind.Defence }, 0.12, 0.4),
+            ("Crop monitoring imagery", PayloadKind.EarthImaging, new[] { ClientKind.Company, ClientKind.Government }, 0.08, 0.3),
+            ("Disaster response imagery", PayloadKind.EarthImaging, new[] { ClientKind.Government }, 0.1, 0.35),
+            ("Forest and land survey", PayloadKind.EarthImaging, new[] { ClientKind.Government, ClientKind.Science }, 0.06, 0.25),
+            ("Port and shipping monitoring", PayloadKind.EarthImaging, new[] { ClientKind.Company, ClientKind.Defence }, 0.1, 0.35),
+        };
+
+        /// <summary>A new contract of any type.</summary>
+        public static ClientContract Create(int id, DateTime postedUtc, Random random)
+        {
+            double pick = random.NextDouble();
+            if (pick < LaunchShare) return CreateLaunch(id, postedUtc, random);
+            if (pick < LaunchShare + BuildShare) return CreateBuild(id, postedUtc, random);
+            return CreateService(id, postedUtc, random);
+        }
+
+        /// <summary>A client orders a satellite: priced at list cost plus a margin, due a few months after it could be built.</summary>
+        public static ClientContract CreateBuild(int id, DateTime postedUtc, Random random)
+        {
+            var job = BuildJobs[random.Next(BuildJobs.Length)];
+            var kind = job.Clients[random.Next(job.Clients.Length)];
+            double kg = Math.Exp(Math.Log(job.MinKg) + random.NextDouble() * (Math.Log(job.MaxKg) - Math.Log(job.MinKg)));
+            kg = kg < 1_000 ? Math.Round(kg / 5) * 5 : Math.Round(kg / 50) * 50;
+            var (clientName, country, shortName) = PickClient(kind, job.Type, random);
+            int buildMonths = BuildMonthsFor(kg);
+            double budget = SatelliteEconomics.BuildCostMillions(job.Kind, kg) * (1.25 + 0.35 * random.NextDouble());
+            budget = budget < 20 ? Math.Round(budget, 1) : Math.Round(budget);
+            return ClientContract.SatelliteBuild(id, clientName, country, kind, $"{shortName}-{random.Next(1, 30)}", job.Type, job.Kind, kg,
+                budget, postedUtc, postedUtc.AddDays(random.Next(21, 46)), buildMonths, buildMonths + random.Next(2, 7));
+        }
+
+        /// <summary>Months it takes to build a satellite of this mass.</summary>
+        public static int BuildMonthsFor(double kg) => kg <= 60 ? 4 : kg <= 500 ? 7 : kg <= 1_500 ? 10 : 14;
+
+        /// <summary>A client wants connectivity or imagery for some months, paid monthly.</summary>
+        public static ClientContract CreateService(int id, DateTime postedUtc, Random random)
+        {
+            var job = ServiceJobs[random.Next(ServiceJobs.Length)];
+            var kind = job.clients[random.Next(job.clients.Length)];
+            var (clientName, country, _) = PickClient(kind, job.kind == PayloadKind.EarthImaging ? "Earth imaging satellite" : "Internet-of-things satellites", random);
+            int months = new[] { 12, 18, 24, 24, 36 }[random.Next(5)];
+            double fee = Math.Round(job.minFee + (job.maxFee - job.minFee) * random.NextDouble(), 2);
+            return ClientContract.Service(id, clientName, country, kind, job.name, job.kind, months, fee, postedUtc,
+                postedUtc.AddDays(random.Next(21, 46)));
+        }
+
+        private static (string name, string country, string shortName) PickClient(ClientKind kind, string jobType, Random random)
+        {
+            switch (kind)
+            {
+                case ClientKind.Company:
+                {
+                    var candidates = Array.FindAll(Companies, c => Array.IndexOf(c.Types, jobType) >= 0);
+                    if (candidates.Length == 0) candidates = Companies;
+                    var client = candidates[random.Next(candidates.Length)];
+                    return (client.Name, client.Country, client.Short);
+                }
+                case ClientKind.Defence:
+                {
+                    string country = DefenceCountries[random.Next(DefenceCountries.Length)];
+                    return ($"{Demonym(country)} defence ministry", country, $"{Initials(country)}-DEF");
+                }
+                case ClientKind.Science:
+                {
+                    string country = ScienceCountries[random.Next(ScienceCountries.Length)];
+                    return ($"{Demonym(country)} university consortium", country, $"{Initials(country)}-Sci");
+                }
+                default:
+                {
+                    string country = AgencyCountries[random.Next(AgencyCountries.Length)];
+                    return ($"{Demonym(country)} space agency", country, Initials(country) + "Sat");
+                }
+            }
+        }
+
+        /// <summary>A launch job.</summary>
+        public static ClientContract CreateLaunch(int id, DateTime postedUtc, Random random)
         {
             var job = PickJob(random);
             var kind = job.Clients[random.Next(job.Clients.Length)];
@@ -124,7 +228,7 @@ namespace SpaceCompany.Core.Market
 
             int window = kg < 1_000 ? random.Next(4, 10) : kg < 6_000 ? random.Next(6, 13) : random.Next(9, 19);
             var closes = postedUtc.AddDays(random.Next(21, 46));
-            return new LaunchContract(id, clientName, country, kind, payloadName, job.Type, kg, orbitName, altitudeKm, inclination,
+            return new ClientContract(id, clientName, country, kind, payloadName, job.Type, kg, orbitName, altitudeKm, inclination,
                 budget, postedUtc, closes, window);
         }
 

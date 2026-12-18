@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SpaceCompany.Core.Business;
+using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Market;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.World;
@@ -10,8 +12,8 @@ using UnityEngine.UIElements;
 namespace SpaceCompany.Runtime.UI
 {
     /// <summary>
-    /// The launch market: contracts clients have posted (bid on them), the contracts you've won and have to fly,
-    /// and the rival launch companies you're up against.
+    /// The market: contracts clients have posted (launches, satellite builds and satellite services; bid on them),
+    /// the contracts you've won, and the rival companies you're up against.
     /// </summary>
     public sealed class MarketPanel : HudPart
     {
@@ -31,6 +33,9 @@ namespace SpaceCompany.Runtime.UI
         private readonly Dictionary<string, Texture2D> _logos = new Dictionary<string, Texture2D>();
         private Tab _tab = Tab.Open;
         private string _builtKey;
+        private ContractType? _filter;
+        private bool _filterChosen;
+        private object _filterCompany;
 
         public MarketPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "market"))
         {
@@ -68,11 +73,21 @@ namespace SpaceCompany.Runtime.UI
                 if (tab == Tab.Yours) Ui.SetText(button, active > 0 ? $"Your contracts ({active})" : "Your contracts");
             }
             Ui.SetText(_subtitle, $"Your reputation {market.PlayerReputation:0} of 100  \u00b7  {market.PlayerContractsWon} contracts won  \u00b7  " +
-                                  "Clients choose on price and reputation. They pay 20% on signing and the rest after launch.");
+                                  $"{market.PlayerCommitments} of {market.PlayerContractSlots} contracts mission control can handle  \u00b7  " +
+                                  "Clients choose on price and reputation. Launches and builds pay 20% on signing and the rest when done; services pay monthly.");
+
+            // Until the player picks, show the work their kind of company does.
+            if (_filterCompany != Game.Company)
+            {
+                _filterCompany = Game.Company;
+                _filterChosen = false;
+            }
+            if (!_filterChosen) _filter = DefaultFilter(Game.Company.Focus);
 
             // Rebuild when something changed, or once a game day so the countdowns stay right.
             string version = _tab == Tab.Rivals ? market.Version.ToString() : market.BoardVersion.ToString();
-            string key = $"{_tab}|{version}|{market.NowUtc:yyyyMMdd}|{Game.Company.Research.Version}|{Game.Blueprints.Count}";
+            string key = $"{_tab}|{version}|{market.NowUtc:yyyyMMdd}|{Game.Company.Research.Version}|{Game.Blueprints.Count}|" +
+                         $"{Game.Company.Facilities.Version}|{Game.Company.Satellites.Count}|{_filter}";
             if (key == _builtKey) return;
             _builtKey = key;
             _content.Clear();
@@ -86,23 +101,103 @@ namespace SpaceCompany.Runtime.UI
 
         // ----- Open contracts -------------------------------------------------------------------------
 
+        private static ContractType? DefaultFilter(CompanyFocus focus)
+        {
+            switch (focus)
+            {
+                case CompanyFocus.LaunchProvider: return ContractType.Launch;
+                case CompanyFocus.SatelliteManufacturer: return ContractType.SatelliteBuild;
+                case CompanyFocus.SatelliteOperator:
+                case CompanyFocus.EarthObservation: return ContractType.Service;
+                default: return null;
+            }
+        }
+
         private void BuildOpen(ContractMarket market)
         {
-            if (market.Open.Count == 0)
+            var filters = Ui.Row("contract-filters");
+            void Chip(string name, ContractType? type)
             {
-                _content.Add(Ui.Label("No contracts are open right now. New ones are posted every week or so.", "muted"));
+                int count = type == null ? market.Open.Count : market.Open.Count(c => c.Type == type);
+                var b = Ui.Button($"{name} ({count})", () =>
+                {
+                    _filter = type;
+                    _filterChosen = true;
+                }, "btn--small", "btn--tab");
+                Ui.SetClass(b, "btn--active", _filter == type);
+                filters.Add(b);
+            }
+            Chip("All", null);
+            Chip("Launches", ContractType.Launch);
+            Chip("Satellite builds", ContractType.SatelliteBuild);
+            Chip("Services", ContractType.Service);
+            _content.Add(filters);
+
+            var shown = market.Open.Where(c => _filter == null || c.Type == _filter).ToList();
+            if (shown.Count == 0)
+            {
+                _content.Add(Ui.Label("No contracts like this are open right now. New ones are posted every few days.", "muted"));
                 return;
             }
             var company = Game.Company;
-            if (!company.CanFlyOwnRockets)
+            if (_filter == ContractType.Launch && !company.CanFlyOwnRockets)
             {
-                _content.Add(Ui.Label("These are launch jobs. To bid, your company needs rockets of its own and Telemetry and range safety.",
+                _content.Add(Ui.Label("To bid on launches, your company needs rockets of its own and Telemetry and range safety.",
                     "warn", "market-note"));
             }
-            foreach (var contract in market.Open) _content.Add(ContractCard(market, contract));
+            foreach (var contract in shown) _content.Add(ContractCard(market, contract));
         }
 
-        private VisualElement ContractCard(ContractMarket market, LaunchContract contract)
+        /// <summary>One line on what the contract asks for.</summary>
+        private static string WhatLine(ClientContract c)
+        {
+            switch (c.Type)
+            {
+                case ContractType.SatelliteBuild:
+                    return $"Build: {c.PayloadType}  \u00b7  {Format.Tonnes(c.PayloadKg)}  \u00b7  takes about {c.BuildMonths} months  \u00b7  " +
+                           $"deliver within {c.LaunchWindowMonths} months of signing";
+                case ContractType.Service:
+                    return $"Service: {c.PayloadName}  \u00b7  {c.PayloadType.ToLowerInvariant()} for {c.ServiceMonths} months, paid monthly";
+                default:
+                    return $"Launch: {c.PayloadName}  \u00b7  {c.PayloadType}  \u00b7  {Format.Tonnes(c.PayloadKg)}  \u00b7  {c.OrbitDescription}";
+            }
+        }
+
+        /// <summary>Whether the player can do the job, and how.</summary>
+        private (bool ok, string text) Fit(ContractMarket market, ClientContract contract)
+        {
+            var company = Game.Company;
+            string problem = market.CapabilityProblem(contract);
+            if (problem != null) return (false, problem);
+            switch (contract.Type)
+            {
+                case ContractType.SatelliteBuild:
+                {
+                    double cost = company.SatelliteCostMillions(contract.SatelliteKind, contract.PayloadKg);
+                    return (true, $"Your factory can build it for {Format.Money(cost)}, paid when you win; " +
+                                  $"{Format.Money(contract.BudgetMillions - cost)} margin at the full budget.");
+                }
+                case ContractType.Service:
+                {
+                    int capacity = company.ServiceCapacity(contract.SatelliteKind, market.NowUtc);
+                    return (true, $"Your satellites have room: {capacity} client{(capacity == 1 ? "" : "s")} at a time in all.");
+                }
+                default:
+                {
+                    var option = BestOwnOption(contract);
+                    bool feasible = option.Exists && option.CapacityKg >= contract.PayloadKg;
+                    if (!company.CanFlyOwnRockets) return (false, "Your company can't fly its own rockets yet.");
+                    if (!option.Exists)
+                        return (false, company.Facilities.PadSites().Any()
+                            ? "None of your rockets can reach this orbit from your launch pads."
+                            : "You have no working launch pad. Build one in Facilities.");
+                    if (feasible) return (true, $"{option.Rocket.Name} from {option.Site.Name} can lift {Format.Tonnes(option.CapacityKg)} to this orbit.");
+                    return (false, $"Too heavy for your rockets: the best, {option.Rocket.Name} from {option.Site.Name}, lifts {Format.Tonnes(option.CapacityKg)}.");
+                }
+            }
+        }
+
+        private VisualElement ContractCard(ContractMarket market, ClientContract contract)
         {
             var card = Ui.Element("contract-card");
             Ui.SetClass(card, "contract-card--bid", contract.PlayerBidMillions != null);
@@ -111,32 +206,25 @@ namespace SpaceCompany.Runtime.UI
             head.Add(Ui.Label(contract.ClientName, "contract-client"));
             head.Add(Ui.Label(contract.ClientCountry, "muted", "contract-country"));
             head.Add(Ui.Element("spacer"));
-            head.Add(Ui.Label("Budget " + Format.Money(contract.BudgetMillions), "contract-budget"));
+            head.Add(Ui.Label("Budget " + Money(contract, contract.BudgetMillions), "contract-budget"));
             card.Add(head);
 
-            card.Add(Ui.Label($"{contract.PayloadName}  \u00b7  {contract.PayloadType}  \u00b7  {Format.Tonnes(contract.PayloadKg)}  \u00b7  {contract.OrbitDescription}",
-                "contract-line"));
+            card.Add(Ui.Label(WhatLine(contract), "contract-line"));
             int rivals = market.InterestedRivals(contract).Count();
             int days = Math.Max(0, (int)Math.Ceiling((contract.BidsCloseUtc - market.NowUtc).TotalDays));
-            card.Add(Ui.Label($"Bids close {contract.BidsCloseUtc:d MMM yyyy} ({Days(days)})  \u00b7  launch within {contract.LaunchWindowMonths} months of signing  \u00b7  " +
-                              (rivals == 0 ? "no rival can fly it" : rivals == 1 ? "1 rival interested" : $"{rivals} rivals interested"),
+            string who = contract.Type == ContractType.Launch ? "fly it" : contract.Type == ContractType.SatelliteBuild ? "build it" : "serve it";
+            card.Add(Ui.Label($"Bids close {contract.BidsCloseUtc:d MMM yyyy} ({Days(days)})  \u00b7  " +
+                              (contract.Type == ContractType.Launch ? $"launch within {contract.LaunchWindowMonths} months of signing  \u00b7  " : "") +
+                              (rivals == 0 ? $"no rival can {who}" : rivals == 1 ? "1 rival interested" : $"{rivals} rivals interested"),
                 "muted", "contract-line"));
 
-            var option = BestOwnOption(contract);
-            bool feasible = option.Exists && option.CapacityKg >= contract.PayloadKg;
-            string fit;
-            if (!Game.Company.CanFlyOwnRockets) fit = "Your company can't fly its own rockets yet.";
-            else if (!option.Exists) fit = Game.Company.Facilities.PadSites().Any()
-                ? "None of your rockets can reach this orbit from your launch pads."
-                : "You have no working launch pad. Build one in Facilities.";
-            else if (feasible) fit = $"{option.Rocket.Name} from {option.Site.Name} can lift {Format.Tonnes(option.CapacityKg)} to this orbit.";
-            else fit = $"Too heavy for your rockets: the best, {option.Rocket.Name} from {option.Site.Name}, lifts {Format.Tonnes(option.CapacityKg)}.";
+            var (feasible, fit) = Fit(market, contract);
             card.Add(Ui.Label(fit, feasible ? "good" : "warn", "contract-line"));
 
             if (contract.PlayerBidMillions is double mine)
             {
                 var mineRow = Ui.Row("contract-bid");
-                mineRow.Add(Ui.Label($"Your bid: {Format.Money(mine)}  ({mine / contract.BudgetMillions:P0} of budget). " +
+                mineRow.Add(Ui.Label($"Your bid: {Money(contract, mine)}  ({mine / contract.BudgetMillions:P0} of budget). " +
                                      $"The client decides on {contract.BidsCloseUtc:d MMM}.", "contract-mybid"));
                 mineRow.Add(Ui.Element("spacer"));
                 mineRow.Add(Ui.Button("Withdraw", () => market.WithdrawBid(contract), "btn--small"));
@@ -147,7 +235,7 @@ namespace SpaceCompany.Runtime.UI
             {
                 float share = _bidShares.TryGetValue(contract.Id, out var s) ? s : DefaultBidShare;
                 var value = Ui.Label("", "value-label", "contract-bid-value");
-                void ShowValue(float f) => value.text = $"{Format.Money(BidFor(contract, f))} ({f:P0})";
+                void ShowValue(float f) => value.text = $"{Money(contract, BidFor(contract, f))} ({f:P0})";
                 var slider = Ui.Slider(0.5f, 1f, share, e =>
                 {
                     float f = Mathf.Round(e.newValue * 100) / 100;
@@ -169,11 +257,15 @@ namespace SpaceCompany.Runtime.UI
             return card;
         }
 
-        private static double BidFor(LaunchContract contract, float share) =>
+        private static double BidFor(ClientContract contract, float share) =>
             Math.Round(contract.BudgetMillions * share, contract.BudgetMillions < 20 ? 2 : 1);
 
+        /// <summary>A price; services are priced per month.</summary>
+        private static string Money(ClientContract contract, double millions) =>
+            contract.Type == ContractType.Service ? Format.Money(millions) + "/month" : Format.Money(millions);
+
         /// <summary>The company's best rocket and pad for a contract's orbit: only sites with a working pad big enough for the rocket.</summary>
-        private LaunchOption BestOwnOption(LaunchContract contract)
+        private LaunchOption BestOwnOption(ClientContract contract)
         {
             var company = Game.Company;
             if (!company.CanFlyOwnRockets) return default;
@@ -194,9 +286,12 @@ namespace SpaceCompany.Runtime.UI
 
         private void BuildYours(ContractMarket market)
         {
-            var active = market.PlayerActive.OrderBy(c => c.LaunchByUtc).ToList();
-            _content.Add(Ui.Label("TO FLY", "section"));
-            if (active.Count == 0) _content.Add(Ui.Label("Nothing to fly yet. Win a contract on the Open contracts tab.", "muted"));
+            var all = market.PlayerActive.OrderBy(c => c.LaunchByUtc).ToList();
+            var active = all.Where(c => c.Type == ContractType.Launch).ToList();
+            var builds = all.Where(c => c.Type == ContractType.SatelliteBuild).ToList();
+            var services = all.Where(c => c.Type == ContractType.Service).ToList();
+            if (all.Count == 0) _content.Add(Ui.Label("No contracts yet. Win one on the Open contracts tab.", "muted"));
+            if (active.Count > 0) _content.Add(Ui.Label("TO FLY", "section"));
             foreach (var contract in active)
             {
                 var card = Ui.Element("contract-card", "contract-card--won");
@@ -237,14 +332,50 @@ namespace SpaceCompany.Runtime.UI
                 _content.Add(card);
             }
 
+            if (builds.Count > 0) _content.Add(Ui.Label("IN PRODUCTION", "section"));
+            foreach (var c in builds)
+            {
+                var card = Ui.Element("contract-card", "contract-card--won");
+                var head = Ui.Row("contract-head");
+                head.Add(Ui.Label(c.ClientName, "contract-client"));
+                head.Add(Ui.Label(c.ClientCountry, "muted", "contract-country"));
+                head.Add(Ui.Element("spacer"));
+                head.Add(Ui.Label("Price " + Format.Money(c.PriceMillions), "contract-budget"));
+                card.Add(head);
+                card.Add(Ui.Label($"{c.PayloadName}  \u00b7  {c.PayloadType}  \u00b7  {Format.Tonnes(c.PayloadKg)}", "contract-line"));
+                double total = (c.BuildDoneUtc - c.AwardedUtc).TotalDays;
+                double done = total <= 0 ? 1 : Math.Max(0, Math.Min(1, (market.NowUtc - c.AwardedUtc).TotalDays / total));
+                var progress = Ui.Row("contract-progress");
+                var track = Ui.Element("rep-track");
+                var fill = Ui.Element("rep-fill");
+                fill.style.width = Length.Percent((float)(done * 100));
+                track.Add(fill);
+                progress.Add(track);
+                progress.Add(Ui.Label($"{done:P0}", "rep-value"));
+                card.Add(progress);
+                bool late = c.BuildDoneUtc > c.LaunchByUtc;
+                card.Add(Ui.Label($"Ready {c.BuildDoneUtc:d MMM yyyy}, due {c.LaunchByUtc:d MMM yyyy}  \u00b7  " +
+                                  $"{Format.Money(c.PriceMillions - c.AdvanceMillions)} on delivery  \u00b7  late delivery costs {Format.Money(c.PenaltyMillions)}" +
+                                  (late ? ". It will be late: the satellite factory was out of service." : ""),
+                    late ? "warn" : "muted", "contract-line"));
+                _content.Add(card);
+            }
+
+            if (services.Count > 0) _content.Add(Ui.Label("SERVICES RUNNING", "section"));
+            foreach (var c in services)
+            {
+                _content.Add(HistoryRow(c.ClientName, $"{c.PayloadName}",
+                    $"{Format.Money(c.PriceMillions)}/month until {c.LaunchByUtc:d MMM yyyy}", "good"));
+            }
+
             var bidding = market.Open.Where(c => c.PlayerBidMillions != null).ToList();
             if (bidding.Count > 0)
             {
                 _content.Add(Ui.Label("YOUR BIDS", "section"));
                 foreach (var c in bidding)
                 {
-                    _content.Add(HistoryRow(c.ClientName, $"{c.PayloadName}, {Format.Tonnes(c.PayloadKg)}",
-                        $"Bid {Format.Money(c.PlayerBidMillions.Value)}, decided {c.BidsCloseUtc:d MMM yyyy}", "muted"));
+                    _content.Add(HistoryRow(c.ClientName, $"{c.TypeLabel}: {c.PayloadName}",
+                        $"Bid {Money(c, c.PlayerBidMillions.Value)}, decided {c.BidsCloseUtc:d MMM yyyy}", "muted"));
                 }
             }
 
@@ -260,20 +391,23 @@ namespace SpaceCompany.Runtime.UI
                     if (!c.WonByPlayer)
                     {
                         outcome = c.WinnerName != null
-                            ? $"Lost to {c.WinnerName} at {Format.Money(c.PriceMillions)} (you bid {Format.Money(c.PlayerBidMillions.Value)})"
+                            ? $"Lost to {c.WinnerName} at {Money(c, c.PriceMillions)} (you bid {Money(c, c.PlayerBidMillions.Value)})"
                             : "Cancelled";
                     }
                     else if (c.Status == ContractStatus.Completed)
                     {
-                        outcome = $"Flown {c.LaunchedUtc:d MMM yyyy}, paid {Format.Money(c.PriceMillions)}";
+                        string verb = c.Type == ContractType.Launch ? "Flown" : c.Type == ContractType.SatelliteBuild ? "Delivered" : "Finished";
+                        outcome = $"{verb} {c.LaunchedUtc:d MMM yyyy}, paid {Format.Money(c.TotalValueMillions)}";
                         style = "good";
                     }
                     else
                     {
-                        outcome = $"Missed the deadline, paid a {Format.Money(c.PenaltyMillions)} penalty";
+                        outcome = c.Type == ContractType.Service
+                            ? $"Dropped early, paid a {Format.Money(c.PenaltyMillions)} penalty"
+                            : $"Missed the deadline, paid a {Format.Money(c.PenaltyMillions)} penalty";
                         style = "warn";
                     }
-                    _content.Add(HistoryRow(c.ClientName, $"{c.PayloadName}, {Format.Tonnes(c.PayloadKg)}", outcome, style));
+                    _content.Add(HistoryRow(c.ClientName, $"{c.TypeLabel}: {c.PayloadName}", outcome, style));
                 }
             }
         }
@@ -289,7 +423,7 @@ namespace SpaceCompany.Runtime.UI
 
         // ----- Rivals -------------------------------------------------------------------------------
 
-        private static readonly string[] RivalColumns = { "Company", "Rockets", "Launches this year", "Contracts won", "Waiting to fly", "Reputation" };
+        private static readonly string[] RivalColumns = { "Company", "Offers", "Launches this year", "Contracts won", "Contracts in hand", "Reputation" };
 
         private void BuildRivals(ContractMarket market)
         {
@@ -300,22 +434,26 @@ namespace SpaceCompany.Runtime.UI
 
             var company = Game.Company;
             int year = market.NowUtc.Year;
-            table.Add(RivalRow(Game.LogoTexture, company.Name + " (you)", company.Profile?.HqCountry ?? "",
-                string.Join(", ", Game.Blueprints.Select(b => b.Name)),
-                company.Launches.Count(l => l.LaunchUtc.Year == year), market.PlayerContractsWon, market.PlayerActive.Count(),
+            var offers = new List<string>();
+            if (company.CanFlyOwnRockets && Game.Blueprints.Count > 0) offers.Add(string.Join(", ", Game.Blueprints.Select(b => b.Name)));
+            if (company.Facilities.WorkingLevel(Core.Buildings.FacilityKind.SatelliteFactory) > 0 && company.MaxSatelliteKg > 0)
+                offers.Add($"satellites up to {Format.Tonnes(company.MaxSatelliteKg)}");
+            if (company.Satellites.Count > 0) offers.Add("satellite services");
+            table.Add(RivalRow(Game.LogoTexture, company.Name + " (you)", company.Profile?.HqCountry ?? "", string.Join("; ", offers),
+                company.Launches.Count(l => l.LaunchUtc.Year == year).ToString(), market.PlayerContractsWon, market.PlayerActive.Count(),
                 market.PlayerReputation, true));
 
             foreach (var rival in market.Rivals.OrderByDescending(r => r.Reputation))
             {
-                table.Add(RivalRow(LogoFor(rival), rival.Name, rival.Country, string.Join(", ", rival.Vehicles.Select(v => v.Name)),
-                    rival.LaunchesThisYear, rival.ContractsWon, rival.BacklogCount, rival.Reputation, false));
+                table.Add(RivalRow(LogoFor(rival), rival.Name, rival.Country, rival.Offers,
+                    rival.Launches ? rival.LaunchesThisYear.ToString() : "-", rival.ContractsWon, rival.BacklogCount, rival.Reputation, false));
             }
             _content.Add(table);
             _content.Add(Ui.Label("Launches include each company's own missions. Rival prices, launch rates and reliability are " +
                                   "rough game estimates, not real figures.", "muted", "finance-footnote"));
         }
 
-        private static VisualElement RivalRow(Texture logo, string name, string country, string rockets, int launches, int won,
+        private static VisualElement RivalRow(Texture logo, string name, string country, string rockets, string launches, int won,
             int backlog, double reputation, bool you)
         {
             var row = Ui.Row("rival-row");
@@ -332,7 +470,7 @@ namespace SpaceCompany.Runtime.UI
             row.Add(nameCell);
 
             row.Add(Ui.Label(rockets.Length > 0 ? rockets : "-", "rival-cell", Column(1), "wrap"));
-            row.Add(Ui.Label(launches.ToString(), "rival-cell", Column(2), "rival-number"));
+            row.Add(Ui.Label(launches, "rival-cell", Column(2), "rival-number"));
             row.Add(Ui.Label(won.ToString(), "rival-cell", Column(3), "rival-number"));
             row.Add(Ui.Label(backlog.ToString(), "rival-cell", Column(4), "rival-number"));
 
