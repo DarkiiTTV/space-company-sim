@@ -1408,3 +1408,37 @@
 
 .contract-filters { flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
 .contract-progress { flex-direction: row; align-items: center; margin: 6px 0 2px 0; }
+
+/* Save and load */
+
+.saves { width: 620px; }
+.saves .field-row .unity-text-field { margin-right: 8px; }
+.unity-button.save-button { margin: 0; }
+.sc-root Label.save-status { min-height: 18px; margin: 2px 0 6px 96px; white-space: normal; }
+.save-list { max-height: 520px; }
+.sc-root Label.save-hint { font-size: 12px; margin-top: 8px; white-space: normal; }
+.sc-root Label.save-empty { margin: 6px 2px; }
+
+.save-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.save-row:hover { background-color: rgba(255, 255, 255, 0.07); }
+.save-text { flex-grow: 1; flex-shrink: 1; margin-right: 8px; }
+.sc-root Label.save-name { -unity-font-style: bold; color: rgb(246, 248, 252); font-size: 15px; }
+.sc-root Label.save-detail { color: rgb(200, 206, 218); font-size: 13px; white-space: normal; }
+.sc-root Label.save-when { font-size: 12px; }
+.unity-button.save-load { margin-right: 6px; }
+
+.unity-button.btn--danger { background-color: rgba(231, 102, 36, 0.35); color: rgb(255, 205, 180); }
+.unity-button.btn--danger:hover { background-color: rgba(231, 102, 36, 0.5); }
+
+/* Load page on the title screen */
+
+.load-page .save-list { max-height: none; flex-grow: 1; flex-shrink: 1; }
+.sc-root Label.continue-note { font-size: 12px; margin: -2px 0 6px 4px; }

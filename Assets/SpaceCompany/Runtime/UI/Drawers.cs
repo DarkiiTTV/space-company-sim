@@ -40,7 +40,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly ScrollView _list;
         private readonly List<(OrbitView view, Toggle toggle, Button button)> _rows = new List<(OrbitView, Toggle, Button)>();
         private readonly List<(AscentView ascent, Label label)> _ascentRows = new List<(AscentView, Label)>();
-        private int _builtSatellites = -1, _builtAscents = -1;
+        private int _builtSatellites = -1, _builtAscents = -1, _builtSession = -1;
 
         public SatellitesDrawer(PrototypeHud hud) : base(hud, Ui.Element("panel", "drawer", "drawer--right"))
         {
@@ -55,7 +55,7 @@ namespace SpaceCompany.Runtime.UI
         public override void Refresh()
         {
             if (!Visible) return;
-            if (_builtSatellites != Game.OrbitViews.Count || _builtAscents != Game.Ascents.Count) Rebuild();
+            if (_builtSatellites != Game.OrbitViews.Count || _builtAscents != Game.Ascents.Count || _builtSession != Game.Session) Rebuild();
 
             foreach (var (view, toggle, button) in _rows)
             {
@@ -76,6 +76,7 @@ namespace SpaceCompany.Runtime.UI
             _ascentRows.Clear();
             _builtSatellites = Game.OrbitViews.Count;
             _builtAscents = Game.Ascents.Count;
+            _builtSession = Game.Session;
 
             foreach (var ascent in Game.Ascents)
             {

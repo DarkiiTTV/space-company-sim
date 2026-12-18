@@ -66,6 +66,14 @@ namespace SpaceCompany.Core.Market
                 serviceKind == PayloadKind.EarthImaging ? "Imagery service" : "Connectivity service", 0, "", 0, 0, monthlyBudgetMillions,
                 postedUtc, bidsCloseUtc, months, ContractType.Service, serviceKind, 0);
 
+        /// <summary>Any kind of contract, with every field given (loading a saved game).</summary>
+        internal static ClientContract Restore(int id, string clientName, string clientCountry, ClientKind clientKind, string payloadName,
+            string payloadType, double payloadKg, string orbitName, double altitudeKm, double inclinationDeg,
+            double budgetMillions, DateTime postedUtc, DateTime bidsCloseUtc, int launchWindowMonths, ContractType type,
+            PayloadKind satelliteKind, int buildMonths) =>
+            new ClientContract(id, clientName, clientCountry, clientKind, payloadName, payloadType, payloadKg, orbitName, altitudeKm,
+                inclinationDeg, budgetMillions, postedUtc, bidsCloseUtc, launchWindowMonths, type, satelliteKind, buildMonths);
+
         private ClientContract(int id, string clientName, string clientCountry, ClientKind clientKind, string payloadName,
             string payloadType, double payloadKg, string orbitName, double altitudeKm, double inclinationDeg,
             double budgetMillions, DateTime postedUtc, DateTime bidsCloseUtc, int launchWindowMonths, ContractType type,

@@ -86,7 +86,7 @@ namespace SpaceCompany.Runtime.UI
 
             // Rebuild when something changed, or once a game day so the countdowns stay right.
             string version = _tab == Tab.Rivals ? market.Version.ToString() : market.BoardVersion.ToString();
-            string key = $"{_tab}|{version}|{market.NowUtc:yyyyMMdd}|{Game.Company.Research.Version}|{Game.Blueprints.Count}|" +
+            string key = $"{Game.Session}|{_tab}|{version}|{market.NowUtc:yyyyMMdd}|{Game.Company.Research.Version}|{Game.Blueprints.Count}|" +
                          $"{Game.Company.Facilities.Version}|{Game.Company.Satellites.Count}|{_filter}";
             if (key == _builtKey) return;
             _builtKey = key;

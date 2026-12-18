@@ -60,6 +60,9 @@ namespace SpaceCompany.Core.Finance
             _totals[category] = Total(category) + signedMillions;
         }
 
+        /// <summary>Every category booked this quarter, for saving.</summary>
+        internal IEnumerable<KeyValuePair<LedgerCategory, double>> Totals => _totals;
+
         public double Revenue => SumOf(LedgerKind.Revenue);
 
         /// <summary>Running costs before depreciation and interest, as a positive number.</summary>

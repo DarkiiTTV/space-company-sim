@@ -8,6 +8,7 @@ using SpaceCompany.Core.Market;
 using SpaceCompany.Core.Math;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.Save;
 using SpaceCompany.Core.Time;
 using SpaceCompany.Core.World;
 using UnityEngine;
@@ -52,6 +53,7 @@ namespace SpaceCompany.Runtime
         private readonly List<RocketBlueprint> _blueprints = new List<RocketBlueprint>();
         private readonly List<RocketBlueprint> _hired = LaunchMarket.Vehicles();
         private readonly List<RocketBlueprint> _launchVehicles = new List<RocketBlueprint>();
+        private readonly HashSet<OrbitView> _demoViews = new HashSet<OrbitView>();
         private Transform _satellitesRoot;
         private Vector2 _pressPosition;
         private BordersView _borders;
@@ -76,8 +78,20 @@ namespace SpaceCompany.Runtime
         /// <summary>Raised when the player clicks the ground (not a marker or the interface). Used to place the HQ.</summary>
         public event Action<GeodeticPosition> GroundClicked;
 
-        /// <summary>Raised once the player has founded their company and the game starts.</summary>
+        /// <summary>Raised once the player has founded their company (or loaded a saved game) and the game starts.</summary>
         public event Action CompanyFounded;
+
+        /// <summary>Goes up each time a game starts or is loaded, so views know to drop what they showed.</summary>
+        public int Session { get; private set; }
+
+        /// <summary>True when the running game came from a save file.</summary>
+        public bool StartedFromSave { get; private set; }
+
+        /// <summary>The name the game was last saved or loaded under, or null.</summary>
+        public string SaveName { get; private set; }
+
+        /// <summary>Raised after the game is saved, with the save's name (not for autosaves).</summary>
+        public event Action<string> Saved;
 
         public BordersView Borders => _borders;
 
@@ -179,7 +193,9 @@ namespace SpaceCompany.Runtime
             var satellites = SatelliteCatalog.Demo(Clock.StartUtc);
             for (int i = 0; i < satellites.Count; i++)
             {
-                _orbitViews.Add(OrbitView.Create(satellites[i], SatelliteColors[i % SatelliteColors.Length], _satellitesRoot));
+                var view = OrbitView.Create(satellites[i], SatelliteColors[i % SatelliteColors.Length], _satellitesRoot);
+                _orbitViews.Add(view);
+                _demoViews.Add(view);
             }
         }
 
@@ -297,26 +313,156 @@ namespace SpaceCompany.Runtime
             Company.Research.Completed += OnResearchCompleted;
             Market = new ContractMarket(Company, Clock.NowUtc, Environment.TickCount, RivalCatalog.Create(profile.PresetId),
                 RivalCatalog.StartingReputation(profile.PresetId));
+            ClearPlayerSatellites();
             _blueprints.Clear();
             if (rockets != null) _blueprints.AddRange(rockets);
+            StartedFromSave = false;
+            SaveName = null;
+            BeginPlaying(1);
+        }
+
+        /// <summary>Shared by a new game and a loaded one: logo, headquarters, camera, and the clock running.</summary>
+        private void BeginPlaying(int speedIndex)
+        {
+            Session++;
             RefreshRocketTech();
             ActiveBlueprint = null;
-            _logoTexture = LogoTextures.Render(profile.Logo, 256, _logoTexture);
-            _lockupTexture = LogoTextures.RenderLockup(profile.Logo, 76, _lockupTexture);
-            PlaceHeadquarters(profile.Headquarters, _logoTexture, profile.Name);
-
-            var home = WorldAtlas.Countries?.ByIsoA3(profile.HqCountryIso);
-            if (_borders != null) _borders.Highlight(home, new Color(1f, 0.8f, 0.42f, 0.9f));
+            _skipLaunchWatch = false;
+            var profile = Company.Profile;
+            if (profile != null)
+            {
+                _logoTexture = LogoTextures.Render(profile.Logo, 256, _logoTexture);
+                _lockupTexture = LogoTextures.RenderLockup(profile.Logo, 76, _lockupTexture);
+                PlaceHeadquarters(profile.Headquarters, _logoTexture, profile.Name);
+                var home = WorldAtlas.Countries?.ByIsoA3(profile.HqCountryIso);
+                if (_borders != null) _borders.Highlight(home, new Color(1f, 0.8f, 0.42f, 0.9f));
+            }
 
             State = GameState.Playing;
-            Clock.WarpIndex = 1;
-            if (HomeSite != null) SelectSite(HomeSite, flyTo: false);
+            Clock.WarpIndex = speedIndex;
+            _autosaveMonth = MonthNumber(Clock.NowUtc);
+            SelectSatellite(null);
+            SelectSite(HomeSite, flyTo: false);
             if (globeCamera != null)
             {
                 globeCamera.IdleSpinDegPerSecond = 0;
-                globeCamera.FlyTo(profile.Headquarters.LatitudeDeg, profile.Headquarters.LongitudeDeg, 6_000_000);
+                if (profile != null) globeCamera.FlyTo(profile.Headquarters.LatitudeDeg, profile.Headquarters.LongitudeDeg, 6_000_000);
             }
             CompanyFounded?.Invoke();
+        }
+
+        /// <summary>Takes the previous game's rockets and satellites off the globe (the demo satellites stay).</summary>
+        private void ClearPlayerSatellites()
+        {
+            SelectSatellite(null);
+            foreach (var ascent in _ascents) Destroy(ascent.gameObject);
+            _ascents.Clear();
+            _ascentOwners.Clear();
+            for (int i = _orbitViews.Count - 1; i >= 0; i--)
+            {
+                if (_demoViews.Contains(_orbitViews[i])) continue;
+                Destroy(_orbitViews[i].gameObject);
+                _orbitViews.RemoveAt(i);
+            }
+        }
+
+        // ----- Saving and loading --------------------------------------------------------------------
+
+        private int _autosaveMonth;
+
+        private static int MonthNumber(DateTime utc) => utc.Year * 12 + utc.Month;
+
+        /// <summary>Everything about the running game, ready to write to a file.</summary>
+        public SaveData CaptureSave(string name)
+        {
+            var data = new SaveData
+            {
+                Name = name,
+                SavedAtUtc = DateTime.UtcNow,
+                NowUtc = Clock.NowUtc,
+                SpeedIndex = Clock.WarpIndex,
+                Company = Company,
+                Market = Market,
+            };
+            data.Blueprints.AddRange(_blueprints);
+            foreach (var view in _orbitViews)
+            {
+                if (!_demoViews.Contains(view)) data.Orbits.Add(view.Satellite);
+            }
+            // Rockets still climbing are saved with their payload already in orbit.
+            foreach (var ascent in _ascents)
+            {
+                string owner = _ascentOwners.TryGetValue(ascent, out var o) ? o : Company.Name;
+                data.Orbits.Add(new SatelliteInfo(ascent.PayloadName, owner, ascent.Plan.Orbit));
+            }
+            return data;
+        }
+
+        /// <summary>Saves the running game under a name. Returns why it failed, or null.</summary>
+        public string SaveGameAs(string name)
+        {
+            if (State != GameState.Playing) return "There is no game to save.";
+            if (string.IsNullOrWhiteSpace(name)) return "Give the save a name.";
+            try
+            {
+                SaveStore.Write(CaptureSave(name.Trim()));
+                SaveName = name.Trim();
+                Saved?.Invoke(SaveName);
+                return null;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                return "Couldn't save: " + e.Message;
+            }
+        }
+
+        /// <summary>Loads a save, replacing the running game. Returns why it failed, or null.</summary>
+        public string LoadGame(SaveSlot slot)
+        {
+            SaveData data;
+            try
+            {
+                data = SaveStore.Read(slot);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                return $"Couldn't load {slot.Name}: {e.Message}";
+            }
+
+            ClearPlayerSatellites();
+            Clock.SetNow(data.NowUtc);
+            Company = data.Company;
+            Company.Research.Completed += OnResearchCompleted;
+            Market = data.Market ?? new ContractMarket(Company, data.NowUtc, Environment.TickCount, RivalCatalog.Create(Company.PresetId),
+                RivalCatalog.StartingReputation(Company.PresetId));
+            _blueprints.Clear();
+            _blueprints.AddRange(data.Blueprints);
+            foreach (var satellite in data.Orbits)
+            {
+                AddSatellite(satellite, satellite.Owner == Company.Name ? CompanySatelliteColor : ClientSatelliteColor);
+            }
+            StartedFromSave = true;
+            SaveName = data.Name;
+            BeginPlaying(data.SpeedIndex);
+            return null;
+        }
+
+        /// <summary>Saves to the autosave slot at the start of each game month.</summary>
+        private void AutosaveIfDue(DateTime now)
+        {
+            int month = MonthNumber(now);
+            if (month == _autosaveMonth) return;
+            _autosaveMonth = month;
+            try
+            {
+                SaveStore.Write(CaptureSave(SaveStore.AutosaveName));
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("Space Company: autosave failed. " + e.Message);
+            }
         }
 
         private bool _skipLaunchWatch;
@@ -357,6 +503,7 @@ namespace SpaceCompany.Runtime
             {
                 Company.Advance(now);
                 Market.Advance(now);
+                AutosaveIfDue(now);
             }
 
             if (sun != null) sun.UpdateSun(now);

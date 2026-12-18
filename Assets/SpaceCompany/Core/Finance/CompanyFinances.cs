@@ -477,6 +477,67 @@ namespace SpaceCompany.Core.Finance
             }
         }
 
+        // ----- Saving ----------------------------------------------------------------------------------
+
+        internal int Seed => _seed;
+        internal DateTime NextMonthUtc => _nextMonth;
+
+        /// <summary>
+        /// Puts the books back as they were saved. Monthly items are restored separately with
+        /// <see cref="RestoreRecurring"/>, once the company has added its own (research salaries, upkeep).
+        /// </summary>
+        internal void Restore(DateTime nowUtc, double cash, DateTime nextMonthUtc, bool isPublic, double marketPremiumMillions,
+            IEnumerable<LedgerEntry> entries, IEnumerable<CompanyAsset> assets, IEnumerable<Loan> loans, IEnumerable<Shareholder> capTable,
+            IEnumerable<QuarterReport> reports, QuarterReport current, IEnumerable<MonthPoint> history)
+        {
+            NowUtc = nowUtc;
+            Cash = cash;
+            _nextMonth = nextMonthUtc;
+            IsPublic = isPublic;
+            MarketPremiumMillions = marketPremiumMillions;
+            _entries.Clear();
+            _entries.AddRange(entries);
+            _assets.Clear();
+            _assets.AddRange(assets);
+            _loans.Clear();
+            _loans.AddRange(loans);
+            var holders = capTable.ToList();
+            if (holders.Count > 0)
+            {
+                _capTable.Clear();
+                _capTable.AddRange(holders);
+            }
+            _reports.Clear();
+            _reports.AddRange(reports);
+            if (current != null) _current = current;
+            _history.Clear();
+            _history.AddRange(history);
+            Version++;
+        }
+
+        /// <summary>
+        /// Restores the saved monthly items in their saved order. Items the company already has (research salaries,
+        /// facility upkeep) are matched by name and updated rather than added twice.
+        /// </summary>
+        internal void RestoreRecurring(IEnumerable<(string name, LedgerCategory category, double monthlyMillions, DateTime startUtc)> saved)
+        {
+            var existing = new List<RecurringItem>(_recurring);
+            var ordered = new List<RecurringItem>();
+            foreach (var (name, category, monthly, startUtc) in saved)
+            {
+                var item = existing.FirstOrDefault(r => r.Name == name && r.Category == category);
+                if (item != null) existing.Remove(item);
+                else item = new RecurringItem(name, category, monthly);
+                item.MonthlyMillions = monthly;
+                item.StartUtc = startUtc;
+                ordered.Add(item);
+            }
+            ordered.AddRange(existing);
+            _recurring.Clear();
+            _recurring.AddRange(ordered);
+            Version++;
+        }
+
         // ----- Helpers -------------------------------------------------------------------------------
 
         /// <summary>Share of [from, to) during which something that started at <paramref name="since"/> was active.</summary>

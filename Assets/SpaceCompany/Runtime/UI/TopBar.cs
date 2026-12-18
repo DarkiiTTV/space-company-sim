@@ -30,7 +30,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _pauseIcon;
         private readonly Label _warp;
         private readonly Label _cash;
-        private readonly NavButton _finance, _research, _market, _facilities, _sites, _satellites, _hangar, _launch;
+        private readonly NavButton _finance, _research, _market, _facilities, _sites, _satellites, _hangar, _launch, _saves;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -90,6 +90,8 @@ namespace SpaceCompany.Runtime.UI
             nav.Add(Ui.Element("nav-divider"));
             _hangar = Nav(nav, UiIcon.Hangar, "Hangar", () => Hud.ShowHangar(!Hud.Hangar.Visible));
             _launch = Nav(nav, UiIcon.Launch, "Launch", () => Hud.ShowLaunch(!Hud.Launch.Visible));
+            nav.Add(Ui.Element("nav-divider"));
+            _saves = Nav(nav, UiIcon.Save, "Save", () => Hud.ShowSaves(!Hud.Saves.Visible));
             Root.Add(nav);
         }
 
@@ -156,6 +158,7 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_satellites, Hud.Satellites.Visible);
             SetActive(_hangar, Hud.Hangar.Visible);
             SetActive(_launch, Hud.Launch.Visible);
+            SetActive(_saves, Hud.Saves.Visible);
 
             RefreshResearch();
             RefreshMarket();

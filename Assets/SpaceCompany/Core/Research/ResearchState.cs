@@ -147,6 +147,21 @@ namespace SpaceCompany.Core.Research
             return total <= 0 ? 1 : System.Math.Max(0, System.Math.Min(1, (nowUtc - ActiveStartUtc).TotalSeconds / total));
         }
 
+        /// <summary>Puts research back as it was saved.</summary>
+        internal void Restore(IEnumerable<string> known, double science, TechNode active, DateTime activeStartUtc, DateTime activeEndUtc)
+        {
+            _known.Clear();
+            foreach (var id in known)
+            {
+                if (TechTree.Exists(id)) _known.Add(id);
+            }
+            Science = science;
+            Active = active;
+            ActiveStartUtc = activeStartUtc;
+            ActiveEndUtc = activeEndUtc;
+            Version++;
+        }
+
         public void Advance(DateTime nowUtc)
         {
             if (Active == null || nowUtc < ActiveEndUtc) return;

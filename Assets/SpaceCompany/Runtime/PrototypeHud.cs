@@ -37,6 +37,7 @@ namespace SpaceCompany.Runtime
         public ResearchPanel Research { get; private set; }
         public MarketPanel Market { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
+        public SavePanel Saves { get; private set; }
         public MarkerLabels Markers { get; private set; }
         public StatusOverlay Status { get; private set; }
         public StartMenu Menu { get; private set; }
@@ -103,6 +104,7 @@ namespace SpaceCompany.Runtime
             Research = Add(new ResearchPanel(this));
             Market = Add(new MarketPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
+            Saves = Add(new SavePanel(this));
             TopBar = Add(new TopBar(this));
 
             Menu = new StartMenu(this);
@@ -115,6 +117,7 @@ namespace SpaceCompany.Runtime
             Game.SatelliteDeployed += OnSatelliteDeployed;
             Game.CompanyFounded += OnCompanyFounded;
             Game.ResearchCompleted += OnResearchCompleted;
+            Game.Saved += OnSaved;
         }
 
         private T Add<T>(T part) where T : HudPart
@@ -142,8 +145,11 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the buildings. Only one big panel is open at a time.</summary>
         public void ShowFacilities(bool open) => ShowCenterPanel(Facilities, open);
 
+        /// <summary>Opens or closes saving and loading. Only one big panel is open at a time.</summary>
+        public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
+
         private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
-                                       Facilities.Visible;
+                                       Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
@@ -153,6 +159,7 @@ namespace SpaceCompany.Runtime
             Research.Visible = false;
             Market.Visible = false;
             Facilities.Visible = false;
+            Saves.Visible = false;
         }
 
         private void ShowCenterPanel(HudPart panel, bool open)
@@ -206,16 +213,34 @@ namespace SpaceCompany.Runtime
         private void OnSatelliteDeployed(Core.World.SatelliteInfo satellite) =>
             Status.Toast($"{satellite.Name} reached orbit.");
 
+        private Core.Finance.CompanyFinances _watchedBooks;
+
         private void OnCompanyFounded()
         {
-            Game.Company.Finances.QuarterClosed += OnQuarterClosed;
+            // A new or loaded game: nothing from the previous one stays open or selected.
+            CloseCenterPanels();
+            Sites.Visible = false;
+            Satellites.Visible = false;
+            Launch.SelectContract(null);
+            Launch.SelectRocket(null);
+
+            if (_watchedBooks != null) _watchedBooks.QuarterClosed -= OnQuarterClosed;
+            _watchedBooks = Game.Company.Finances;
+            _watchedBooks.QuarterClosed += OnQuarterClosed;
             WatchMarket(Game.Market);
             WatchFacilities(Game.Company.Facilities);
+            if (Game.StartedFromSave)
+            {
+                Status.Toast($"Loaded “{Game.SaveName}”: {Game.Company.Name}, {Game.Clock.NowUtc:d MMM yyyy}.", 6f);
+                return;
+            }
             var profile = Game.Company.Profile;
             if (profile == null) return;
             string verb = profile.PresetId != null ? "You're now running" : "Founded";
             Status.Toast($"{verb} {profile.Name}, with headquarters in {profile.HqPlace}, {profile.HqCountry}.", 8f);
         }
+
+        private void OnSaved(string name) => Status.Toast($"Game saved as “{name}”.", 4f);
 
         private Core.Buildings.Facilities _watchedFacilities;
 
@@ -330,8 +355,9 @@ namespace SpaceCompany.Runtime
                 Game.SatelliteDeployed -= OnSatelliteDeployed;
                 Game.CompanyFounded -= OnCompanyFounded;
                 Game.ResearchCompleted -= OnResearchCompleted;
-                if (Game.Company != null) Game.Company.Finances.QuarterClosed -= OnQuarterClosed;
+                Game.Saved -= OnSaved;
             }
+            if (_watchedBooks != null) _watchedBooks.QuarterClosed -= OnQuarterClosed;
             WatchMarket(null);
             WatchFacilities(null);
             if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;

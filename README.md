@@ -48,6 +48,10 @@ programs, all on a realistic 3D globe.
   factories cut build costs, the lab makes more science and mission control handles more contracts at once.
   Every building costs monthly upkeep and wears out (pads also with each launch): below 60% it works a level
   lower, below 30% it stops until repaired. Switch maintenance off to save upkeep at the cost of faster wear
+- **Save and load**: the Save button in the top bar saves the game under a name and lists your saves to load
+  or delete; the title screen has Continue (newest save) and Load game. The game also saves itself to
+  Autosave at the start of every game month. Saves are plain JSON files in the player data folder (on
+  Windows, `%USERPROFILE%\AppData\LocalLow\<company>\<product>\Saves`)
 - **Finances**: cash, debt, net worth, valuation, credit rating and your ownership stake; quarterly
   revenue and costs chart, monthly cash and net worth chart, quarterly reports (income and cash flow),
   balance sheet with depreciating assets, loans from lenders (rate depends on your rating, repay early
@@ -111,9 +115,9 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 
 | Path | What it holds |
 | --- | --- |
-| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, launch contracts and rival companies, logo rendering and lettering, interface icons, launch sites |
+| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, buildings, contracts and rival companies, save files, logo rendering and lettering, interface icons, launch sites |
 | `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light |
-| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, marker labels |
+| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Facilities, Save and load, marker labels |
 | `Assets/SpaceCompany/Resources/SpaceCompanyUI` | Interface style sheet (`SpaceCompany.uss`) and runtime theme |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |

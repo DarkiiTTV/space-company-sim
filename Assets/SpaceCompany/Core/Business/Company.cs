@@ -170,6 +170,9 @@ namespace SpaceCompany.Core.Business
             return capacity;
         }
 
+        /// <summary>What the company knew on day one (real companies' rockets are priced for it).</summary>
+        internal IReadOnlyCollection<string> StartingTech => _startingTech;
+
         /// <summary>Puts back a satellite and a launch from a saved game.</summary>
         public void RestoreSatellite(OwnedSatellite satellite) => _satellites.Add(satellite);
         public void RestoreLaunch(LaunchRecord record) => _launches.Add(record);

@@ -20,7 +20,13 @@ namespace SpaceCompany.Runtime.UI
         private readonly System.Random _random = new System.Random();
         private readonly VisualElement _title;
         private readonly VisualElement _setup;
+        private readonly VisualElement _load;
         private readonly VisualElement _globeHint;
+        private Button _continue;
+        private Label _continueNote;
+        private SaveSlot _latest;
+        private VisualElement _loadList;
+        private Label _loadStatus;
 
         private TextField _name;
         private Texture2D _previewTexture;
@@ -80,6 +86,8 @@ namespace SpaceCompany.Runtime.UI
             Root.Add(_title);
             _setup = BuildSetup();
             Root.Add(_setup);
+            _load = BuildLoad();
+            Root.Add(_load);
 
             _globeHint = Ui.Element("panel", "globe-hint");
             _globeHint.Add(Ui.Label("Click anywhere on land to place your headquarters.", "globe-hint-text"));
@@ -90,6 +98,7 @@ namespace SpaceCompany.Runtime.UI
         }
 
         private bool InSetup => Ui.IsShown(_setup);
+        private bool InLoad => Ui.IsShown(_load);
 
         // ----- Title screen -----
 
@@ -103,10 +112,11 @@ namespace SpaceCompany.Runtime.UI
 
             var buttons = Ui.Element("menu-buttons");
             buttons.Add(Ui.Button("New company", ShowSetup, "btn--primary", "btn--menu"));
-            var resume = Ui.Button("Continue", null, "btn--menu");
-            resume.SetEnabled(false);
-            buttons.Add(resume);
-            buttons.Add(Ui.Label("Saved games are coming in a later build.", "muted", "menu-note"));
+            _continue = Ui.Button("Continue", ContinueLatest, "btn--menu");
+            buttons.Add(_continue);
+            _continueNote = Ui.Label("", "muted", "continue-note");
+            buttons.Add(_continueNote);
+            buttons.Add(Ui.Button("Load game", ShowLoad, "btn--menu"));
             buttons.Add(Ui.Button("Quit", Quit, "btn--menu"));
             title.Add(buttons);
 
@@ -128,22 +138,78 @@ namespace SpaceCompany.Runtime.UI
         {
             Ui.Show(_title, true);
             Ui.Show(_setup, false);
+            Ui.Show(_load, false);
             Ui.Show(_globeHint, false);
             if (Game.GlobeCamera != null) Game.GlobeCamera.IdleSpinDegPerSecond = 2;
+            RefreshContinue();
         }
 
         private void ShowSetup()
         {
             Ui.Show(_title, false);
+            Ui.Show(_load, false);
             Ui.Show(_setup, true);
             if (Game.GlobeCamera != null) Game.GlobeCamera.IdleSpinDegPerSecond = 0;
             if (string.IsNullOrWhiteSpace(_name.value)) _name.SetValueWithoutNotify(CompanyNames.Random(_random));
         }
 
-        /// <summary>Esc: from the setup back to the title screen.</summary>
+        /// <summary>Esc: from the setup or the load list back to the title screen.</summary>
         public void Back()
         {
-            if (InSetup) ShowTitle();
+            if (InSetup || InLoad) ShowTitle();
+        }
+
+        // ----- Saved games -----
+
+        /// <summary>Continue picks up the newest save; the note under it says which game that is.</summary>
+        private void RefreshContinue()
+        {
+            _latest = SaveStore.Latest();
+            _continue.SetEnabled(_latest != null);
+            Ui.SetText(_continueNote, _latest != null
+                ? $"{_latest.Summary.CompanyName}, {_latest.Summary.GameDateUtc:d MMM yyyy}"
+                : "No saved games yet.");
+        }
+
+        private void ContinueLatest()
+        {
+            if (_latest == null) return;
+            string error = Game.LoadGame(_latest);
+            if (error != null) Ui.SetText(_continueNote, error);
+        }
+
+        private VisualElement BuildLoad()
+        {
+            var panel = Ui.Element("panel", "setup", "load-page");
+            Ui.Header(panel, "Load a saved game", ShowTitle);
+            panel.Add(Ui.Label("Newest first. The game saves itself to Autosave at the start of every month.", "subtitle"));
+            _loadStatus = Ui.Label("", "warn");
+            Ui.Show(_loadStatus, false);
+            panel.Add(_loadStatus);
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.AddToClassList("save-list");
+            _loadList = Ui.Element();
+            scroll.Add(_loadList);
+            panel.Add(scroll);
+            return panel;
+        }
+
+        private void ShowLoad()
+        {
+            Ui.Show(_title, false);
+            Ui.Show(_setup, false);
+            Ui.Show(_load, true);
+            Ui.Show(_loadStatus, false);
+            FillLoadList();
+        }
+
+        private void FillLoadList() => SaveList.Fill(_loadList, SaveStore.List(), LoadSlot, FillLoadList);
+
+        private void LoadSlot(SaveSlot slot)
+        {
+            string error = Game.LoadGame(slot);
+            Ui.Show(_loadStatus, error != null);
+            if (error != null) Ui.SetText(_loadStatus, error);
         }
 
         // ----- New company setup -----

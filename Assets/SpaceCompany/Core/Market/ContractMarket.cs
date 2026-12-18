@@ -40,6 +40,12 @@ namespace SpaceCompany.Core.Market
         private DateTime _nextMonthUtc;
 
         public ContractMarket(Company player, DateTime startUtc, int seed, IEnumerable<RivalCompany> rivals, double playerReputation)
+            : this(player, startUtc, seed, rivals, playerReputation, postStartingContracts: true)
+        {
+        }
+
+        private ContractMarket(Company player, DateTime startUtc, int seed, IEnumerable<RivalCompany> rivals, double playerReputation,
+            bool postStartingContracts)
         {
             _player = player ?? throw new ArgumentNullException(nameof(player));
             _random = new Random(seed);
@@ -47,12 +53,41 @@ namespace SpaceCompany.Core.Market
             NowUtc = startUtc;
             PlayerReputation = playerReputation;
             _nextMonthUtc = new DateTime(startUtc.Year, startUtc.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
-
-            // Start with a board that's already busy, closing at different times.
-            for (int i = 0; i < 6; i++) Post(startUtc.AddDays(-_random.Next(0, 18)));
+            if (postStartingContracts)
+            {
+                // Start with a board that's already busy, closing at different times.
+                for (int i = 0; i < 6; i++) Post(startUtc.AddDays(-_random.Next(0, 18)));
+            }
             _nextPostUtc = startUtc.AddDays(NextGapDays());
             Version++;
         }
+
+        /// <summary>A market put back from a saved game: the contracts and rivals as they were, and fresh luck from here on.</summary>
+        internal static ContractMarket Restore(Company player, int seed, IEnumerable<RivalCompany> rivals, DateTime nowUtc,
+            double playerReputation, int playerContractsWon, int nextId, DateTime nextPostUtc, DateTime nextMonthUtc,
+            IEnumerable<ClientContract> open, IEnumerable<ClientContract> closed)
+        {
+            var market = new ContractMarket(player, nowUtc, seed, rivals, playerReputation, postStartingContracts: false)
+            {
+                PlayerContractsWon = playerContractsWon,
+                _nextId = nextId,
+                _nextPostUtc = nextPostUtc,
+                _nextMonthUtc = nextMonthUtc,
+            };
+            market._open.AddRange(open);
+            market._open.Sort((a, b) => a.BidsCloseUtc.CompareTo(b.BidsCloseUtc));
+            market._closed.AddRange(closed);
+            foreach (var c in market._open.Concat(market._closed))
+            {
+                if (c.Id >= market._nextId) market._nextId = c.Id + 1;
+            }
+            market.Changed(board: true);
+            return market;
+        }
+
+        internal int NextId => _nextId;
+        internal DateTime NextPostUtc => _nextPostUtc;
+        internal DateTime NextMonthUtc => _nextMonthUtc;
 
         public DateTime NowUtc { get; private set; }
         public IReadOnlyList<RivalCompany> Rivals => _rivals;

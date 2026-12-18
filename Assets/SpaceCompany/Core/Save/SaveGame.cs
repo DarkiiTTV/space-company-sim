@@ -1,0 +1,719 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using SpaceCompany.Core.Buildings;
+using SpaceCompany.Core.Business;
+using SpaceCompany.Core.Finance;
+using SpaceCompany.Core.Geo;
+using SpaceCompany.Core.Market;
+using SpaceCompany.Core.Orbits;
+using SpaceCompany.Core.Research;
+using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.World;
+
+namespace SpaceCompany.Core.Save
+{
+    /// <summary>Everything a saved game holds.</summary>
+    public sealed class SaveData
+    {
+        /// <summary>The name the player gave the save.</summary>
+        public string Name { get; set; } = "Save";
+
+        /// <summary>Real-world time the save was made.</summary>
+        public DateTime SavedAtUtc { get; set; }
+
+        /// <summary>Game time.</summary>
+        public DateTime NowUtc { get; set; }
+
+        /// <summary>Game speed (an index into <see cref="Time.GameClock.WarpLevels"/>).</summary>
+        public int SpeedIndex { get; set; } = 1;
+
+        public Company Company { get; set; }
+        public ContractMarket Market { get; set; }
+
+        /// <summary>The player's own rocket designs (hired rockets aren't saved; they come from the catalog).</summary>
+        public List<RocketBlueprint> Blueprints { get; } = new List<RocketBlueprint>();
+
+        /// <summary>Satellites the player's launches put on the globe.</summary>
+        public List<SatelliteInfo> Orbits { get; } = new List<SatelliteInfo>();
+    }
+
+    /// <summary>The few facts the load list shows, read without rebuilding the whole game.</summary>
+    public sealed class SaveSummary
+    {
+        public string Name { get; set; }
+        public string CompanyName { get; set; }
+        public string PresetId { get; set; }
+        public CompanyFocus Focus { get; set; }
+        public DateTime GameDateUtc { get; set; }
+        public DateTime SavedAtUtc { get; set; }
+        public double CashMillions { get; set; }
+    }
+
+    /// <summary>
+    /// Writes a game to JSON text and reads it back. The file is plain JSON so it can be looked at (and, if need
+    /// be, mended) in a text editor. Enums are stored by name, so adding new values later keeps old saves loading.
+    /// </summary>
+    public static class SaveGame
+    {
+        public const int FormatVersion = 1;
+
+        // ----- Writing ---------------------------------------------------------------------------------
+
+        public static string Write(SaveData data)
+        {
+            if (data?.Company == null) throw new ArgumentException("Nothing to save: there is no company.", nameof(data));
+            var company = data.Company;
+            var root = Json.Object()
+                .Set("format", FormatVersion)
+                .Set("game", "Space Company")
+                .Set("summary", Json.Object()
+                    .Set("name", data.Name)
+                    .Set("company", company.Name)
+                    .Set("presetId", company.PresetId)
+                    .Set("focus", company.Focus.ToString())
+                    .Set("gameDate", data.NowUtc)
+                    .Set("savedAt", data.SavedAtUtc)
+                    .Set("cash", company.FundsMillions))
+                .Set("clock", Json.Object().Set("now", data.NowUtc).Set("speed", data.SpeedIndex))
+                .Set("company", WriteCompany(company))
+                .Set("finances", WriteFinances(company.Finances))
+                .Set("blueprints", WriteBlueprints(data.Blueprints))
+                .Set("market", data.Market != null ? WriteMarket(data.Market) : Json.Null)
+                .Set("orbits", WriteOrbits(data.Orbits));
+            return root.ToString();
+        }
+
+        private static Json WriteCompany(Company company)
+        {
+            var research = company.Research;
+            var startingTech = Json.Array();
+            foreach (var id in company.StartingTech.OrderBy(s => s, StringComparer.Ordinal)) startingTech.Add(id);
+            var known = Json.Array();
+            foreach (var id in research.Known.OrderBy(s => s, StringComparer.Ordinal)) known.Add(id);
+
+            var buildings = Json.Array();
+            foreach (var f in company.Facilities.All)
+            {
+                buildings.Add(Json.Object()
+                    .Set("kind", f.Kind.ToString())
+                    .Set("site", f.SiteId)
+                    .Set("level", f.Level)
+                    .Set("condition", f.Condition)
+                    .Set("maintenance", f.MaintenanceOn)
+                    .Set("upgradingTo", f.UpgradingTo)
+                    .Set("upgradeDone", f.UpgradeDoneUtc)
+                    .Set("lastLaunch", f.LastLaunchUtc));
+            }
+            var startLevels = Json.Array();
+            foreach (var pair in company.Facilities.StartLevels)
+            {
+                startLevels.Add(Json.Object().Set("kind", pair.Key.ToString()).Set("level", pair.Value));
+            }
+
+            var launches = Json.Array();
+            foreach (var l in company.Launches)
+            {
+                launches.Add(Json.Object()
+                    .Set("flight", l.FlightNumber)
+                    .Set("rocket", l.RocketName)
+                    .Set("site", l.SiteName)
+                    .Set("payload", l.PayloadName)
+                    .Set("time", l.LaunchUtc)
+                    .Set("cost", l.CostMillions)
+                    .Set("success", l.Success));
+            }
+            var satellites = Json.Array();
+            foreach (var s in company.Satellites)
+            {
+                satellites.Add(Json.Object()
+                    .Set("name", s.Name)
+                    .Set("kind", s.Kind.ToString())
+                    .Set("kg", s.MassKg)
+                    .Set("launched", s.LaunchUtc));
+            }
+
+            return Json.Object()
+                .Set("name", company.Name)
+                .Set("focus", company.Focus.ToString())
+                .Set("realRocketsPricedIn", company.RealRocketsPricedIn)
+                .Set("startingTech", startingTech)
+                .Set("profile", company.Profile != null ? WriteProfile(company.Profile) : Json.Null)
+                .Set("research", Json.Object()
+                    .Set("known", known)
+                    .Set("science", research.Science)
+                    .Set("team", research.Team.ToString())
+                    .Set("homeBranch", research.HomeBranch?.ToString())
+                    .Set("active", research.Active?.Id)
+                    .Set("activeStart", research.ActiveStartUtc)
+                    .Set("activeEnd", research.ActiveEndUtc))
+                .Set("facilities", Json.Object().Set("buildings", buildings).Set("startLevels", startLevels))
+                .Set("launches", launches)
+                .Set("satellites", satellites);
+        }
+
+        private static Json WriteProfile(CompanyProfile p)
+        {
+            var logo = p.Logo;
+            return Json.Object()
+                .Set("name", p.Name)
+                .Set("logo", Json.Object()
+                    .Set("shape", logo.Shape.ToString())
+                    .Set("symbol", logo.Symbol.ToString())
+                    .Set("background", logo.Background.Hex)
+                    .Set("foreground", logo.Foreground.Hex)
+                    .Set("border", logo.Border)
+                    .Set("wordmark", logo.Wordmark)
+                    .Set("layout", logo.Layout.ToString())
+                    .Set("lettering", logo.Lettering.ToString())
+                    .Set("spacing", logo.Spacing.ToString())
+                    .Set("accent", logo.Accent.ToString())
+                    .Set("nameColor", logo.NameColor.Hex))
+                .Set("hq", Json.Object()
+                    .Set("lat", p.Headquarters.LatitudeDeg)
+                    .Set("lon", p.Headquarters.LongitudeDeg)
+                    .Set("height", p.Headquarters.HeightM))
+                .Set("place", p.HqPlace)
+                .Set("country", p.HqCountry)
+                .Set("iso", p.HqCountryIso)
+                .Set("presetId", p.PresetId);
+        }
+
+        private static Json WriteFinances(CompanyFinances books)
+        {
+            var entries = Json.Array();
+            foreach (var e in books.Entries)
+            {
+                entries.Add(Json.Object().Set("t", e.Utc).Set("cat", e.Category.ToString()).Set("amount", e.AmountMillions).Set("note", e.Note));
+            }
+            var assets = Json.Array();
+            foreach (var a in books.Assets)
+            {
+                assets.Add(Json.Object()
+                    .Set("name", a.Name)
+                    .Set("kind", a.Kind.ToString())
+                    .Set("acquired", a.AcquiredUtc)
+                    .Set("cost", a.CostMillions)
+                    .Set("life", a.UsefulLifeYears)
+                    .Set("revenue", a.MonthlyRevenueMillions)
+                    .Set("depreciated", a.AccumulatedDepreciation)
+                    .Set("retired", a.IsRetired));
+            }
+            var loans = Json.Array();
+            foreach (var l in books.Loans)
+            {
+                loans.Add(Json.Object()
+                    .Set("lender", l.Lender)
+                    .Set("principal", l.PrincipalMillions)
+                    .Set("balance", l.BalanceMillions)
+                    .Set("rate", l.AnnualRatePercent)
+                    .Set("term", l.TermQuarters)
+                    .Set("paid", l.QuartersPaid)
+                    .Set("taken", l.TakenUtc));
+            }
+            var owners = Json.Array();
+            foreach (var s in books.CapTable)
+            {
+                owners.Add(Json.Object().Set("name", s.Name).Set("percent", s.Percent).Set("player", s.IsPlayer));
+            }
+            var recurring = Json.Array();
+            foreach (var r in books.Recurring)
+            {
+                recurring.Add(Json.Object()
+                    .Set("name", r.Name)
+                    .Set("cat", r.Category.ToString())
+                    .Set("monthly", r.MonthlyMillions)
+                    .Set("start", r.StartUtc));
+            }
+            var reports = Json.Array();
+            foreach (var q in books.Reports) reports.Add(WriteReport(q));
+            var history = Json.Array();
+            foreach (var p in books.History)
+            {
+                history.Add(Json.Object()
+                    .Set("t", p.Utc)
+                    .Set("cash", p.Cash)
+                    .Set("debt", p.Debt)
+                    .Set("netWorth", p.NetWorth)
+                    .Set("valuation", p.Valuation)
+                    .Set("estimate", p.IsEstimate));
+            }
+
+            return Json.Object()
+                .Set("start", books.StartUtc)
+                .Set("now", books.NowUtc)
+                .Set("cash", books.Cash)
+                .Set("seed", books.Seed)
+                .Set("nextMonth", books.NextMonthUtc)
+                .Set("public", books.IsPublic)
+                .Set("premium", books.MarketPremiumMillions)
+                .Set("entries", entries)
+                .Set("assets", assets)
+                .Set("loans", loans)
+                .Set("owners", owners)
+                .Set("recurring", recurring)
+                .Set("reports", reports)
+                .Set("current", WriteReport(books.CurrentQuarter))
+                .Set("history", history);
+        }
+
+        private static Json WriteReport(QuarterReport q)
+        {
+            var totals = Json.Object();
+            foreach (var pair in q.Totals.OrderBy(p => p.Key)) totals.Set(pair.Key.ToString(), pair.Value);
+            return Json.Object()
+                .Set("year", q.Quarter.Year)
+                .Set("quarter", q.Quarter.Quarter)
+                .Set("open", q.IsOpen)
+                .Set("estimate", q.IsEstimate)
+                .Set("cashStart", q.CashStart)
+                .Set("cashEnd", q.CashEnd)
+                .Set("debtEnd", q.DebtEnd)
+                .Set("assetsEnd", q.AssetsEnd)
+                .Set("netWorthEnd", q.NetWorthEnd)
+                .Set("valuationEnd", q.ValuationEnd)
+                .Set("totals", totals);
+        }
+
+        private static Json WriteBlueprints(IEnumerable<RocketBlueprint> blueprints)
+        {
+            var list = Json.Array();
+            foreach (var bp in blueprints ?? Enumerable.Empty<RocketBlueprint>())
+            {
+                if (bp == null || bp.IsHired) continue;
+                var stages = Json.Array();
+                foreach (var s in bp.Stages)
+                {
+                    stages.Add(Json.Object().Set("engine", s.EngineId).Set("engines", s.EngineCount).Set("tonnes", s.PropellantTonnes));
+                }
+                list.Add(Json.Object().Set("name", bp.Name).Set("stages", stages));
+            }
+            return list;
+        }
+
+        private static Json WriteMarket(ContractMarket market)
+        {
+            var open = Json.Array();
+            foreach (var c in market.Open) open.Add(WriteContract(c));
+            var closed = Json.Array();
+            foreach (var c in market.Closed) closed.Add(WriteContract(c));
+            var rivals = Json.Array();
+            foreach (var r in market.Rivals)
+            {
+                var backlog = Json.Array();
+                foreach (var c in r.Backlog) backlog.Add(Json.Of(c.Id));
+                var services = Json.Array();
+                foreach (var c in r.Services) services.Add(Json.Of(c.Id));
+                rivals.Add(Json.Object()
+                    .Set("id", r.Id)
+                    .Set("reputation", r.Reputation)
+                    .Set("launchesThisYear", r.LaunchesThisYear)
+                    .Set("launchesTotal", r.LaunchesTotal)
+                    .Set("failures", r.Failures)
+                    .Set("won", r.ContractsWon)
+                    .Set("revenue", r.ContractRevenueMillions)
+                    .Set("backlog", backlog)
+                    .Set("services", services));
+            }
+            return Json.Object()
+                .Set("now", market.NowUtc)
+                .Set("reputation", market.PlayerReputation)
+                .Set("won", market.PlayerContractsWon)
+                .Set("nextId", market.NextId)
+                .Set("nextPost", market.NextPostUtc)
+                .Set("nextMonth", market.NextMonthUtc)
+                .Set("open", open)
+                .Set("closed", closed)
+                .Set("rivals", rivals);
+        }
+
+        private static Json WriteContract(ClientContract c) =>
+            Json.Object()
+                .Set("id", c.Id)
+                .Set("type", c.Type.ToString())
+                .Set("client", c.ClientName)
+                .Set("country", c.ClientCountry)
+                .Set("clientKind", c.ClientKind.ToString())
+                .Set("payload", c.PayloadName)
+                .Set("payloadType", c.PayloadType)
+                .Set("kg", c.PayloadKg)
+                .Set("orbit", c.OrbitName)
+                .Set("altitudeKm", c.AltitudeKm)
+                .Set("inclination", c.InclinationDeg)
+                .Set("budget", c.BudgetMillions)
+                .Set("posted", c.PostedUtc)
+                .Set("bidsClose", c.BidsCloseUtc)
+                .Set("windowMonths", c.LaunchWindowMonths)
+                .Set("satelliteKind", c.SatelliteKind.ToString())
+                .Set("buildMonths", c.BuildMonths)
+                .Set("status", c.Status.ToString())
+                .Set("winnerId", c.WinnerId)
+                .Set("winnerName", c.WinnerName)
+                .Set("price", c.PriceMillions)
+                .Set("awarded", c.AwardedUtc)
+                .Set("due", c.LaunchByUtc)
+                .Set("done", c.LaunchedUtc)
+                .Set("scheduled", c.ScheduledLaunchUtc)
+                .Set("buildDone", c.BuildDoneUtc)
+                .Set("nextPayment", c.NextPaymentUtc)
+                .Set("playerBid", c.PlayerBidMillions)
+                .Set("bidCount", c.BidCount);
+
+        private static Json WriteOrbits(IEnumerable<SatelliteInfo> orbits)
+        {
+            var list = Json.Array();
+            foreach (var s in orbits ?? Enumerable.Empty<SatelliteInfo>())
+            {
+                var o = s.Orbit;
+                list.Add(Json.Object()
+                    .Set("name", s.Name)
+                    .Set("owner", s.Owner)
+                    .Set("semiMajorAxisM", o.SemiMajorAxisM)
+                    .Set("eccentricity", o.Eccentricity)
+                    .Set("inclination", o.InclinationDeg)
+                    .Set("raan", o.RaanDeg)
+                    .Set("argPeriapsis", o.ArgumentOfPeriapsisDeg)
+                    .Set("meanAnomaly", o.MeanAnomalyAtEpochDeg)
+                    .Set("epoch", o.EpochUtc));
+            }
+            return list;
+        }
+
+        // ----- Reading ---------------------------------------------------------------------------------
+
+        /// <summary>The load list's facts about a save. Throws <see cref="FormatException"/> for a file that isn't a save.</summary>
+        public static SaveSummary ReadSummary(string text)
+        {
+            var root = Parse(text);
+            var s = root["summary"];
+            return new SaveSummary
+            {
+                Name = s["name"].AsString("Save"),
+                CompanyName = s["company"].AsString("Company"),
+                PresetId = s["presetId"].AsString(),
+                Focus = s["focus"].AsEnum(CompanyFocus.LaunchProvider),
+                GameDateUtc = s["gameDate"].AsDate(root["clock"]["now"].AsDate()),
+                SavedAtUtc = s["savedAt"].AsDate(),
+                CashMillions = s["cash"].AsDouble(),
+            };
+        }
+
+        /// <summary>Rebuilds a saved game. Throws <see cref="FormatException"/> if the file can't be read.</summary>
+        /// <param name="marketSeed">Luck for the market from here on (contracts posted and won after loading).</param>
+        public static SaveData Read(string text, int marketSeed)
+        {
+            var root = Parse(text);
+            var data = new SaveData
+            {
+                Name = root["summary"]["name"].AsString("Save"),
+                SavedAtUtc = root["summary"]["savedAt"].AsDate(),
+            };
+
+            var clock = root["clock"];
+            data.NowUtc = clock["now"].AsDate(Company.DefaultStartUtc);
+            data.SpeedIndex = clock["speed"].AsInt(1);
+
+            var books = ReadFinances(root["finances"], data.NowUtc);
+            var company = ReadCompany(root["company"], root["finances"]["recurring"], books);
+            data.Company = company;
+
+            foreach (var bp in ReadBlueprints(root["blueprints"])) data.Blueprints.Add(bp);
+            if (!root["market"].IsNull) data.Market = ReadMarket(root["market"], company, marketSeed);
+            foreach (var orbit in ReadOrbits(root["orbits"])) data.Orbits.Add(orbit);
+            return data;
+        }
+
+        private static Json Parse(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) throw new FormatException("The save file is empty.");
+            var root = Json.Parse(text);
+            if (root.Kind != JsonKind.Object || root["game"].AsString() != "Space Company")
+                throw new FormatException("This file isn't a Space Company save.");
+            if (root["format"].AsInt() > FormatVersion)
+                throw new FormatException("This save was made by a newer version of the game.");
+            return root;
+        }
+
+        private static CompanyFinances ReadFinances(Json f, DateTime nowUtc)
+        {
+            var books = new CompanyFinances(f["start"].AsDate(Company.DefaultStartUtc), f["cash"].AsDouble(), f["seed"].AsInt(1));
+
+            var entries = new List<LedgerEntry>();
+            foreach (var e in f["entries"].Items)
+            {
+                entries.Add(new LedgerEntry(e["t"].AsDate(), e["cat"].AsEnum(LedgerCategory.StaffAndFacilities), e["amount"].AsDouble(),
+                    e["note"].AsString()));
+            }
+
+            var assets = new List<CompanyAsset>();
+            foreach (var a in f["assets"].Items)
+            {
+                double life = a["life"].AsDouble(1);
+                var asset = new CompanyAsset(a["name"].AsString("Asset"), a["kind"].AsEnum(AssetKind.Equipment), a["acquired"].AsDate(),
+                    System.Math.Max(0, a["cost"].AsDouble()), life > 0 ? life : 1, a["revenue"].AsDouble())
+                {
+                    AccumulatedDepreciation = a["depreciated"].AsDouble(),
+                    IsRetired = a["retired"].AsBool(),
+                };
+                assets.Add(asset);
+            }
+
+            var loans = new List<Loan>();
+            foreach (var l in f["loans"].Items)
+            {
+                double principal = l["principal"].AsDouble();
+                int term = l["term"].AsInt(1);
+                if (principal <= 0 || term <= 0) continue;
+                loans.Add(new Loan(l["lender"].AsString("Lender"), principal, l["rate"].AsDouble(), term, l["taken"].AsDate())
+                {
+                    BalanceMillions = l["balance"].AsDouble(principal),
+                    QuartersPaid = l["paid"].AsInt(),
+                });
+            }
+
+            var owners = new List<Shareholder>();
+            foreach (var s in f["owners"].Items)
+            {
+                owners.Add(new Shareholder(s["name"].AsString("Shareholder"), s["percent"].AsDouble(), s["player"].AsBool()));
+            }
+
+            var reports = new List<QuarterReport>();
+            foreach (var q in f["reports"].Items)
+            {
+                var report = ReadReport(q);
+                if (report != null) reports.Add(report);
+            }
+
+            var history = new List<MonthPoint>();
+            foreach (var p in f["history"].Items)
+            {
+                history.Add(new MonthPoint(p["t"].AsDate(), p["cash"].AsDouble(), p["debt"].AsDouble(), p["netWorth"].AsDouble(),
+                    p["valuation"].AsDouble(), p["estimate"].AsBool()));
+            }
+
+            DateTime booksNow = f["now"].AsDate(nowUtc);
+            DateTime nextMonth = f["nextMonth"].AsDate(new DateTime(booksNow.Year, booksNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1));
+            books.Restore(booksNow, f["cash"].AsDouble(), nextMonth, f["public"].AsBool(), f["premium"].AsDouble(),
+                entries, assets, loans, owners, reports, ReadReport(f["current"]), history);
+            return books;
+        }
+
+        private static QuarterReport ReadReport(Json q)
+        {
+            if (q.Kind != JsonKind.Object) return null;
+            int quarter = q["quarter"].AsInt(1);
+            if (quarter < 1 || quarter > 4) return null;
+            var report = new QuarterReport(new QuarterKey(q["year"].AsInt(2027), quarter), q["cashStart"].AsDouble())
+            {
+                IsOpen = q["open"].AsBool(),
+                IsEstimate = q["estimate"].AsBool(),
+                CashEnd = q["cashEnd"].AsDouble(),
+                DebtEnd = q["debtEnd"].AsDouble(),
+                AssetsEnd = q["assetsEnd"].AsDouble(),
+                NetWorthEnd = q["netWorthEnd"].AsDouble(),
+                ValuationEnd = q["valuationEnd"].AsDouble(),
+            };
+            var totals = q["totals"];
+            foreach (var category in LedgerCategoryInfo.All)
+            {
+                if (totals.Has(category.ToString())) report.Add(category, totals[category.ToString()].AsDouble());
+            }
+            return report;
+        }
+
+        private static Company ReadCompany(Json c, Json recurring, CompanyFinances books)
+        {
+            var focus = c["focus"].AsEnum(CompanyFocus.LaunchProvider);
+            var r = c["research"];
+            var team = r["team"].AsEnum(ResearchTeam.Small);
+            var startingTech = c["startingTech"].Items.Select(i => i.AsString()).Where(id => id != null && TechTree.Exists(id)).ToList();
+
+            var company = new Company(c["name"].AsString("Space company"), books, focus, startingTech, team)
+            {
+                Profile = ReadProfile(c["profile"]),
+                RealRocketsPricedIn = c["realRocketsPricedIn"].AsBool(),
+            };
+
+            string activeId = r["active"].AsString();
+            var active = activeId != null && TechTree.Exists(activeId) ? TechTree.Get(activeId) : null;
+            company.Research.Restore(r["known"].Items.Select(i => i.AsString()).Where(id => id != null), r["science"].AsDouble(), active,
+                r["activeStart"].AsDate(), r["activeEnd"].AsDate());
+            company.Research.HomeBranch = r.Has("homeBranch") ? r["homeBranch"].AsEnum(TechBranch.Structures) : (TechBranch?)null;
+
+            var facilities = c["facilities"];
+            foreach (var b in facilities["buildings"].Items)
+            {
+                var kind = b["kind"].AsEnum(FacilityKind.ResearchLab);
+                string site = b["site"].AsString();
+                if (kind == FacilityKind.LaunchPad && site == null) continue;
+                company.Facilities.Restore(kind, kind == FacilityKind.LaunchPad ? site : null,
+                    System.Math.Max(0, System.Math.Min(FacilityCatalog.MaxLevel, b["level"].AsInt())),
+                    System.Math.Max(0, System.Math.Min(100, b["condition"].AsDouble(100))), b["maintenance"].AsBool(true),
+                    b["upgradingTo"].AsInt(), b["upgradeDone"].AsDate(), b["lastLaunch"].AsNullableDate());
+            }
+            foreach (var s in facilities["startLevels"].Items)
+            {
+                company.Facilities.RestoreStartLevel(s["kind"].AsEnum(FacilityKind.ResearchLab), s["level"].AsInt());
+            }
+
+            // Monthly items last: the company has added its research salaries and upkeep by now, so they're matched, not doubled.
+            books.RestoreRecurring(recurring.Items.Select(item => (item["name"].AsString("Monthly item"),
+                item["cat"].AsEnum(LedgerCategory.StaffAndFacilities), item["monthly"].AsDouble(), item["start"].AsDate(DateTime.MinValue))));
+
+            foreach (var l in c["launches"].Items)
+            {
+                company.RestoreLaunch(new LaunchRecord(l["flight"].AsInt(), l["rocket"].AsString(""), l["site"].AsString(""),
+                    l["payload"].AsString(""), l["time"].AsDate(), l["cost"].AsDouble(), l["success"].AsBool(true)));
+            }
+            foreach (var s in c["satellites"].Items)
+            {
+                company.RestoreSatellite(new OwnedSatellite(s["name"].AsString("Satellite"), s["kind"].AsEnum(PayloadKind.Communications),
+                    s["kg"].AsDouble(), s["launched"].AsDate()));
+            }
+
+            books.RefreshOffers();
+            return company;
+        }
+
+        private static CompanyProfile ReadProfile(Json p)
+        {
+            if (p.Kind != JsonKind.Object) return null;
+            var l = p["logo"];
+            var logo = new LogoDesign(
+                l["shape"].AsEnum(LogoShape.Circle),
+                l["symbol"].AsEnum(LogoSymbol.Orbit),
+                ReadColor(l["background"], LogoPalette.Colors[1]),
+                ReadColor(l["foreground"], LogoPalette.Colors[5]),
+                l["border"].AsBool(true),
+                l["wordmark"].AsString(""),
+                l["layout"].AsEnum(LogoLayout.BadgeBesideName),
+                l["lettering"].AsEnum(LetterStyle.Geometric),
+                l["spacing"].AsEnum(LetterSpacing.Normal),
+                l["accent"].AsEnum(NameAccent.None),
+                ReadColor(l["nameColor"], LogoDesign.DefaultNameColor));
+            var hq = p["hq"];
+            string name = p["name"].AsString();
+            if (string.IsNullOrWhiteSpace(name)) name = "Space company";
+            return new CompanyProfile(name, logo, new GeodeticPosition(hq["lat"].AsDouble(), hq["lon"].AsDouble(), hq["height"].AsDouble()),
+                p["place"].AsString(""), p["country"].AsString(""), p["iso"].AsString(""), p["presetId"].AsString());
+        }
+
+        private static Rgb ReadColor(Json value, Rgb fallback)
+        {
+            string hex = value.AsString();
+            if (hex == null || hex.Length != 7 || hex[0] != '#') return fallback;
+            return int.TryParse(hex.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb)
+                ? new Rgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)
+                : fallback;
+        }
+
+        private static IEnumerable<RocketBlueprint> ReadBlueprints(Json list)
+        {
+            foreach (var b in list.Items)
+            {
+                var stages = new List<StageBlueprint>();
+                foreach (var s in b["stages"].Items)
+                {
+                    string engine = s["engine"].AsString();
+                    if (engine == null || !EngineCatalog.All.Any(e => e.Id == engine)) continue; // an engine this version doesn't have
+                    stages.Add(new StageBlueprint(engine, s["engines"].AsInt(1), s["tonnes"].AsDouble(10)));
+                }
+                if (stages.Count > 0) yield return new RocketBlueprint(b["name"].AsString("Rocket"), stages);
+            }
+        }
+
+        private static ContractMarket ReadMarket(Json m, Company company, int seed)
+        {
+            var byId = new Dictionary<int, ClientContract>();
+            var open = new List<ClientContract>();
+            var closed = new List<ClientContract>();
+            foreach (var c in m["open"].Items)
+            {
+                var contract = ReadContract(c);
+                open.Add(contract);
+                byId[contract.Id] = contract;
+            }
+            foreach (var c in m["closed"].Items)
+            {
+                var contract = ReadContract(c);
+                closed.Add(contract);
+                byId[contract.Id] = contract;
+            }
+
+            var rivals = RivalCatalog.Create(company.PresetId);
+            foreach (var saved in m["rivals"].Items)
+            {
+                var rival = rivals.FirstOrDefault(r => r.Id == saved["id"].AsString());
+                if (rival == null) continue;
+                rival.Reputation = saved["reputation"].AsDouble(rival.Reputation);
+                rival.LaunchesThisYear = saved["launchesThisYear"].AsInt();
+                rival.LaunchesTotal = saved["launchesTotal"].AsInt();
+                rival.Failures = saved["failures"].AsInt();
+                rival.ContractsWon = saved["won"].AsInt();
+                rival.ContractRevenueMillions = saved["revenue"].AsDouble();
+                foreach (var id in saved["backlog"].Items)
+                {
+                    if (byId.TryGetValue(id.AsInt(), out var c) && c.Status == ContractStatus.Awarded) rival.Backlog.Add(c);
+                }
+                foreach (var id in saved["services"].Items)
+                {
+                    if (byId.TryGetValue(id.AsInt(), out var c) && c.Status == ContractStatus.Awarded) rival.Services.Add(c);
+                }
+            }
+
+            DateTime now = m["now"].AsDate();
+            return ContractMarket.Restore(company, seed, rivals, now, m["reputation"].AsDouble(RivalCatalog.StartingReputation(company.PresetId)),
+                m["won"].AsInt(), m["nextId"].AsInt(1), m["nextPost"].AsDate(now.AddDays(4)),
+                m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed);
+        }
+
+        private static ClientContract ReadContract(Json c)
+        {
+            var contract = ClientContract.Restore(
+                c["id"].AsInt(),
+                c["client"].AsString("Client"),
+                c["country"].AsString(""),
+                c["clientKind"].AsEnum(ClientKind.Company),
+                c["payload"].AsString("Payload"),
+                c["payloadType"].AsString(""),
+                c["kg"].AsDouble(),
+                c["orbit"].AsString(""),
+                c["altitudeKm"].AsDouble(),
+                c["inclination"].AsDouble(),
+                c["budget"].AsDouble(),
+                c["posted"].AsDate(),
+                c["bidsClose"].AsDate(),
+                c["windowMonths"].AsInt(6),
+                c["type"].AsEnum(ContractType.Launch),
+                c["satelliteKind"].AsEnum(PayloadKind.Customer),
+                c["buildMonths"].AsInt());
+            contract.Status = c["status"].AsEnum(ContractStatus.Expired);
+            contract.WinnerId = c["winnerId"].AsString();
+            contract.WinnerName = c["winnerName"].AsString();
+            contract.PriceMillions = c["price"].AsDouble();
+            contract.AwardedUtc = c["awarded"].AsDate();
+            contract.LaunchByUtc = c["due"].AsDate();
+            contract.LaunchedUtc = c["done"].AsNullableDate();
+            contract.ScheduledLaunchUtc = c["scheduled"].AsDate();
+            contract.BuildDoneUtc = c["buildDone"].AsDate();
+            contract.NextPaymentUtc = c["nextPayment"].AsDate();
+            contract.PlayerBidMillions = c["playerBid"].AsNullableDouble();
+            contract.BidCount = c["bidCount"].AsInt();
+            return contract;
+        }
+
+        private static IEnumerable<SatelliteInfo> ReadOrbits(Json list)
+        {
+            foreach (var o in list.Items)
+            {
+                double sma = o["semiMajorAxisM"].AsDouble();
+                double ecc = o["eccentricity"].AsDouble();
+                if (sma <= 0 || ecc < 0 || ecc >= 1) continue;
+                var orbit = new KeplerOrbit(sma, ecc, o["inclination"].AsDouble(), o["raan"].AsDouble(), o["argPeriapsis"].AsDouble(),
+                    o["meanAnomaly"].AsDouble(), o["epoch"].AsDate());
+                yield return new SatelliteInfo(o["name"].AsString("Satellite"), o["owner"].AsString(""), orbit);
+            }
+        }
+    }
+}

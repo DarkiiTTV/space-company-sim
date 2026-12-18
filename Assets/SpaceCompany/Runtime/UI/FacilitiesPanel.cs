@@ -48,7 +48,7 @@ namespace SpaceCompany.Runtime.UI
                                   "Repair in time, and keep maintenance on.");
 
             var now = Game.Clock.NowUtc;
-            string key = $"{f.Version}|{now:yyyyMMdd}|{Math.Floor(Game.Company.FundsMillions)}|{_newPadSite?.Id}";
+            string key = $"{Game.Session}|{f.Version}|{now:yyyyMMdd}|{Math.Floor(Game.Company.FundsMillions)}|{_newPadSite?.Id}";
             if (key == _builtKey) return;
             _builtKey = key;
             _content.Clear();
