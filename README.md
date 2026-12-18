@@ -1,0 +1,75 @@
+# Space Company Simulator
+
+A single-player PC game about running a private space company: design rockets, bid against rival
+companies for contracts from real countries and companies, launch your own constellations and research
+programs, all on a realistic 3D globe.
+
+- Design checklist and decisions: [design doc](https://claude.ai/artifact/4Df24z2a5B7bm6iELX9yXd)
+- Engine: Unity 6 (6.7 LTS) with [Cesium for Unity](https://cesium.com/learn/unity/) for the globe
+- Status: **globe prototype**
+
+## What the prototype does
+
+- Real 3D Earth with terrain and satellite imagery streamed from Cesium ion
+- Day and night lighting from the Sun's real position for the game date
+- Game clock with pause and time warp (1x to 100,000x)
+- 12 real spaceport locations you can select; each shows Earth's rotation bonus, the lowest
+  inclination it can reach, and how much the starter rocket can carry to low orbit and sun-synchronous orbit
+- 4 demo satellites on real Keplerian orbits, with orbit lines and ground tracks
+- Orbit and rocket maths in a separate, engine-free C# library with unit tests
+
+## Open it in Unity
+
+You need [Unity Hub](https://unity.com/download), the **Unity 6.7 LTS** editor (Windows build support),
+and a free [Cesium ion](https://ion.cesium.com/signup) account.
+
+1. Clone this repository (GitHub Desktop works fine).
+2. In Unity Hub: **Add > Add project from disk**, and pick the cloned folder. If Hub asks which editor
+   version to use, choose Unity 6.7 LTS.
+3. Open the project. The first import downloads packages and takes a few minutes.
+   - If Unity asks to enable the new Input System backends and restart, click **Yes**.
+4. When the **Space Company setup** dialog appears, click **Set up**. It installs the Universal Render
+   Pipeline, recompiles, and builds `Assets/SpaceCompany/Scenes/Globe.unity`.
+   You can rerun this any time from the **Space Company** menu.
+5. Connect Cesium ion when asked (or **Cesium > Cesium**): click **Connect to Cesium ion**, sign in, then
+   **Token > Create New Project Default Token**.
+6. Open the Globe scene and press **Play**.
+
+After the first open, commit the `.meta` files and settings Unity generates (`Assets/**/*.meta`,
+`ProjectSettings/`, `Packages/packages-lock.json`).
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Move over the globe | Drag with left or right mouse, or WASD / arrow keys |
+| Zoom | Mouse wheel, or Q / E |
+| Pause | Space |
+| Time warp slower / faster | `,` / `.` (or `[` / `]`) |
+| Select a site or satellite | Click its dot, or pick it from the side panels |
+
+## Project layout
+
+| Path | What it holds |
+| --- | --- |
+| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, launch delta-v budget, launch sites |
+| `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, Sun light, prototype HUD |
+| `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
+| `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |
+
+The simulation uses double precision throughout and only converts to Unity's float coordinates for
+display, so orbits stay accurate at planetary distances.
+
+## Run the core tests
+
+```
+dotnet test Sim.Tests/Sim.Tests.csproj
+```
+
+These also run on every push through GitHub Actions.
+
+## Notes
+
+- Launch site coordinates are approximate; land costs, the starter rocket and the 1,700 m/s ascent-loss
+  allowance are gameplay placeholders.
+- The globe uses Cesium World Terrain (ion asset 1) with Bing Maps Aerial imagery (ion asset 2).

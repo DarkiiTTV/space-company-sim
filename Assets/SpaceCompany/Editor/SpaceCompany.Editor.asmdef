@@ -1,0 +1,20 @@
+{
+    "name": "SpaceCompany.Editor",
+    "rootNamespace": "SpaceCompany.EditorTools",
+    "references": [
+        "SpaceCompany.Core",
+        "SpaceCompany.Runtime",
+        "CesiumForUnity"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
