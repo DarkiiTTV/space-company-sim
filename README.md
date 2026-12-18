@@ -22,6 +22,8 @@ programs, all on a realistic 3D globe.
   lowest, 51.6°, polar and sun-synchronous) and payload; see whether it reaches orbit, then pay and launch.
   The climb is animated and the payload joins your satellites in the right orbit over the launch site
 - Company funds: start with $250M; every launch costs the rocket's build and launch price
+- Interface built with UI Toolkit: sharp text at any resolution, a slim top bar, cards that only appear
+  for what you select, and lists you open when you need them (Sites, Satellites)
 - Orbit and rocket maths in a separate, engine-free C# library with unit tests
 
 ## Open it in Unity
@@ -52,14 +54,17 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 | Zoom | Mouse wheel, or Q / E |
 | Pause | Space |
 | Time warp slower / faster | `,` / `.` (or `[` / `]`) |
-| Select a site or satellite | Click its dot, or pick it from the side panels |
+| Select a site or satellite | Click its dot, or open Sites / Satellites in the top bar |
+| Close a panel, then the lists, then the selection | Esc |
 
 ## Project layout
 
 | Path | What it holds |
 | --- | --- |
 | `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company funds, launch sites |
-| `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light, prototype HUD, Hangar and Launch windows |
+| `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light |
+| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): top bar, site and satellite cards, lists, Hangar, Launch planner, marker labels |
+| `Assets/SpaceCompany/Resources/SpaceCompanyUI` | Interface style sheet (`SpaceCompany.uss`) and runtime theme |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |
 

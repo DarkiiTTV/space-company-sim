@@ -1,270 +1,189 @@
-using System.Text;
-using CesiumForUnity;
-using SpaceCompany.Core.Geo;
-using SpaceCompany.Core.Launch;
-using SpaceCompany.Core.Orbits;
-using SpaceCompany.Core.Rockets;
-using SpaceCompany.Core.Time;
-using SpaceCompany.Core.World;
+using System;
+using System.Collections.Generic;
+using SpaceCompany.Runtime.UI;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace SpaceCompany.Runtime
 {
     /// <summary>
-    /// Placeholder on-screen interface for the globe prototype (Unity IMGUI).
-    /// The real game UI will replace this.
+    /// The on-screen interface, built with UI Toolkit so text stays sharp at any resolution.
+    /// Panels are created in code and styled by Resources/SpaceCompanyUI/SpaceCompany.uss.
     /// </summary>
     [RequireComponent(typeof(SpaceCompanyGame))]
+    [DefaultExecutionOrder(100)] // after markers and the camera have moved, so labels don't lag
     public sealed class PrototypeHud : MonoBehaviour
     {
-        private const float PanelWidth = 310;
-        private const float Margin = 10;
+        private const string ThemePath = "SpaceCompanyUI/Theme";
+        private const string StyleSheetPath = "SpaceCompanyUI/SpaceCompany";
 
-        private const double LeoAltitudeM = 400_000;
-        private const double SsoAltitudeM = 600_000;
+        private readonly List<HudPart> _parts = new List<HudPart>();
+        private UIDocument _document;
+        private PanelSettings _panelSettings;
+        private VisualElement _root;
+        private Func<Vector2, bool> _pointerCheck;
+        private Func<bool> _typingCheck;
 
-        private SpaceCompanyGame _game;
-        private HangarWindow _hangar;
-        private LaunchWindow _launch;
-        private Vector2 _siteScroll, _satelliteScroll;
-
-        private string _analysisKey;
-        private AscentRequirement _leoAscent, _ssoAscent;
-        private double _leoPayloadKg, _ssoPayloadKg;
-
-        private Cesium3DTileset _tileset;
-        private float _nextTokenCheck;
-        private bool _missingToken;
+        public SpaceCompanyGame Game { get; private set; }
+        public TopBar TopBar { get; private set; }
+        public SiteCard SiteCard { get; private set; }
+        public SatelliteCard SatelliteCard { get; private set; }
+        public SitesDrawer Sites { get; private set; }
+        public SatellitesDrawer Satellites { get; private set; }
+        public HangarPanel Hangar { get; private set; }
+        public LaunchPanel Launch { get; private set; }
+        public MarkerLabels Markers { get; private set; }
+        public StatusOverlay Status { get; private set; }
 
         private void Awake()
         {
-            _game = GetComponent<SpaceCompanyGame>();
-            _hangar = GetComponent<HangarWindow>();
-            if (_hangar == null) _hangar = gameObject.AddComponent<HangarWindow>();
-            _launch = GetComponent<LaunchWindow>();
-            if (_launch == null) _launch = gameObject.AddComponent<LaunchWindow>();
+            Game = GetComponent<SpaceCompanyGame>();
+
+            _panelSettings = ScriptableObject.CreateInstance<PanelSettings>();
+            _panelSettings.name = "Space Company UI";
+            var theme = Resources.Load<ThemeStyleSheet>(ThemePath);
+            if (theme == null) Debug.LogWarning($"Space Company: theme not found at Resources/{ThemePath}.tss");
+            _panelSettings.themeStyleSheet = theme;
+            // Lay out for 1920x1080 and scale to the real screen. UI Toolkit renders text as
+            // signed distance fields, so it stays crisp at any scale.
+            _panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            _panelSettings.referenceResolution = new Vector2Int(1920, 1080);
+            _panelSettings.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            _panelSettings.match = 0.5f;
+
+            // Create the document inactive so it starts with its panel settings already set.
+            var host = new GameObject("Interface");
+            host.SetActive(false);
+            host.transform.SetParent(transform, false);
+            _document = host.AddComponent<UIDocument>();
+            _document.panelSettings = _panelSettings;
+            host.SetActive(true);
         }
 
-        private void OnGUI()
+        private void Start()
         {
-            if (_game == null || _game.Clock == null) return;
+            var documentRoot = _document.rootVisualElement;
+            documentRoot.pickingMode = PickingMode.Ignore;
+            // Make sure the document fills the screen so corner-anchored panels land in the corners.
+            documentRoot.style.position = Position.Absolute;
+            documentRoot.style.left = 0;
+            documentRoot.style.top = 0;
+            documentRoot.style.right = 0;
+            documentRoot.style.bottom = 0;
 
-            DrawMarkerLabels();
-            DrawTimeBar();
-            DrawSitesPanel();
-            DrawSatellitesPanel();
-            DrawFooter();
-            DrawTokenWarning();
+            var styleSheet = Resources.Load<StyleSheet>(StyleSheetPath);
+            if (styleSheet != null) documentRoot.styleSheets.Add(styleSheet);
+            else Debug.LogWarning($"Space Company: style sheet not found at Resources/{StyleSheetPath}.uss");
+
+            _root = new VisualElement { name = "space-company-ui", pickingMode = PickingMode.Ignore };
+            _root.AddToClassList("sc-root");
+            documentRoot.Add(_root);
+
+            // Order matters: later parts draw on top.
+            Markers = Add(new MarkerLabels(this));
+            Status = Add(new StatusOverlay(this));
+            SiteCard = Add(new SiteCard(this));
+            SatelliteCard = Add(new SatelliteCard(this));
+            Sites = Add(new SitesDrawer(this));
+            Satellites = Add(new SatellitesDrawer(this));
+            Hangar = Add(new HangarPanel(this));
+            Launch = Add(new LaunchPanel(this));
+            TopBar = Add(new TopBar(this));
+
+            _pointerCheck = IsPointerOverUi;
+            _typingCheck = IsTyping;
+            GlobeCameraController.IsPointerOverUi = _pointerCheck;
+            InputAdapter.KeyboardCaptured = _typingCheck;
+            Game.SatelliteDeployed += OnSatelliteDeployed;
         }
 
-        private static Rect Panel(Rect rect)
+        private T Add<T>(T part) where T : HudPart
         {
-            HudRegistry.Register(rect);
-            GUI.Box(rect, GUIContent.none);
-            return rect;
+            _root.Add(part.Root);
+            _parts.Add(part);
+            return part;
         }
 
-        private void DrawTimeBar()
+        /// <summary>Opens or closes the Hangar. Only one big panel is open at a time.</summary>
+        public void ShowHangar(bool open)
         {
-            var clock = _game.Clock;
-            var rect = Panel(new Rect((Screen.width - 760) / 2f, Margin, 760, 40));
-            GUILayout.BeginArea(new Rect(rect.x + 10, rect.y + 8, rect.width - 20, rect.height - 10));
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(clock.NowUtc.ToString("ddd d MMM yyyy  HH:mm:ss") + " UTC", HudStyles.Title, GUILayout.Width(250));
-            GUILayout.Label(clock.IsPaused ? "Paused" : $"{clock.Warp:N0}x", HudStyles.Label, GUILayout.Width(66));
-            if (GUILayout.Button(clock.IsPaused ? "Play" : "Pause", GUILayout.Width(56))) clock.TogglePause();
-            if (GUILayout.Button("<<", GUILayout.Width(34))) clock.SlowerWarp();
-            if (GUILayout.Button(">>", GUILayout.Width(34))) clock.FasterWarp();
-            GUILayout.Space(14);
-            GUILayout.Label("Funds " + HudStyles.Money(_game.Company.FundsMillions), HudStyles.Title, GUILayout.Width(130));
-            if (GUILayout.Button(_hangar.Visible ? "Close Hangar" : "Hangar", GUILayout.Width(90))) _hangar.Visible = !_hangar.Visible;
-            if (GUILayout.Button(_launch.Visible ? "Close Launch" : "Launch", GUILayout.Width(90))) _launch.Visible = !_launch.Visible;
-            GUILayout.EndHorizontal();
-            GUILayout.EndArea();
+            Hangar.Visible = open;
+            if (open) Launch.Visible = false;
         }
 
-        private void DrawSitesPanel()
+        /// <summary>Opens or closes the launch planner. Only one big panel is open at a time.</summary>
+        public void ShowLaunch(bool open)
         {
-            float height = Mathf.Min(Screen.height - 2 * Margin - 60, 640);
-            var rect = Panel(new Rect(Margin, Margin, PanelWidth, height));
-            GUILayout.BeginArea(new Rect(rect.x + 10, rect.y + 8, rect.width - 20, rect.height - 16));
-            GUILayout.Label("Launch sites", HudStyles.Title);
+            Launch.Visible = open;
+            if (open) Hangar.Visible = false;
+        }
 
-            _siteScroll = GUILayout.BeginScrollView(_siteScroll, GUILayout.Height(190));
-            foreach (var site in LaunchSiteCatalog.All)
+        private void LateUpdate()
+        {
+            if (_root == null || Game == null || Game.Clock == null) return;
+            if (InputAdapter.KeyPressed(GameKey.Cancel)) Cancel();
+
+            // Clicking the globe while typing ends the typing, so the hotkeys work again.
+            if (InputAdapter.DragStarted && IsTyping() && !IsPointerOverUi(InputAdapter.MousePosition))
             {
-                bool selected = _game.SelectedSite == site;
-                string text = (selected ? "> " : "") + $"{site.Name}, {site.Country}";
-                if (GUILayout.Button(text, GUI.skin.label)) _game.SelectSite(site, flyTo: true);
+                (_root.panel.focusController.focusedElement as VisualElement)?.Blur();
             }
-            GUILayout.EndScrollView();
 
-            var s = _game.SelectedSite;
-            if (s == null)
-            {
-                GUILayout.Label("Click a site on the list or an orange dot on the globe.", HudStyles.Small);
-            }
-            else
-            {
-                GUILayout.Space(6);
-                GUILayout.Label(s.Name, HudStyles.Title);
-                GUILayout.Label($"{s.Country}  ·  {s.Position}", HudStyles.Small);
-                GUILayout.Label($"Earth's spin gives +{s.RotationBonusMps:N0} m/s eastward", HudStyles.Label);
-                GUILayout.Label($"Lowest direct inclination: {s.MinimumInclinationDeg:F1}°", HudStyles.Label);
-                GUILayout.Label($"Downrange: {DescribeDownrange(s.Downrange)}", HudStyles.Label);
-                GUILayout.Label($"Land lease (placeholder): ${s.LandCostMillions:N0}M", HudStyles.Label);
-
-                var bp = _game.ActiveBlueprint;
-                if (bp != null && bp.IsValid)
-                {
-                    AnalyseSite(s, bp);
-                    GUILayout.Space(6);
-                    GUILayout.Label($"{bp.Name} from here", HudStyles.Title);
-                    GUILayout.Label($"Low orbit {LeoAltitudeM / 1000:N0} km at {s.MinimumInclinationDeg:F1}°: {HudStyles.Tonnes(_leoPayloadKg)}", HudStyles.Label);
-                    GUILayout.Label(_ssoAscent.Reachable
-                        ? $"Sun-synchronous {SsoAltitudeM / 1000:N0} km: {HudStyles.Tonnes(_ssoPayloadKg)}"
-                        : "Sun-synchronous: not reachable directly", HudStyles.Label);
-                }
-                GUILayout.Space(4);
-                if (GUILayout.Button("Plan a launch from here")) _launch.Visible = true;
-            }
-
-            GUILayout.EndArea();
+            foreach (var part in _parts) part.Refresh();
         }
 
-        private void AnalyseSite(LaunchSite site, RocketBlueprint blueprint)
+        /// <summary>Esc closes the topmost thing: a big panel, then the lists, then the selection.</summary>
+        private void Cancel()
         {
-            string key = site.Id + "|" + Signature(blueprint);
-            if (key == _analysisKey) return;
-            _analysisKey = key;
-
-            var rocket = blueprint.ToDesign();
-            double lat = site.Position.LatitudeDeg;
-            _leoAscent = LaunchBudget.ToCircularOrbit(lat, LeoAltitudeM, site.MinimumInclinationDeg);
-            _leoPayloadKg = PayloadCalculator.MaxPayloadKg(rocket, _leoAscent.DeltaVMps);
-            _ssoAscent = LaunchBudget.ToCircularOrbit(lat, SsoAltitudeM, LaunchTarget.SunSynchronousInclinationDeg(SsoAltitudeM));
-            _ssoPayloadKg = _ssoAscent.Reachable ? PayloadCalculator.MaxPayloadKg(rocket, _ssoAscent.DeltaVMps) : 0;
-        }
-
-        /// <summary>A string that changes whenever the design changes, used to cache calculations.</summary>
-        public static string Signature(RocketBlueprint blueprint)
-        {
-            var sb = new StringBuilder(blueprint.Name);
-            foreach (var st in blueprint.Stages) sb.Append('|').Append(st.EngineId).Append('x').Append(st.EngineCount).Append(':').Append(st.PropellantTonnes.ToString("F2"));
-            return sb.ToString();
-        }
-
-        private void DrawSatellitesPanel()
-        {
-            var rect = Panel(new Rect(Screen.width - PanelWidth - Margin, Margin, PanelWidth, 440));
-            GUILayout.BeginArea(new Rect(rect.x + 10, rect.y + 8, rect.width - 20, rect.height - 16));
-            GUILayout.Label("Satellites", HudStyles.Title);
-
-            _satelliteScroll = GUILayout.BeginScrollView(_satelliteScroll, GUILayout.Height(150));
-            foreach (var view in _game.OrbitViews)
+            if (Hangar.Visible || Launch.Visible)
             {
-                GUILayout.BeginHorizontal();
-                view.ShowOrbit = GUILayout.Toggle(view.ShowOrbit, "", GUILayout.Width(18));
-                bool selected = _game.SelectedSatellite == view;
-                if (GUILayout.Button((selected ? "> " : "") + view.Satellite.Name, GUI.skin.label))
-                {
-                    _game.SelectSatellite(view);
-                }
-                GUILayout.EndHorizontal();
+                Hangar.Visible = false;
+                Launch.Visible = false;
             }
-            foreach (var ascent in _game.Ascents)
+            else if (Sites.Visible || Satellites.Visible)
             {
-                GUILayout.Label($"  {ascent.FlightName}: climbing, {ascent.Progress(_game.Clock.NowUtc):P0}", HudStyles.Small);
-            }
-            GUILayout.EndScrollView();
-
-            var sel = _game.SelectedSatellite;
-            if (sel != null)
-            {
-                var orbit = sel.Satellite.Orbit;
-                var now = _game.Clock.NowUtc;
-                var sub = GroundTrack.SubSatellitePoint(orbit, now);
-                GUILayout.Space(6);
-                GUILayout.Label(sel.Satellite.Name, HudStyles.Title);
-                GUILayout.Label($"Owner: {sel.Satellite.Owner}", HudStyles.Small);
-                GUILayout.Label($"Altitude now: {sub.HeightM / 1000:N0} km", HudStyles.Label);
-                GUILayout.Label($"Perigee {orbit.PeriapsisAltitudeM / 1000:N0} km  ·  Apogee {orbit.ApoapsisAltitudeM / 1000:N0} km", HudStyles.Label);
-                GUILayout.Label($"Inclination {orbit.InclinationDeg:F1}°  ·  Period {HudStyles.Duration(orbit.PeriodSeconds)}", HudStyles.Label);
-                GUILayout.Label($"Over {new GeodeticPosition(sub.LatitudeDeg, sub.LongitudeDeg)}", HudStyles.Small);
-                sel.ShowGroundTrack = GUILayout.Toggle(sel.ShowGroundTrack, " Show ground track (next orbit)");
-                if (GUILayout.Button("Look at satellite"))
-                {
-                    _game.GlobeCamera.FlyTo(sub.LatitudeDeg, sub.LongitudeDeg,
-                        System.Math.Max(_game.GlobeCamera.AltitudeM, sub.HeightM * 3));
-                }
+                Sites.Visible = false;
+                Satellites.Visible = false;
             }
             else
             {
-                GUILayout.Label("Pick a satellite to see its orbit details and ground track.", HudStyles.Small);
+                Game.SelectSite(null, flyTo: false);
+                Game.SelectSatellite(null);
             }
-
-            GUILayout.EndArea();
         }
 
-        private void DrawFooter()
-        {
-            var sun = Astronomy.SubsolarPoint(_game.Clock.NowUtc);
-            string cursor = _game.CursorPosition.HasValue ? _game.CursorPosition.Value.ToString() : "-";
-            var rect = Panel(new Rect(Margin, Screen.height - 50 - Margin, Screen.width - 2 * Margin, 50));
-            GUI.Label(new Rect(rect.x + 10, rect.y + 6, rect.width - 20, 20),
-                "Drag or WASD: move   ·   Scroll or Q/E: zoom   ·   Space: pause   ·   , and . : time warp   ·   Click a dot to select",
-                HudStyles.Small);
-            GUI.Label(new Rect(rect.x + 10, rect.y + 26, rect.width - 20, 20),
-                $"{_game.Company.Name}  ·  {_game.Company.Launches.Count} launches    ·    Cursor: {cursor}    ·    " +
-                $"Camera altitude: {_game.GlobeCamera.AltitudeM / 1000:N0} km    ·    Sun overhead at: {sun}",
-                HudStyles.Small);
-        }
+        private void OnSatelliteDeployed(Core.World.SatelliteInfo satellite) =>
+            Status.Toast($"{satellite.Name} reached orbit.");
 
-        private void DrawTokenWarning()
+        /// <summary>True when the mouse is over a panel or button (screen position, bottom-left origin).</summary>
+        private bool IsPointerOverUi(Vector2 screenPosition)
         {
-            if (Event.current.type == EventType.Layout && Time.unscaledTime >= _nextTokenCheck)
+            var panel = _root?.panel;
+            if (panel == null) return false;
+            Vector2 point = RuntimePanelUtils.ScreenToPanel(panel, new Vector2(screenPosition.x, Screen.height - screenPosition.y));
+            var picked = panel.Pick(point);
+            if (picked == null) return false;
+            // The full-screen containers ignore the mouse; anything else (including open dropdown menus) counts.
+            for (var e = _root; e != null; e = e.parent)
             {
-                _nextTokenCheck = Time.unscaledTime + 2f;
-                if (_tileset == null) _tileset = FindFirstObjectByType<Cesium3DTileset>();
-                _missingToken = _tileset != null
-                    && _tileset.tilesetSource == CesiumDataSource.FromCesiumIon
-                    && string.IsNullOrEmpty(_tileset.ionAccessToken)
-                    && (_tileset.ionServer == null || string.IsNullOrEmpty(_tileset.ionServer.defaultIonAccessToken));
+                if (picked == e) return false;
             }
-            if (!_missingToken) return;
-
-            var rect = Panel(new Rect((Screen.width - 520) / 2f, 60, 520, 64));
-            GUI.Label(new Rect(rect.x + 10, rect.y + 6, rect.width - 20, rect.height - 12),
-                "No Cesium ion token, so the Earth imagery can't load.\n" +
-                "In the Unity editor: Cesium > Cesium > Connect to Cesium ion, then Token > Create new token.",
-                HudStyles.Warning);
+            return true;
         }
 
-        private void DrawMarkerLabels()
+        /// <summary>True while a text box has keyboard focus.</summary>
+        private bool IsTyping()
         {
-            var cam = _game.GlobeCamera != null ? _game.GlobeCamera.Camera : Camera.main;
-            if (cam == null) return;
-            foreach (var marker in _game.SiteMarkers) DrawLabel(cam, marker, marker.Label);
-            foreach (var view in _game.OrbitViews) DrawLabel(cam, view.Marker, view.Satellite.Name);
-            foreach (var ascent in _game.Ascents) DrawLabel(cam, ascent.Marker, ascent.FlightName);
+            var focused = _root?.panel?.focusController?.focusedElement as VisualElement;
+            return focused != null && (focused is TextField || focused.GetFirstAncestorOfType<TextField>() != null);
         }
 
-        private static void DrawLabel(Camera cam, GlobeMarker marker, string text)
+        private void OnDestroy()
         {
-            if (marker == null || !marker.IsVisibleFromCamera) return;
-            Vector3 screen = cam.WorldToScreenPoint(marker.transform.position);
-            if (screen.z <= 0) return;
-            GUI.Label(new Rect(screen.x + 8, Screen.height - screen.y - 9, 260, 20), text, HudStyles.Small);
-        }
-
-        private static string DescribeDownrange(DownrangeSafety d)
-        {
-            switch (d)
-            {
-                case DownrangeSafety.OpenSea: return "open sea";
-                case DownrangeSafety.PartialSea: return "sea in some directions";
-                default: return "over land";
-            }
+            if (Game != null) Game.SatelliteDeployed -= OnSatelliteDeployed;
+            if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;
+            if (InputAdapter.KeyboardCaptured == _typingCheck) InputAdapter.KeyboardCaptured = null;
+            if (_panelSettings != null) Destroy(_panelSettings);
         }
     }
 }

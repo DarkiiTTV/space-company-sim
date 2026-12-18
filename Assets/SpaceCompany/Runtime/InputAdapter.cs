@@ -16,6 +16,7 @@ namespace SpaceCompany.Runtime
         PanDown,
         ZoomIn,
         ZoomOut,
+        Cancel,
     }
 
     /// <summary>
@@ -24,6 +25,14 @@ namespace SpaceCompany.Runtime
     /// </summary>
     public static class InputAdapter
     {
+        /// <summary>
+        /// Set by the interface while the player is typing in a text box, so game hotkeys
+        /// (WASD, space, ...) don't fire at the same time.
+        /// </summary>
+        public static System.Func<bool> KeyboardCaptured;
+
+        private static bool Captured => KeyboardCaptured != null && KeyboardCaptured();
+
 #if ENABLE_INPUT_SYSTEM && SC_HAS_INPUT_SYSTEM
         public static Vector2 MousePosition => Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
         public static Vector2 MouseDelta => Mouse.current != null ? Mouse.current.delta.ReadValue() : Vector2.zero;
@@ -51,12 +60,13 @@ namespace SpaceCompany.Runtime
         public static bool KeyPressed(GameKey key)
         {
             var kb = Keyboard.current;
-            if (kb == null) return false;
+            if (kb == null || Captured) return false;
             switch (key)
             {
                 case GameKey.Pause: return kb.spaceKey.wasPressedThisFrame;
                 case GameKey.FasterWarp: return kb.periodKey.wasPressedThisFrame || kb.rightBracketKey.wasPressedThisFrame;
                 case GameKey.SlowerWarp: return kb.commaKey.wasPressedThisFrame || kb.leftBracketKey.wasPressedThisFrame;
+                case GameKey.Cancel: return kb.escapeKey.wasPressedThisFrame;
                 default: return false;
             }
         }
@@ -64,7 +74,7 @@ namespace SpaceCompany.Runtime
         public static bool KeyHeld(GameKey key)
         {
             var kb = Keyboard.current;
-            if (kb == null) return false;
+            if (kb == null || Captured) return false;
             switch (key)
             {
                 case GameKey.PanLeft: return kb.aKey.isPressed || kb.leftArrowKey.isPressed;
@@ -105,17 +115,20 @@ namespace SpaceCompany.Runtime
 
         public static bool KeyPressed(GameKey key)
         {
+            if (Captured) return false;
             switch (key)
             {
                 case GameKey.Pause: return Input.GetKeyDown(KeyCode.Space);
                 case GameKey.FasterWarp: return Input.GetKeyDown(KeyCode.Period) || Input.GetKeyDown(KeyCode.RightBracket);
                 case GameKey.SlowerWarp: return Input.GetKeyDown(KeyCode.Comma) || Input.GetKeyDown(KeyCode.LeftBracket);
+                case GameKey.Cancel: return Input.GetKeyDown(KeyCode.Escape);
                 default: return false;
             }
         }
 
         public static bool KeyHeld(GameKey key)
         {
+            if (Captured) return false;
             switch (key)
             {
                 case GameKey.PanLeft: return Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow);

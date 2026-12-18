@@ -67,6 +67,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Point on the globe under the mouse, if any.</summary>
         public GeodeticPosition? CursorPosition { get; private set; }
 
+        /// <summary>The site, satellite or rocket marker under the mouse, if any.</summary>
+        public GlobeMarker HoveredMarker { get; private set; }
+
         public void Configure(GlobeCameraController cameraController, SunLight sunLight)
         {
             globeCamera = cameraController;
@@ -78,7 +81,6 @@ namespace SpaceCompany.Runtime
             Clock = new GameClock(new DateTime(startYear, 1, 1, 9, 0, 0, DateTimeKind.Utc));
             Company = new Company(companyName, startingFundsMillions);
             ActiveBlueprint = _blueprints[0];
-            GlobeCameraController.IsPointerOverUi = HudRegistry.IsPointerOver;
             if (globeCamera == null) globeCamera = FindFirstObjectByType<GlobeCameraController>();
             if (sun == null) sun = FindFirstObjectByType<SunLight>();
         }
@@ -178,29 +180,17 @@ namespace SpaceCompany.Runtime
 
         private void HandleClick(Camera cam)
         {
+            HoveredMarker = null;
             if (cam == null) return;
             Vector2 mouse = InputAdapter.MousePosition;
             bool overUi = GlobeCameraController.IsPointerOverUi != null && GlobeCameraController.IsPointerOverUi(mouse);
+            if (!overUi) HoveredMarker = FindMarkerAt(mouse, cam);
 
             if (InputAdapter.DragStarted) _pressPosition = mouse;
             if (!InputAdapter.ClickReleased || overUi) return;
             if ((mouse - _pressPosition).sqrMagnitude > 25) return; // it was a drag
 
-            GlobeMarker best = null;
-            float bestDistance = 14f; // pixels
-            foreach (var marker in AllMarkers())
-            {
-                if (!marker.IsVisibleFromCamera) continue;
-                Vector3 screen = cam.WorldToScreenPoint(marker.transform.position);
-                if (screen.z <= 0) continue;
-                float d = Vector2.Distance(mouse, new Vector2(screen.x, screen.y));
-                if (d < bestDistance)
-                {
-                    bestDistance = d;
-                    best = marker;
-                }
-            }
-
+            var best = HoveredMarker;
             if (best == null) return;
             if (best.Payload is LaunchSite site)
             {
@@ -210,6 +200,26 @@ namespace SpaceCompany.Runtime
             {
                 SelectSatellite(_orbitViews.Find(v => v.Marker == best));
             }
+        }
+
+        /// <summary>Nearest visible marker within a few pixels of a screen position.</summary>
+        private GlobeMarker FindMarkerAt(Vector2 screenPosition, Camera cam)
+        {
+            GlobeMarker best = null;
+            float bestDistance = 14f; // pixels
+            foreach (var marker in AllMarkers())
+            {
+                if (!marker.IsVisibleFromCamera) continue;
+                Vector3 screen = cam.WorldToScreenPoint(marker.transform.position);
+                if (screen.z <= 0) continue;
+                float d = Vector2.Distance(screenPosition, new Vector2(screen.x, screen.y));
+                if (d < bestDistance)
+                {
+                    bestDistance = d;
+                    best = marker;
+                }
+            }
+            return best;
         }
 
         private void UpdateAscents(DateTime now, Camera cam)
@@ -233,6 +243,7 @@ namespace SpaceCompany.Runtime
         {
             foreach (var m in _siteMarkers) yield return m;
             foreach (var v in _orbitViews) yield return v.Marker;
+            foreach (var a in _ascents) yield return a.Marker;
         }
 
         private void UpdateCursor(Camera cam)

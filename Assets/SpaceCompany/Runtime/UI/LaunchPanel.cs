@@ -1,0 +1,283 @@
+using System.Collections.Generic;
+using System.Linq;
+using SpaceCompany.Core.Launch;
+using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.World;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace SpaceCompany.Runtime.UI
+{
+    /// <summary>
+    /// Launch planner: pick a rocket, a target orbit and a payload from the selected site,
+    /// see whether it can make it, then pay and launch.
+    /// </summary>
+    public sealed class LaunchPanel : HudPart
+    {
+        private const float MinAltitudeKm = 200;
+        private const float MaxAltitudeKm = 2_000;
+
+        private readonly Label _subtitle;
+        private readonly VisualElement _noSite;
+        private readonly VisualElement _form;
+        private readonly DropdownField _rocket;
+        private readonly Label _rocketCost;
+        private readonly Slider _altitude, _inclination, _mass;
+        private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload;
+        private readonly TextField _payloadName;
+        private readonly Label _deltaV, _heading, _climb, _period, _cost, _verdict;
+        private readonly Button _launch;
+
+        private int _rocketIndex;
+        private float _altitudeKm = 400;
+        private float _inclinationDeg;
+        private float _payloadTonnes = 1;
+        private int _payloadCounter = 1;
+        private LaunchSite _lastSite;
+        private string _rocketChoicesKey;
+
+        private string _planKey;
+        private LaunchPlan _plan;
+        private double _maxPayloadKg;
+
+        public LaunchPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "launch"))
+        {
+            Ui.Header(Root, "Launch", () => Visible = false);
+            _subtitle = Ui.Label("", "subtitle");
+            Root.Add(_subtitle);
+
+            _noSite = Ui.Element("no-site");
+            _noSite.Add(Ui.Label("Pick a launch site first: open the list, or click an orange dot on the globe.", "muted"));
+            var pick = Ui.Row("actions");
+            pick.Add(Ui.Button("Show launch sites", () => Hud.Sites.Visible = true, "btn--primary"));
+            _noSite.Add(pick);
+            Root.Add(_noSite);
+
+            _form = Ui.Element("launch-form");
+            Root.Add(_form);
+
+            var rocketRow = Ui.Field(_form, "Rocket");
+            _rocket = Ui.Dropdown(new List<string> { "-" }, 0, e =>
+            {
+                int i = Game.Blueprints.FindIndex(b => b.Name == e.newValue);
+                if (i >= 0) _rocketIndex = i;
+            });
+            rocketRow.Add(_rocket);
+            _rocketCost = Ui.Label("", "value-label");
+            rocketRow.Add(_rocketCost);
+
+            _form.Add(Ui.Label("TARGET ORBIT", "section"));
+            var presets = Ui.Row("presets");
+            presets.Add(Ui.Button("Lowest", () => _inclinationDeg = MinInclination, "btn--small"));
+            presets.Add(Ui.Button("51.6\u00b0", () => _inclinationDeg = 51.6f, "btn--small"));
+            presets.Add(Ui.Button("Polar", () => _inclinationDeg = 90f, "btn--small"));
+            presets.Add(Ui.Button("Sun-synchronous", () =>
+            {
+                if (_altitudeKm < 500) _altitudeKm = 600;
+                _inclinationDeg = (float)LaunchTarget.SunSynchronousInclinationDeg(_altitudeKm * 1000);
+            }, "btn--small"));
+            _form.Add(presets);
+
+            var altitudeRow = Ui.Field(_form, "Altitude");
+            _altitude = Ui.Slider(MinAltitudeKm, MaxAltitudeKm, _altitudeKm, e => _altitudeKm = Mathf.Round(e.newValue / 10) * 10);
+            altitudeRow.Add(_altitude);
+            _altitudeValue = Ui.Label("", "value-label");
+            altitudeRow.Add(_altitudeValue);
+
+            var inclinationRow = Ui.Field(_form, "Inclination");
+            _inclination = Ui.Slider(0, 180, 0, e => _inclinationDeg = Mathf.Round(e.newValue * 10) / 10);
+            inclinationRow.Add(_inclination);
+            _inclinationValue = Ui.Label("", "value-label");
+            inclinationRow.Add(_inclinationValue);
+
+            _form.Add(Ui.Label("PAYLOAD", "section"));
+            var nameRow = Ui.Field(_form, "Name");
+            _payloadName = Ui.TextField(40);
+            _payloadName.SetValueWithoutNotify("Pathfinder Sat 1");
+            nameRow.Add(_payloadName);
+
+            var massRow = Ui.Field(_form, "Mass");
+            _mass = Ui.Slider(0.01f, 10f, _payloadTonnes, e => _payloadTonnes = Mathf.Round(e.newValue * 100) / 100);
+            massRow.Add(_mass);
+            _massValue = Ui.Label("", "value-label");
+            massRow.Add(_massValue);
+            _maxPayload = Ui.Label("", "muted", "hint");
+            _form.Add(_maxPayload);
+
+            var summary = Ui.Element("stage-card", "summary");
+            _deltaV = Ui.Stat(summary, "\u0394v needed / rocket has");
+            _heading = Ui.Stat(summary, "Launch heading");
+            _climb = Ui.Stat(summary, "Climb to orbit");
+            _period = Ui.Stat(summary, "Orbit period");
+            _cost = Ui.Stat(summary, "Cost / funds after");
+            _verdict = Ui.Label("", "verdict");
+            summary.Add(_verdict);
+            _form.Add(summary);
+
+            var actions = Ui.Row("actions");
+            actions.Add(Ui.Element("spacer"));
+            _launch = Ui.Button("Launch", DoLaunch, "btn--primary", "btn--launch");
+            actions.Add(_launch);
+            _form.Add(actions);
+
+            Visible = false;
+        }
+
+        private float MinInclination => _lastSite == null ? 0 : Mathf.Ceil((float)_lastSite.MinimumInclinationDeg * 10) / 10;
+
+        public void SelectRocket(RocketBlueprint blueprint)
+        {
+            int i = Game.Blueprints.IndexOf(blueprint);
+            if (i >= 0) _rocketIndex = i;
+            _planKey = null;
+        }
+
+        public override void Refresh()
+        {
+            if (!Visible) return;
+
+            var site = Game.SelectedSite;
+            Ui.Show(_noSite, site == null);
+            Ui.Show(_form, site != null);
+            if (site == null)
+            {
+                Ui.SetText(_subtitle, "No launch site selected.");
+                return;
+            }
+
+            if (site != _lastSite)
+            {
+                _lastSite = site;
+                _inclinationDeg = MinInclination;
+                _inclination.lowValue = MinInclination;
+                _planKey = null;
+            }
+            Ui.SetText(_subtitle, $"From {site.Name}, {site.Country}. Lowest direct inclination here {site.MinimumInclinationDeg:F1}\u00b0.");
+
+            var designs = Game.Blueprints;
+            _rocketIndex = Mathf.Clamp(_rocketIndex, 0, designs.Count - 1);
+            var bp = designs[_rocketIndex];
+            RefreshRocketChoices(bp);
+            Ui.SetText(_rocketCost, Format.Money(bp.CostMillions));
+
+            _inclinationDeg = Mathf.Clamp(_inclinationDeg, MinInclination, 180);
+            _altitude.SetValueWithoutNotify(_altitudeKm);
+            _inclination.SetValueWithoutNotify(_inclinationDeg);
+            Ui.SetText(_altitudeValue, $"{_altitudeKm:N0} km");
+            Ui.SetText(_inclinationValue, $"{_inclinationDeg:F1}\u00b0");
+
+            Recalculate(site, bp);
+
+            float massMax = Mathf.Max(0.1f, (float)(_maxPayloadKg / 1000 * 1.25));
+            if (!Mathf.Approximately(_mass.highValue, massMax)) _mass.highValue = massMax;
+            _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
+            _mass.SetValueWithoutNotify(_payloadTonnes);
+            Ui.SetText(_massValue, $"{_payloadTonnes:N2} t");
+            Ui.SetText(_maxPayload, $"This rocket can lift up to {Format.Tonnes(_maxPayloadKg)} to this orbit.");
+
+            RefreshSummary(bp);
+        }
+
+        private void RefreshRocketChoices(RocketBlueprint selected)
+        {
+            var names = Game.Blueprints.Select(b => b.Name).ToList();
+            string key = string.Join("|", names);
+            if (key != _rocketChoicesKey)
+            {
+                _rocketChoicesKey = key;
+                _rocket.choices = names;
+            }
+            if (_rocket.value != selected.Name) _rocket.SetValueWithoutNotify(selected.Name);
+        }
+
+        private void Recalculate(LaunchSite site, RocketBlueprint bp)
+        {
+            // Re-plan a few times a second: the orbit's orientation moves with the clock.
+            string key = $"{site.Id}|{Estimates.Signature(bp)}|{_altitudeKm}|{_inclinationDeg}|{_payloadTonnes}|{(int)(Time.unscaledTime * 4)}";
+            if (key == _planKey) return;
+            _planKey = key;
+
+            if (!bp.IsValid)
+            {
+                _plan = null;
+                _maxPayloadKg = 0;
+                return;
+            }
+
+            var target = new LaunchTarget("Target", _altitudeKm * 1000.0, _inclinationDeg);
+            _plan = Game.PlanLaunch(site, bp, _payloadTonnes * 1000.0, target);
+            _maxPayloadKg = _plan.Ascent.Reachable ? PayloadCalculator.MaxPayloadKg(_plan.Rocket, _plan.Ascent.DeltaVMps) : 0;
+        }
+
+        private void RefreshSummary(RocketBlueprint bp)
+        {
+            bool affordable = Game.Company.CanAfford(bp.CostMillions);
+            Ui.SetText(_cost, $"{Format.Money(bp.CostMillions)} / {Format.Money(Game.Company.FundsMillions - bp.CostMillions)}");
+            Ui.SetClass(_cost, "warn", !affordable);
+
+            string verdict;
+            bool good = false;
+            if (!bp.IsValid)
+            {
+                verdict = string.Join(" ", bp.ValidationErrors()) + " Fix the design in the Hangar.";
+                SetPlanStats(null);
+            }
+            else if (_plan == null)
+            {
+                verdict = "";
+                SetPlanStats(null);
+            }
+            else
+            {
+                SetPlanStats(_plan);
+                if (!_plan.CanReachOrbit) verdict = _plan.Problem;
+                else if (!affordable) verdict = "Not enough money for this launch.";
+                else
+                {
+                    verdict = $"Ready to go, with {_plan.DeltaVMarginMps:N0} m/s to spare.";
+                    good = true;
+                }
+            }
+
+            Ui.SetText(_verdict, verdict);
+            Ui.SetClass(_verdict, "good", good);
+            Ui.SetClass(_verdict, "warn", !good);
+
+            bool canLaunch = good && !string.IsNullOrWhiteSpace(_payloadName.value);
+            if (_launch.enabledSelf != canLaunch) _launch.SetEnabled(canLaunch);
+        }
+
+        private void SetPlanStats(LaunchPlan plan)
+        {
+            if (plan == null || !plan.Ascent.Reachable)
+            {
+                Ui.SetText(_deltaV, plan == null ? "-" : "not reachable");
+                Ui.SetText(_heading, "-");
+                Ui.SetText(_climb, "-");
+                Ui.SetText(_period, "-");
+                return;
+            }
+            Ui.SetText(_deltaV, $"{plan.Ascent.DeltaVMps:N0} / {plan.Performance.TotalDeltaVMps:N0} m/s");
+            Ui.SetText(_heading, $"{plan.Ascent.LaunchAzimuthDeg:F0}\u00b0");
+            Ui.SetText(_climb, Format.Duration(plan.AscentDurationS));
+            Ui.SetText(_period, Format.Duration(plan.Orbit.PeriodSeconds));
+        }
+
+        private void DoLaunch()
+        {
+            if (_plan == null || !_plan.CanReachOrbit) return;
+            var bp = Game.Blueprints[_rocketIndex];
+            if (!Game.Company.CanAfford(bp.CostMillions)) return;
+            string name = _payloadName.value.Trim();
+            if (name.Length == 0) return;
+
+            Game.Launch(_plan, bp, name);
+            _payloadCounter++;
+            _payloadName.SetValueWithoutNotify($"{bp.Name} Sat {_payloadCounter}");
+            _planKey = null;
+
+            // Get out of the way so the climb is visible; the status notice shows its progress.
+            Visible = false;
+        }
+    }
+}
