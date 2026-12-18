@@ -64,7 +64,8 @@ namespace SpaceCompany.Core.Finance
 
         /// <summary>Running costs before depreciation and interest, as a positive number.</summary>
         public double OperatingCosts =>
-            -(Total(LedgerCategory.StaffAndFacilities) + Total(LedgerCategory.ExistingBusinessCosts) + Total(LedgerCategory.LaunchCosts));
+            -(Total(LedgerCategory.StaffAndFacilities) + Total(LedgerCategory.ExistingBusinessCosts) + Total(LedgerCategory.LaunchCosts)
+              + Total(LedgerCategory.Research));
 
         public double Depreciation => -Total(LedgerCategory.Depreciation);
         public double Interest => -Total(LedgerCategory.Interest);

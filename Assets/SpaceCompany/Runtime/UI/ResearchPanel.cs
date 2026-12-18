@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using SpaceCompany.Core.Research;
+using UnityEngine.UIElements;
+
+namespace SpaceCompany.Runtime.UI
+{
+    /// <summary>
+    /// The science tree: five branches across three eras. Pick a node, pay its science and wait for the
+    /// team to finish it. Also sets the size of the research team.
+    /// </summary>
+    public sealed class ResearchPanel : HudPart
+    {
+        private static readonly ResearchTeam[] Teams = { ResearchTeam.None, ResearchTeam.Small, ResearchTeam.Medium, ResearchTeam.Large };
+
+        private readonly Label _subtitle;
+        private readonly Label _activeText;
+        private readonly VisualElement _activeBar, _activeFill;
+        private readonly Button _cancel;
+        private readonly List<(ResearchTeam team, Button button)> _teamButtons = new List<(ResearchTeam, Button)>();
+        private readonly Label _teamNote;
+        private readonly VisualElement _tree;
+        private readonly Label _detailName, _detailMeta, _detailEffect, _detailWhy;
+        private readonly Button _start;
+
+        private TechNode _selected;
+        private int _builtVersion = -1;
+        private ResearchState _builtFor;
+        private TechNode _builtSelection;
+
+        public ResearchPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "research"))
+        {
+            Ui.Header(Root, "Research", () => Visible = false);
+            _subtitle = Ui.Label("", "subtitle");
+            Root.Add(_subtitle);
+
+            var top = Ui.Row("research-top");
+            var active = Ui.Element("research-active");
+            _activeText = Ui.Label("", "research-active-text");
+            active.Add(_activeText);
+            _activeBar = Ui.Element("progress");
+            _activeFill = Ui.Element("progress-fill");
+            _activeBar.Add(_activeFill);
+            active.Add(_activeBar);
+            top.Add(active);
+            _cancel = Ui.Button("Cancel", () => Research.Cancel(), "btn--small");
+            top.Add(_cancel);
+
+            var team = Ui.Element("research-team");
+            var teamRow = Ui.Row();
+            teamRow.Add(Ui.Label("Team", "stat-name", "research-team-label"));
+            foreach (var t in Teams)
+            {
+                var size = t;
+                var button = Ui.Button(TeamShortLabel(t), () => Game.Company.SetResearchTeam(size), "btn--small");
+                _teamButtons.Add((t, button));
+                teamRow.Add(button);
+            }
+            team.Add(teamRow);
+            _teamNote = Ui.Label("", "muted", "research-team-note");
+            team.Add(_teamNote);
+            top.Add(team);
+            Root.Add(top);
+
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.AddToClassList("research-scroll");
+            _tree = Ui.Element("research-tree");
+            scroll.Add(_tree);
+            Root.Add(scroll);
+
+            var detail = Ui.Row("research-detail");
+            var text = Ui.Element("research-detail-text");
+            _detailName = Ui.Label("", "research-detail-name");
+            _detailMeta = Ui.Label("", "muted");
+            _detailEffect = Ui.Label("", "wrap");
+            _detailWhy = Ui.Label("", "warn");
+            text.Add(_detailName);
+            text.Add(_detailMeta);
+            text.Add(_detailEffect);
+            text.Add(_detailWhy);
+            detail.Add(text);
+            _start = Ui.Button("Start research", StartSelected, "btn--primary");
+            detail.Add(_start);
+            Root.Add(detail);
+
+            Visible = false;
+        }
+
+        private ResearchState Research => Game.Company.Research;
+
+        public override void Refresh()
+        {
+            if (!Visible) return;
+            var research = Research;
+            var company = Game.Company;
+            var now = Game.Clock.NowUtc;
+
+            string home = research.HomeBranch.HasValue
+                ? $"  \u00b7  {TechTree.BranchName(research.HomeBranch.Value)} research costs {100 - ResearchState.HomeBranchDiscount * 100:0}% less"
+                : "";
+            Ui.SetText(_subtitle, $"{research.Science:N0} science  \u00b7  {company.FocusInfo.Name}{home}. " +
+                                  "Science comes from your team every month and from every launch.");
+
+            if (research.Active != null)
+            {
+                double progress = research.Progress(now);
+                Ui.SetText(_activeText, $"Researching {research.Active.Name}  \u00b7  {progress * 100:0}%  \u00b7  done {research.ActiveEndUtc:d MMM yyyy}");
+                _activeFill.style.width = Length.Percent((float)(progress * 100));
+            }
+            else
+            {
+                Ui.SetText(_activeText, "No research running. Pick a node below.");
+                _activeFill.style.width = Length.Percent(0);
+            }
+            Ui.Show(_activeBar, research.Active != null);
+            Ui.Show(_cancel, research.Active != null);
+
+            foreach (var (team, button) in _teamButtons) Ui.SetClass(button, "btn--active", team == research.Team);
+            Ui.SetText(_teamNote, research.Team == ResearchTeam.None
+                ? "No researchers: science only from launches."
+                : $"+{ResearchTeamInfo.SciencePerMonth(research.Team):0} science a month for {Format.Money(ResearchTeamInfo.CostPerMonthMillions(research.Team))} a month in salaries.");
+
+            if (research != _builtFor || research.Version != _builtVersion || _selected != _builtSelection) Build(research);
+        }
+
+        private void Build(ResearchState research)
+        {
+            _builtFor = research;
+            _builtVersion = research.Version;
+            if (_selected == null) _selected = research.Active ?? TechTree.All.FirstOrDefault(research.IsAvailable);
+            _builtSelection = _selected;
+            _tree.Clear();
+
+            var header = Ui.Row("research-row");
+            header.Add(Ui.Element("research-era-gutter"));
+            foreach (TechBranch branch in Enum.GetValues(typeof(TechBranch)))
+            {
+                var cell = Ui.Element("research-cell");
+                cell.Add(Ui.Label(TechTree.BranchName(branch).ToUpperInvariant(), "section", "research-branch"));
+                header.Add(cell);
+            }
+            _tree.Add(header);
+
+            for (int era = 1; era <= 3; era++)
+            {
+                var row = Ui.Row("research-row", "research-era");
+                var gutter = Ui.Element("research-era-gutter");
+                gutter.Add(Ui.Label(era.ToString(), "research-era-number"));
+                gutter.Add(Ui.Label(TechTree.EraName(era), "research-era-name"));
+                row.Add(gutter);
+                foreach (TechBranch branch in Enum.GetValues(typeof(TechBranch)))
+                {
+                    var cell = Ui.Element("research-cell");
+                    foreach (var node in TechTree.All.Where(n => n.Branch == branch && n.Era == era)) cell.Add(NodeCard(research, node));
+                    row.Add(cell);
+                }
+                _tree.Add(row);
+            }
+
+            RefreshDetail(research);
+        }
+
+        private VisualElement NodeCard(ResearchState research, TechNode node)
+        {
+            var card = Ui.Button("", () => _selected = node, "tech-node");
+            card.text = "";
+            card.Add(Ui.Label(node.Name, "tech-node-name"));
+            string meta;
+            if (research.Knows(node.Id)) meta = "Known";
+            else if (research.Active == node) meta = "Researching";
+            else meta = $"{research.CostOf(node):N0} science  \u00b7  {Months(node.Months)}";
+            card.Add(Ui.Label(meta, "tech-node-meta"));
+
+            Ui.SetClass(card, "tech-node--known", research.Knows(node.Id));
+            Ui.SetClass(card, "tech-node--active", research.Active == node);
+            Ui.SetClass(card, "tech-node--available", research.IsAvailable(node) && research.Active != node);
+            Ui.SetClass(card, "tech-node--locked", !research.Knows(node.Id) && !research.IsAvailable(node));
+            Ui.SetClass(card, "tech-node--future", node.IsFuture);
+            Ui.SetClass(card, "tech-node--selected", node == _selected);
+            return card;
+        }
+
+        private void RefreshDetail(ResearchState research)
+        {
+            var node = _selected;
+            if (node == null)
+            {
+                Ui.SetText(_detailName, "");
+                Ui.SetText(_detailMeta, "");
+                Ui.SetText(_detailEffect, "");
+                Ui.Show(_detailWhy, false);
+                Ui.Show(_start, false);
+                return;
+            }
+
+            Ui.SetText(_detailName, node.Name);
+            string needs = node.Requires.Count == 0 ? "no prerequisites" : "needs " + string.Join(", ", node.Requires.Select(r => TechTree.Get(r).Name));
+            Ui.SetText(_detailMeta, $"{TechTree.BranchName(node.Branch)}  \u00b7  {TechTree.EraName(node.Era)}  \u00b7  " +
+                                    $"{research.CostOf(node):N0} science, {Months(node.Months)}  \u00b7  {needs}");
+            Ui.SetText(_detailEffect, node.IsFuture ? node.Effect.Substring("Later:".Length).Trim() + " (This part of the game comes later.)" : node.Effect);
+
+            string why = research.WhyNot(node);
+            bool known = research.Knows(node.Id) || research.Active == node;
+            Ui.SetText(_detailWhy, why ?? "");
+            Ui.Show(_detailWhy, why != null && !known);
+            Ui.Show(_start, !known);
+            _start.SetEnabled(why == null);
+        }
+
+        private void StartSelected()
+        {
+            if (_selected == null || Research.WhyNot(_selected) != null) return;
+            Research.Start(_selected, Game.Clock.NowUtc);
+        }
+
+        private static string Months(int months) => months == 1 ? "1 month" : $"{months} months";
+
+        private static string TeamShortLabel(ResearchTeam team)
+        {
+            switch (team)
+            {
+                case ResearchTeam.Small: return "Small";
+                case ResearchTeam.Medium: return "Medium";
+                case ResearchTeam.Large: return "Large";
+                default: return "None";
+            }
+        }
+    }
+}

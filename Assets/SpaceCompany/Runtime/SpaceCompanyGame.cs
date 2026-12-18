@@ -5,6 +5,7 @@ using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Math;
+using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.Time;
 using SpaceCompany.Core.World;
@@ -45,16 +46,15 @@ namespace SpaceCompany.Runtime
         private readonly List<GlobeMarker> _siteMarkers = new List<GlobeMarker>();
         private readonly List<OrbitView> _orbitViews = new List<OrbitView>();
         private readonly List<AscentView> _ascents = new List<AscentView>();
-        private readonly List<RocketBlueprint> _blueprints = new List<RocketBlueprint>
-        {
-            RocketBlueprint.Pathfinder(),
-            RocketBlueprint.Skylark(),
-        };
+        private readonly List<RocketBlueprint> _blueprints = new List<RocketBlueprint>();
+        private readonly List<RocketBlueprint> _hired = LaunchMarket.Vehicles();
+        private readonly List<RocketBlueprint> _launchVehicles = new List<RocketBlueprint>();
         private Transform _satellitesRoot;
         private Vector2 _pressPosition;
         private BordersView _borders;
         private GlobeMarker _headquarters;
         private Texture2D _logoTexture;
+        private Texture2D _lockupTexture;
         private Vector2 _countryCursor = new Vector2(float.NaN, float.NaN);
 
         public GameState State { get; private set; } = GameState.Menu;
@@ -63,6 +63,9 @@ namespace SpaceCompany.Runtime
 
         /// <summary>The company's logo as a texture (null until a company is founded).</summary>
         public Texture2D LogoTexture => State == GameState.Playing ? _logoTexture : null;
+
+        /// <summary>The logo with the company name, as designed (null until a company is founded).</summary>
+        public Texture2D LockupTexture => State == GameState.Playing ? _lockupTexture : null;
 
         /// <summary>Raised when the player clicks the ground (not a marker or the interface). Used to place the HQ.</summary>
         public event Action<GeodeticPosition> GroundClicked;
@@ -78,8 +81,43 @@ namespace SpaceCompany.Runtime
         /// <summary>The player's rocket designs. Edited in the Hangar.</summary>
         public List<RocketBlueprint> Blueprints => _blueprints;
 
-        /// <summary>The design used for quick performance figures in the site panel.</summary>
-        public RocketBlueprint ActiveBlueprint { get; set; }
+        /// <summary>Rockets other companies sell launches on.</summary>
+        public IReadOnlyList<RocketBlueprint> HiredVehicles => _hired;
+
+        /// <summary>
+        /// Everything the company can launch on right now: its own designs (once it knows how to fly them)
+        /// followed by hired rockets.
+        /// </summary>
+        public IReadOnlyList<RocketBlueprint> LaunchVehicles
+        {
+            get
+            {
+                _launchVehicles.Clear();
+                if (Company.CanFlyOwnRockets) _launchVehicles.AddRange(_blueprints);
+                _launchVehicles.AddRange(_hired);
+                return _launchVehicles;
+            }
+        }
+
+        private RocketBlueprint _activeBlueprint;
+
+        /// <summary>The rocket used for quick performance figures in the site panel.</summary>
+        public RocketBlueprint ActiveBlueprint
+        {
+            get
+            {
+                var vehicles = LaunchVehicles;
+                if (_activeBlueprint == null || !Contains(vehicles, _activeBlueprint))
+                {
+                    _activeBlueprint = vehicles.Count > 0 ? vehicles[0] : null;
+                }
+                return _activeBlueprint;
+            }
+            set => _activeBlueprint = value;
+        }
+
+        /// <summary>Raised when a research project finishes.</summary>
+        public event Action<TechNode> ResearchCompleted;
 
         public IReadOnlyList<AscentView> Ascents => _ascents;
 
@@ -110,7 +148,6 @@ namespace SpaceCompany.Runtime
         {
             Clock = new GameClock(new DateTime(startYear, 1, 1, 9, 0, 0, DateTimeKind.Utc));
             Company = new Company(companyName, startingFundsMillions);
-            ActiveBlueprint = _blueprints[0];
             if (!Clock.IsPaused) Clock.TogglePause(); // time starts when the company is founded
             if (globeCamera == null) globeCamera = FindFirstObjectByType<GlobeCameraController>();
             if (sun == null) sun = FindFirstObjectByType<SunLight>();
@@ -141,15 +178,22 @@ namespace SpaceCompany.Runtime
         }
 
         /// <summary>Plans a launch of <paramref name="blueprint"/> from a site, right now.</summary>
-        public LaunchPlan PlanLaunch(LaunchSite site, RocketBlueprint blueprint, double payloadKg, LaunchTarget target) =>
-            LaunchPlanner.Plan(site, blueprint.ToDesign(), payloadKg, target, Clock.NowUtc);
+        public LaunchPlan PlanLaunch(LaunchSite site, RocketBlueprint blueprint, double payloadKg, LaunchTarget target)
+        {
+            if (!blueprint.IsHired) blueprint.Tech = Company.RocketTech;
+            return LaunchPlanner.Plan(site, blueprint.ToDesign(), payloadKg, target, Clock.NowUtc, AscentLossesFor(blueprint));
+        }
+
+        /// <summary>Hired rockets fly their provider's ascent; the company's own know-how only helps its own rockets.</summary>
+        public double AscentLossesFor(RocketBlueprint blueprint) =>
+            blueprint == null || blueprint.IsHired ? LaunchBudget.DefaultAscentLossesMps : Company.AscentLossesMps;
 
         /// <summary>Pays for and starts a launch. The payload appears in orbit when the ascent finishes.</summary>
-        public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName)
+        public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName, PayloadKind kind)
         {
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
-            plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc);
-            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, includeSatellite: true);
+            plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind);
             string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
             var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot);
             _ascents.Add(view);
@@ -208,24 +252,31 @@ namespace SpaceCompany.Runtime
         }
 
         /// <summary>Starts the game with the player's new start-up.</summary>
-        public void FoundCompany(CompanyProfile profile, StartingCapital capital) =>
-            StartCompany(profile, StartingCapitalInfo.FinancialStart(capital), null);
+        public void FoundCompany(CompanyProfile profile, StartingCapital capital, CompanyFocus focus)
+        {
+            var info = CompanyFocusInfo.Get(focus);
+            var finances = StartingCapitalInfo.FinancialStart(capital);
+            finances.Assets.AddRange(info.Assets);
+            StartCompany(profile, finances, info.CreateRockets(), focus, null, null);
+        }
 
         /// <summary>Starts the game running a real company.</summary>
         public void TakeOver(CompanyPreset preset) =>
-            StartCompany(preset.CreateProfile(), preset.CreateFinances(), preset.CreateRockets());
+            StartCompany(preset.CreateProfile(), preset.CreateFinances(), preset.CreateRockets(),
+                CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team);
 
-        private void StartCompany(CompanyProfile profile, FinancialStart finances, List<RocketBlueprint> rockets)
+        private void StartCompany(CompanyProfile profile, FinancialStart finances, List<RocketBlueprint> rockets,
+            CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team)
         {
             var books = finances.Create(Clock.NowUtc, seed: Environment.TickCount);
-            Company = new Company(profile.Name, books) { Profile = profile };
-            if (rockets != null && rockets.Count > 0)
-            {
-                _blueprints.Clear();
-                _blueprints.AddRange(rockets);
-            }
-            ActiveBlueprint = _blueprints[0];
+            Company = new Company(profile.Name, books, focus, knownTech, team) { Profile = profile };
+            Company.Research.Completed += OnResearchCompleted;
+            _blueprints.Clear();
+            if (rockets != null) _blueprints.AddRange(rockets);
+            RefreshRocketTech();
+            ActiveBlueprint = null;
             _logoTexture = LogoTextures.Render(profile.Logo, 256, _logoTexture);
+            _lockupTexture = LogoTextures.RenderLockup(profile.Logo, 76, _lockupTexture);
             PlaceHeadquarters(profile.Headquarters, _logoTexture, profile.Name);
 
             var home = WorldAtlas.Countries?.ByIsoA3(profile.HqCountryIso);
@@ -253,7 +304,7 @@ namespace SpaceCompany.Runtime
 
             Clock.Advance(Time.unscaledDeltaTime);
             DateTime now = Clock.NowUtc;
-            if (State == GameState.Playing) Company.Finances.Advance(now);
+            if (State == GameState.Playing) Company.Advance(now);
 
             if (sun != null) sun.UpdateSun(now);
 
@@ -263,6 +314,35 @@ namespace SpaceCompany.Runtime
 
             UpdateCursor(cam);
             HandleClick(cam);
+        }
+
+        /// <summary>Applies the company's current technology to its own designs.</summary>
+        public void RefreshRocketTech()
+        {
+            var tech = Company.RocketTech;
+            foreach (var bp in _blueprints) bp.Tech = tech;
+        }
+
+        /// <summary>Adds a new design to the hangar with the company's technology.</summary>
+        public void AddBlueprint(RocketBlueprint blueprint)
+        {
+            blueprint.Tech = Company.RocketTech;
+            _blueprints.Add(blueprint);
+        }
+
+        private void OnResearchCompleted(TechNode node)
+        {
+            RefreshRocketTech();
+            ResearchCompleted?.Invoke(node);
+        }
+
+        private static bool Contains(IReadOnlyList<RocketBlueprint> list, RocketBlueprint item)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] == item) return true;
+            }
+            return false;
         }
 
         public void SelectSite(LaunchSite site, bool flyTo)

@@ -95,6 +95,9 @@ namespace SpaceCompany.Core.Finance
         /// <summary>Position at each month end, oldest first.</summary>
         public IReadOnlyList<MonthPoint> History => _history;
 
+        /// <summary>Raised after each month's income and costs are booked, with the month's end.</summary>
+        public event Action<DateTime> MonthClosed;
+
         /// <summary>Raised after each quarter closes.</summary>
         public event Action<QuarterReport> QuarterClosed;
 
@@ -179,6 +182,15 @@ namespace SpaceCompany.Core.Finance
             if (item == null) throw new ArgumentNullException(nameof(item));
             if (item.StartUtc < NowUtc) item.StartUtc = NowUtc;
             _recurring.Add(item);
+            Version++;
+        }
+
+        /// <summary>Changes the size of a monthly item, such as the research team's salaries.</summary>
+        public void SetRecurringAmount(RecurringItem item, double monthlyMillions)
+        {
+            if (monthlyMillions < 0) throw new ArgumentOutOfRangeException(nameof(monthlyMillions));
+            item.MonthlyMillions = monthlyMillions;
+            Version++;
         }
 
         public void SetCapTable(IEnumerable<Shareholder> holders)
@@ -210,6 +222,7 @@ namespace SpaceCompany.Core.Finance
                 DateTime boundary = _nextMonth;
                 NowUtc = boundary.AddSeconds(-1); // book the closing entries inside the month they belong to
                 CloseMonth(boundary);
+                MonthClosed?.Invoke(boundary);
                 if (boundary.Month % 3 == 1) CloseQuarter(boundary);
                 NowUtc = boundary;
                 _history.Add(Snapshot(boundary, false));
@@ -225,7 +238,7 @@ namespace SpaceCompany.Core.Finance
             foreach (var item in _recurring)
             {
                 double f = Fraction(item.StartUtc, monthStart, boundary);
-                if (f > 0) Record(item.Category, item.SignedMonthlyMillions * f, item.Name);
+                if (f > 0 && item.MonthlyMillions > 0) Record(item.Category, item.SignedMonthlyMillions * f, item.Name);
             }
 
             double serviceIncome = 0;

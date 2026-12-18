@@ -10,8 +10,22 @@ programs, all on a realistic 3D globe.
 
 ## What the prototype does
 
-- Start menu: found your company with a name, a logo (badge, symbol and colours) and headquarters you
-  place by clicking the globe; pick your starting money. The HQ shows on the globe with your logo
+- Start menu: found your company with a name, a company type, a logo and headquarters you place by
+  clicking the globe; pick your starting money. The HQ shows on the globe with your logo
+- **Company types**: launch provider, satellite manufacturer, satellite operator, Earth observation or
+  propulsion company. Each starts with its own science-tree knowledge, a strength (cheaper launches,
+  cheaper satellites, more income, cheaper engines), starting kit and research team. Space tourism,
+  in-space services and ground networks are listed as coming later
+- **Logo maker**: badge (5 shapes, 13 symbols including your initials as a monogram, colours, inner ring)
+  plus the name in your choice of lettering (geometric, bold, light, slanted, wide, outline), letter
+  spacing, accent (underline, swoosh, orbit) and colour, laid out beside or under the badge, or name only.
+  The lettering is a stroke font drawn for this game
+- **Research**: a science tree with 5 branches (propulsion, structures and reuse, guidance and
+  operations, satellites, human flight) over 3 eras. Science comes from your research team each month
+  and from every launch; a project costs science up front and takes months. What you know decides which
+  engines you can use, how many stages you can stack, tank mass and cost, satellite sizes and types,
+  and satellite income. Deep-space nodes are placeholders for later systems
+- **Hired launches**: companies without their own rockets buy rides on three fictional launchers
 - Or run a real company: SpaceX (Falcon 9), Rocket Lab (Electron), Blue Origin (New Glenn), Firefly
   Aerospace (Alpha) or Isar Aerospace (Spectrum), each with its real headquarters, launch sites and
   engines. Logos are generic stand-ins and the money figures are rough game estimates, not real financial data
@@ -33,8 +47,9 @@ programs, all on a realistic 3D globe.
 - **Launch planner**: pick a site, rocket, target orbit (altitude and inclination, with presets for
   lowest, 51.6°, polar and sun-synchronous) and payload; see whether it reaches orbit, then pay and launch.
   The climb is animated and the payload joins your satellites in the right orbit over the launch site
-- Every launch pays for the rocket and the satellite it carries; your satellites then earn a monthly
-  service income (placeholder numbers until contracts arrive) and lose book value over 10 years
+- Every launch pays for the rocket and the payload it carries (test mass, communications or Earth
+  imaging satellite); satellites then earn a monthly service income (placeholder numbers until contracts
+  arrive, 60% without your own ground stations) and lose book value over 10 years
 - Interface built with UI Toolkit: sharp text at any resolution, a slim top bar, cards that only appear
   for what you select, and lists you open when you need them (Sites, Satellites)
 - Orbit and rocket maths in a separate, engine-free C# library with unit tests
@@ -74,9 +89,9 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 
 | Path | What it holds |
 | --- | --- |
-| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company funds, launch sites |
+| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, logo rendering and lettering, launch sites |
 | `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light |
-| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): top bar, site and satellite cards, lists, Hangar, Launch planner, marker labels |
+| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, marker labels |
 | `Assets/SpaceCompany/Resources/SpaceCompanyUI` | Interface style sheet (`SpaceCompany.uss`) and runtime theme |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |

@@ -18,7 +18,7 @@ namespace SpaceCompany.Runtime.UI
         public bool SsoReachable { get; private set; }
 
         /// <summary>Recalculates if needed. Returns false when the design isn't flyable.</summary>
-        public bool Update(LaunchSite site, RocketBlueprint blueprint)
+        public bool Update(LaunchSite site, RocketBlueprint blueprint, double ascentLossesMps = LaunchBudget.DefaultAscentLossesMps)
         {
             if (site == null || blueprint == null || !blueprint.IsValid)
             {
@@ -26,15 +26,15 @@ namespace SpaceCompany.Runtime.UI
                 return false;
             }
 
-            string key = site.Id + "|" + Signature(blueprint);
+            string key = site.Id + "|" + Signature(blueprint) + "|" + ascentLossesMps;
             if (key == _key) return true;
             _key = key;
 
             var rocket = blueprint.ToDesign();
             double lat = site.Position.LatitudeDeg;
-            var leo = LaunchBudget.ToCircularOrbit(lat, LeoAltitudeM, site.MinimumInclinationDeg);
+            var leo = LaunchBudget.ToCircularOrbit(lat, LeoAltitudeM, site.MinimumInclinationDeg, ascentLossesMps);
             LeoPayloadKg = PayloadCalculator.MaxPayloadKg(rocket, leo.DeltaVMps);
-            var sso = LaunchBudget.ToCircularOrbit(lat, SsoAltitudeM, LaunchTarget.SunSynchronousInclinationDeg(SsoAltitudeM));
+            var sso = LaunchBudget.ToCircularOrbit(lat, SsoAltitudeM, LaunchTarget.SunSynchronousInclinationDeg(SsoAltitudeM), ascentLossesMps);
             SsoReachable = sso.Reachable;
             SsoPayloadKg = sso.Reachable ? PayloadCalculator.MaxPayloadKg(rocket, sso.DeltaVMps) : 0;
             return true;
@@ -43,7 +43,7 @@ namespace SpaceCompany.Runtime.UI
         /// <summary>A string that changes whenever the design changes, used to cache calculations.</summary>
         public static string Signature(RocketBlueprint blueprint)
         {
-            var sb = new StringBuilder(blueprint.Name);
+            var sb = new StringBuilder(blueprint.Name).Append('|').Append(blueprint.Tech.Signature);
             foreach (var st in blueprint.Stages)
             {
                 sb.Append('|').Append(st.EngineId).Append('x').Append(st.EngineCount)

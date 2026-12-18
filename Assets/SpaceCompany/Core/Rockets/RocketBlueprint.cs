@@ -42,26 +42,33 @@ namespace SpaceCompany.Core.Rockets
 
         public double PropellantKg => PropellantTonnes * 1000;
 
-        public double DryMassKg =>
+        /// <summary>Dry mass with baseline technology.</summary>
+        public double DryMassKg => DryMass(RocketTech.Baseline);
+
+        public double DryMass(RocketTech tech) =>
             Engine.MassKg * EngineCount
-            + PropellantKg * EngineCatalog.TankMassFraction(Engine.Propellant)
+            + PropellantKg * EngineCatalog.TankMassFraction(Engine.Propellant) * tech.TankMassMultiplier
             + StructureKg;
 
         /// <summary>Avionics, interstage and plumbing: 500 kg for big stages, scaled down for small ones.</summary>
         public double StructureKg => System.Math.Min(FixedStructureKg, 100 + 0.04 * PropellantKg);
 
-        /// <summary>Build cost in millions of dollars: engines, tanks and integration.</summary>
-        public double CostMillions =>
-            Engine.CostMillions * EngineCount
-            + PropellantTonnes * EngineCatalog.TankCostPerTonneMillions(Engine.Propellant)
+        /// <summary>Build cost in millions of dollars with baseline technology: engines, tanks and integration.</summary>
+        public double CostMillions => Cost(RocketTech.Baseline);
+
+        public double Cost(RocketTech tech) =>
+            Engine.CostMillions * EngineCount * tech.EngineCostMultiplier
+            + PropellantTonnes * EngineCatalog.TankCostPerTonneMillions(Engine.Propellant) * tech.TankCostMultiplier
             + 0.5;
 
         public StageBlueprint Clone() => new StageBlueprint(EngineId, EngineCount, PropellantTonnes);
 
-        public StageDesign ToStageDesign(string name)
+        public StageDesign ToStageDesign(string name) => ToStageDesign(name, RocketTech.Baseline);
+
+        public StageDesign ToStageDesign(string name, RocketTech tech)
         {
             var e = Engine;
-            return new StageDesign(name, DryMassKg, PropellantKg, EngineCount,
+            return new StageDesign(name, DryMass(tech), PropellantKg, EngineCount,
                 e.ThrustVacuumN, e.ThrustSeaLevelN, e.IspVacuumS, e.IspSeaLevelS);
         }
     }
@@ -85,7 +92,20 @@ namespace SpaceCompany.Core.Rockets
         public string Name { get; set; }
         public List<StageBlueprint> Stages { get; }
 
-        public double CostMillions => Stages.Sum(s => s.CostMillions) + LaunchOperationsMillions;
+        /// <summary>The builder's technology: lighter or cheaper tanks, cheaper engines. Baseline by default.</summary>
+        public RocketTech Tech { get; set; } = RocketTech.Baseline;
+
+        /// <summary>Set for a launch bought from another company: the price replaces the build cost.</summary>
+        public double? HirePriceMillions { get; set; }
+
+        /// <summary>A launch bought from another company, not one of the player's own designs.</summary>
+        public bool IsHired => HirePriceMillions.HasValue;
+
+        /// <summary>Who sells a hired launch.</summary>
+        public string Provider { get; set; }
+
+        public double CostMillions => HirePriceMillions
+            ?? Stages.Sum(s => s.Cost(Tech)) + LaunchOperationsMillions * Tech.LaunchOperationsMultiplier;
 
         public IEnumerable<string> ValidationErrors()
         {
@@ -103,12 +123,17 @@ namespace SpaceCompany.Core.Rockets
             var stages = new List<StageDesign>();
             for (int i = 0; i < Stages.Count; i++)
             {
-                stages.Add(Stages[i].ToStageDesign($"{Name} stage {i + 1}"));
+                stages.Add(Stages[i].ToStageDesign($"{Name} stage {i + 1}", Tech));
             }
             return new RocketDesign(Name, stages);
         }
 
-        public RocketBlueprint Clone() => new RocketBlueprint(Name, Stages.Select(s => s.Clone()));
+        public RocketBlueprint Clone() => new RocketBlueprint(Name, Stages.Select(s => s.Clone()))
+        {
+            Tech = Tech,
+            HirePriceMillions = HirePriceMillions,
+            Provider = Provider,
+        };
 
         /// <summary>The starter two-stage medium launcher.</summary>
         public static RocketBlueprint Pathfinder() => new RocketBlueprint("Pathfinder", new[]

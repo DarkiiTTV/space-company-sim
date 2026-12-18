@@ -925,3 +925,161 @@
 .owner-fill { height: 100%; border-radius: 4px; background-color: rgba(200, 206, 218, 0.5); }
 .owner-fill--you { background-color: rgb(51, 140, 237); }
 .sc-root Label.owner-percent { width: 64px; -unity-text-align: middle-right; -unity-font-style: bold; }
+
+/* Company type choice */
+
+.focus-grid { flex-direction: row; flex-wrap: wrap; }
+
+.unity-button.focus-card {
+    width: 226px;
+    min-height: 58px;
+    padding: 8px 10px;
+    margin: 0 8px 8px 0;
+    border-width: 2px;
+    border-color: rgba(0, 0, 0, 0);
+    border-radius: 10px;
+    -unity-text-align: upper-left;
+    align-items: stretch;
+}
+
+.unity-button.focus-card--selected {
+    border-color: rgb(236, 142, 44);
+    background-color: rgba(236, 142, 44, 0.14);
+}
+
+.sc-root Label.focus-card-name { font-size: 14px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.focus-card-tagline { font-size: 12px; white-space: normal; margin-top: 2px; }
+.focus-detail { margin-top: 2px; }
+.sc-root Label.focus-detail-line { font-size: 12px; margin-top: 6px; }
+
+/* Hangar with no designs */
+
+.hangar-empty { padding: 6px 0; }
+
+/* Research */
+
+.research { width: 1240px; }
+
+.research-top { flex-direction: row; align-items: center; margin-bottom: 8px; }
+
+.research-active {
+    flex-grow: 1;
+    flex-shrink: 1;
+    padding: 8px 12px;
+    margin-right: 8px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.sc-root Label.research-active-text { -unity-font-style: bold; }
+
+.progress {
+    height: 6px;
+    margin-top: 6px;
+    border-radius: 3px;
+    background-color: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 6px;
+    border-radius: 3px;
+    background-color: rgb(236, 142, 44);
+}
+
+.research-team {
+    padding: 6px 10px;
+    margin-left: 8px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.04);
+    width: 360px;
+}
+
+.sc-root Label.research-team-label { margin-right: 6px; }
+.sc-root Label.research-team-note { font-size: 12px; margin-top: 4px; }
+
+.research-scroll { max-height: 560px; }
+
+.research-row { flex-direction: row; align-items: stretch; }
+
+.research-era {
+    border-top-width: 1px;
+    border-color: rgba(255, 255, 255, 0.07);
+    padding-top: 8px;
+}
+
+.research-era-gutter { width: 92px; flex-shrink: 0; padding-right: 8px; }
+.sc-root Label.research-era-number { font-size: 22px; -unity-font-style: bold; color: rgb(90, 102, 122); }
+.sc-root Label.research-era-name { font-size: 12px; color: rgb(140, 151, 170); white-space: normal; }
+
+.research-cell { flex-grow: 1; flex-basis: 0; margin-right: 8px; padding-bottom: 4px; }
+.sc-root Label.research-branch { margin-top: 0; }
+
+.unity-button.tech-node {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 6px 9px;
+    margin: 0 0 6px 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    background-color: rgba(255, 255, 255, 0.04);
+    -unity-text-align: upper-left;
+}
+
+.sc-root Label.tech-node-name { font-size: 13px; -unity-font-style: bold; color: rgb(226, 231, 240); white-space: normal; }
+.sc-root Label.tech-node-meta { font-size: 11px; color: rgb(140, 151, 170); margin-top: 1px; }
+
+.unity-button.tech-node--available { border-color: rgba(236, 142, 44, 0.55); }
+.unity-button.tech-node--available:hover { background-color: rgba(236, 142, 44, 0.12); }
+
+.unity-button.tech-node--known { background-color: rgba(0, 168, 136, 0.16); border-color: rgba(0, 168, 136, 0.4); }
+.tech-node--known Label.tech-node-meta { color: rgb(110, 214, 186); }
+
+.unity-button.tech-node--active { background-color: rgba(236, 142, 44, 0.22); border-color: rgb(236, 142, 44); }
+.tech-node--active Label.tech-node-meta { color: rgb(255, 214, 160); }
+
+.unity-button.tech-node--locked { opacity: 0.55; }
+.tech-node--future Label.tech-node-name { -unity-font-style: bold-and-italic; }
+
+.unity-button.tech-node--selected { border-width: 2px; border-color: rgb(246, 248, 252); }
+
+.research-detail {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.research-detail-text { flex-grow: 1; flex-shrink: 1; margin-right: 12px; }
+.sc-root Label.research-detail-name { font-size: 16px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.research-detail-text Label { margin-top: 2px; }
+
+/* Logo with lettering */
+
+.logo-plate {
+    min-height: 100px;
+    padding: 8px;
+    margin: 2px 0 4px 0;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.03);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    align-items: center;
+    justify-content: center;
+}
+
+.logo-plate--light { background-color: rgb(236, 238, 242); }
+
+.logo-lockup { flex-shrink: 0; }
+
+.choice-row { flex-direction: row; flex-wrap: wrap; }
+.unity-button.choice { margin: 0 6px 6px 0; padding: 4px 10px; }
+
+.company-logo.logo-plate--light {
+    background-color: rgb(236, 238, 242);
+    border-radius: 6px;
+    padding: 2px 6px;
+}

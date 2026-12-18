@@ -50,10 +50,12 @@ namespace SpaceCompany.Core.Launch
         /// <summary>Downrange arc flown during ascent before orbit insertion, in degrees of orbit.</summary>
         public const double AscentDownrangeDeg = 18;
 
-        public static LaunchPlan Plan(LaunchSite site, RocketDesign rocket, double payloadKg, LaunchTarget target, DateTime launchUtc)
+        /// <param name="ascentLossesMps">Gravity and drag losses on the way up; better ascent profiles lower them.</param>
+        public static LaunchPlan Plan(LaunchSite site, RocketDesign rocket, double payloadKg, LaunchTarget target, DateTime launchUtc,
+            double ascentLossesMps = LaunchBudget.DefaultAscentLossesMps)
         {
             double lat = site.Position.LatitudeDeg;
-            var ascent = LaunchBudget.ToCircularOrbit(lat, target.AltitudeM, target.InclinationDeg);
+            var ascent = LaunchBudget.ToCircularOrbit(lat, target.AltitudeM, target.InclinationDeg, ascentLossesMps);
             var performance = RocketPerformance.Analyze(rocket, payloadKg);
 
             double ascentDuration = 0;

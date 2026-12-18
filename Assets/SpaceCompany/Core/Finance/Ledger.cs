@@ -15,6 +15,7 @@ namespace SpaceCompany.Core.Finance
         StaffAndFacilities,
         ExistingBusinessCosts,
         LaunchCosts,
+        Research,
         Depreciation,
         Interest,
 
@@ -90,6 +91,7 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.StaffAndFacilities: return "Staff and facilities";
                 case LedgerCategory.ExistingBusinessCosts: return "Other business costs";
                 case LedgerCategory.LaunchCosts: return "Launch costs";
+                case LedgerCategory.Research: return "Research and development";
                 case LedgerCategory.Depreciation: return "Depreciation";
                 case LedgerCategory.Interest: return "Interest";
                 case LedgerCategory.CapitalSpending: return "Capital spending";

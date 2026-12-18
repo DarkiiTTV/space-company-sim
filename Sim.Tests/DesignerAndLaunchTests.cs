@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using NUnit.Framework;
 using SpaceCompany.Core.Business;
+using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Math;
@@ -139,7 +140,7 @@ namespace SpaceCompany.Tests
             var plan = LaunchPlanner.Plan(Site("cape-canaveral"), bp.ToDesign(), 2_000, new LaunchTarget("LEO", 400_000, 30), LaunchTime);
             var record = company.RecordLaunch(plan, bp.Name, "Sat-1", bp.CostMillions);
             Assert.That(record.FlightNumber, Is.EqualTo(1));
-            Assert.That(company.FundsMillions, Is.EqualTo(50 - bp.CostMillions).Within(1e-9));
+            Assert.That(company.FundsMillions, Is.EqualTo(50 - company.LaunchTotalMillions(bp.CostMillions, PayloadKind.TestMass, 2_000)).Within(1e-9));
             Assert.That(company.Launches.Count, Is.EqualTo(1));
             Assert.Throws<InvalidOperationException>(() => company.Spend(1_000));
         }

@@ -5,6 +5,7 @@ using NUnit.Framework;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
+using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.World;
 
@@ -213,25 +214,28 @@ namespace SpaceCompany.Tests
         [Test]
         public void LaunchingASatelliteBuildsAnEarningAsset()
         {
-            var company = new Company("Test Co", 200);
+            var books = new FinancialStart { CashMillions = 200 }.Create(Company.DefaultStartUtc);
+            var company = new Company("Test Co", books, CompanyFocus.SatelliteOperator,
+                new[] { Tech.CubeSats, Tech.SmallBus, Tech.MediumBus, Tech.GroundStations, Tech.Comms }, ResearchTeam.None);
             var bp = RocketBlueprint.Pathfinder();
             var site = LaunchSiteCatalog.All.First(s => s.Id == "cape-canaveral");
             var launchTime = new DateTime(2027, 1, 10, 0, 0, 0, DateTimeKind.Utc);
-            var plan = LaunchPlanner.Plan(site, bp.ToDesign(), 5_000, new LaunchTarget("LEO", 400_000, 30), launchTime);
-            double total = Company.LaunchTotalMillions(bp.CostMillions, 5_000, includeSatellite: true);
-            Assert.That(total, Is.EqualTo(bp.CostMillions + 2 + 45).Within(1e-9));
+            var plan = LaunchPlanner.Plan(site, bp.ToDesign(), 2_000, new LaunchTarget("LEO", 400_000, 30), launchTime);
+            double total = company.LaunchTotalMillions(bp.CostMillions, PayloadKind.Communications, 2_000);
+            Assert.That(total, Is.EqualTo(bp.CostMillions + 2 + 18).Within(1e-9));
 
-            var record = company.RecordLaunch(plan, bp.Name, "Sat-1", bp.CostMillions, includeSatellite: true);
+            var record = company.RecordLaunch(plan, bp.Name, "Sat-1", bp.CostMillions, PayloadKind.Communications);
             Assert.That(record.CostMillions, Is.EqualTo(total).Within(1e-9));
             Assert.That(company.FundsMillions, Is.EqualTo(200 - total).Within(1e-9));
             var asset = company.Finances.Assets.Single();
             Assert.That(asset.Kind, Is.EqualTo(AssetKind.Satellite));
-            Assert.That(asset.MonthlyRevenueMillions, Is.EqualTo(1.75).Within(1e-9));
+            // 0.35 per tonne per month, +25% for an operator, full share with its own ground stations.
+            Assert.That(asset.MonthlyRevenueMillions, Is.EqualTo(0.7 * 1.25).Within(1e-9));
 
             double premium = company.Finances.MarketPremiumMillions;
             Assert.That(premium, Is.EqualTo(CompanyFinances.TrackRecordPerLaunchMillions));
             company.Finances.Advance(new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc));
-            Assert.That(company.Finances.CurrentQuarter.Revenue, Is.GreaterThan(1.2));
+            Assert.That(company.Finances.CurrentQuarter.Revenue, Is.GreaterThan(0.6));
         }
 
         [Test]

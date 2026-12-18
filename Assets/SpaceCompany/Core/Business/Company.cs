@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
+using SpaceCompany.Core.Research;
+using SpaceCompany.Core.Rockets;
 
 namespace SpaceCompany.Core.Business
 {
@@ -28,24 +30,43 @@ namespace SpaceCompany.Core.Business
         public bool Success { get; }
     }
 
-    /// <summary>The player's company: its books, profile and launch history. Contracts and buildings come next.</summary>
+    /// <summary>The player's company: its books, knowledge, profile and launch history.</summary>
     public sealed class Company
     {
         /// <summary>Day one of the modern-era game.</summary>
         public static readonly DateTime DefaultStartUtc = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        private readonly List<LaunchRecord> _launches = new List<LaunchRecord>();
+        /// <summary>One-off science for the company's first payload in orbit.</summary>
+        public const double FirstOrbitScience = 40;
 
-        /// <summary>A company with only cash: no staff, assets, debt or history.</summary>
+        private readonly List<LaunchRecord> _launches = new List<LaunchRecord>();
+        private readonly RecurringItem _researchSalaries;
+        private RocketTech _rocketTech;
+        private int _rocketTechVersion = -1;
+
+        /// <summary>A launch provider with only cash: no staff, research team, assets, debt or history.</summary>
         public Company(string name, double startingFundsMillions)
-            : this(name, new FinancialStart { CashMillions = startingFundsMillions }.Create(DefaultStartUtc))
+            : this(name, new FinancialStart { CashMillions = startingFundsMillions }.Create(DefaultStartUtc), team: ResearchTeam.None)
         {
         }
 
-        public Company(string name, CompanyFinances finances)
+        /// <param name="knownTech">Starting knowledge; the company type's own list when null.</param>
+        public Company(string name, CompanyFinances finances, CompanyFocus focus = CompanyFocus.LaunchProvider,
+            IEnumerable<string> knownTech = null, ResearchTeam? team = null)
         {
             Name = name;
             Finances = finances ?? throw new ArgumentNullException(nameof(finances));
+            Focus = focus;
+            var info = FocusInfo;
+            Research = new ResearchState(knownTech ?? info.StartingTech, info.StartingScience)
+            {
+                HomeBranch = info.HomeBranch,
+                Team = team ?? info.Team,
+            };
+            _researchSalaries = new RecurringItem("Research team", LedgerCategory.Research,
+                ResearchTeamInfo.CostPerMonthMillions(Research.Team));
+            Finances.AddRecurring(_researchSalaries);
+            Finances.MonthClosed += _ => Research.AddScience(ResearchTeamInfo.SciencePerMonth(Research.Team));
         }
 
         public string Name { get; set; }
@@ -56,10 +77,27 @@ namespace SpaceCompany.Core.Business
         /// <summary>Id of the real company this game started as, or null for the player's own start-up.</summary>
         public string PresetId => Profile?.PresetId;
 
+        public CompanyFocus Focus { get; }
+        public CompanyFocusInfo FocusInfo => CompanyFocusInfo.Get(Focus);
+
         public CompanyFinances Finances { get; }
+        public ResearchState Research { get; }
 
         public double FundsMillions => Finances.Cash;
         public IReadOnlyList<LaunchRecord> Launches => _launches;
+
+        /// <summary>Moves the books and research forward to the game time.</summary>
+        public void Advance(DateTime nowUtc)
+        {
+            Finances.Advance(nowUtc);
+            Research.Advance(nowUtc);
+        }
+
+        public void SetResearchTeam(ResearchTeam team)
+        {
+            Research.Team = team;
+            Finances.SetRecurringAmount(_researchSalaries, ResearchTeamInfo.CostPerMonthMillions(team));
+        }
 
         public bool CanAfford(double costMillions) => FundsMillions >= costMillions;
 
@@ -76,32 +114,125 @@ namespace SpaceCompany.Core.Business
             Finances.Earn(category, amountMillions, note);
         }
 
-        /// <summary>Rocket plus, if <paramref name="includeSatellite"/>, building the satellite it carries.</summary>
-        public static double LaunchTotalMillions(double rocketCostMillions, double payloadKg, bool includeSatellite) =>
-            rocketCostMillions + (includeSatellite ? SatelliteEconomics.BuildCostMillions(payloadKg) : 0);
+        // ----- What the company can build ------------------------------------------------------------
+
+        /// <summary>Own rockets need launch operations know-how; hired launches don't.</summary>
+        public bool CanFlyOwnRockets => PresetId != null || Research.Knows(Tech.Telemetry);
+
+        public int MaxStages => Research.Knows(Tech.Staging) ? RocketBlueprint.MaxStages : 2;
+
+        /// <summary>Delta-v lost to gravity and drag on the way up, in m/s.</summary>
+        public double AscentLossesMps =>
+            LaunchBudget.DefaultAscentLossesMps - (Research.Knows(Tech.AscentProfiles) ? 100 : 0);
+
+        /// <summary>Engines the company can put on a stage: generic ones it has researched, plus its own real engines.</summary>
+        public IReadOnlyList<EngineModel> AvailableEngines
+        {
+            get
+            {
+                var list = new List<EngineModel>();
+                foreach (var engine in EngineCatalog.All)
+                {
+                    bool own = engine.Maker != null && engine.Maker == PresetId;
+                    bool researched = engine.Maker == null && Research.KnowsAll(TechTree.EngineRequirements(engine.Id));
+                    if (own || researched) list.Add(engine);
+                }
+                return list;
+            }
+        }
+
+        /// <summary>Mass and cost modifiers from the company's technology and strengths, for its own rockets.</summary>
+        public RocketTech RocketTech
+        {
+            get
+            {
+                if (_rocketTech != null && _rocketTechVersion == Research.Version) return _rocketTech;
+                var info = FocusInfo;
+                _rocketTechVersion = Research.Version;
+                _rocketTech = new RocketTech
+                {
+                    TankMassMultiplier = Research.Knows(Tech.CompositeTanks) ? 0.75 : Research.Knows(Tech.AlLiTanks) ? 0.85 : 1,
+                    TankCostMultiplier = Research.Knows(Tech.SteelTanks) ? 0.7 : 1,
+                    EngineCostMultiplier = info.EngineCostMultiplier,
+                    LaunchOperationsMultiplier = info.LaunchOperationsMultiplier,
+                };
+                return _rocketTech;
+            }
+        }
+
+        /// <summary>Heaviest satellite the company can build, from its satellite bus knowledge.</summary>
+        public double MaxSatelliteKg =>
+            Research.Knows(Tech.LargeBus) ? 8_000 :
+            Research.Knows(Tech.MediumBus) ? 3_000 :
+            Research.Knows(Tech.SmallBus) ? 500 :
+            Research.Knows(Tech.CubeSats) ? 50 : 0;
+
+        /// <summary>Why the company can't fly this payload, or null if it can.</summary>
+        public string PayloadProblem(PayloadKind kind, double massKg)
+        {
+            if (kind == PayloadKind.TestMass) return null;
+            if (kind == PayloadKind.Communications && !Research.Knows(Tech.Comms))
+                return "Research Communications payloads to build communications satellites.";
+            if (kind == PayloadKind.EarthImaging && !Research.Knows(Tech.Imaging))
+                return "Research Imaging and weather payloads to build imaging satellites.";
+            double max = MaxSatelliteKg;
+            if (massKg > max)
+            {
+                return max <= 0
+                    ? "Research CubeSats to build satellites."
+                    : $"Your satellite bus tops out at {max:N0} kg. Research a bigger bus.";
+            }
+            return null;
+        }
+
+        public double SatelliteCostMillions(PayloadKind kind, double massKg) =>
+            SatelliteEconomics.BuildCostMillions(kind, massKg) * (kind == PayloadKind.TestMass ? 1 : FocusInfo.SatelliteCostMultiplier);
+
+        /// <summary>Monthly service income for a new satellite, with the company's strengths and ground network.</summary>
+        public double SatelliteIncomeMillions(PayloadKind kind, double massKg)
+        {
+            double income = SatelliteEconomics.MonthlyRevenueMillions(kind, massKg);
+            if (income <= 0) return 0;
+            var info = FocusInfo;
+            if (kind == PayloadKind.Communications)
+            {
+                income *= info.CommsIncomeMultiplier;
+                if (Research.Knows(Tech.LaserLinks)) income *= 1.25;
+            }
+            if (kind == PayloadKind.EarthImaging) income *= info.ImagingIncomeMultiplier;
+            if (!Research.Knows(Tech.GroundStations)) income *= SatelliteEconomics.RentedGroundShare;
+            return income;
+        }
+
+        /// <summary>Rocket plus building the payload it carries.</summary>
+        public double LaunchTotalMillions(double rocketCostMillions, PayloadKind kind, double payloadKg) =>
+            rocketCostMillions + SatelliteCostMillions(kind, payloadKg);
 
         /// <summary>
-        /// Pays for a launch and records it. With <paramref name="includeSatellite"/> the company also builds the
-        /// satellite, which then earns service income. A payload in orbit goes on the balance sheet as an asset.
+        /// Pays for a launch and the payload it carries, and records it. A satellite goes on the balance sheet as an
+        /// asset and earns service income; a test mass is simply a cost. Every flight adds science.
         /// </summary>
-        public LaunchRecord RecordLaunch(LaunchPlan plan, string rocketName, string payloadName, double costMillions,
-            bool includeSatellite = false)
+        public LaunchRecord RecordLaunch(LaunchPlan plan, string rocketName, string payloadName, double rocketCostMillions,
+            PayloadKind kind = PayloadKind.TestMass)
         {
             if (!plan.CanReachOrbit) throw new InvalidOperationException(plan.Problem);
-            double total = LaunchTotalMillions(costMillions, plan.PayloadKg, includeSatellite);
+            string problem = PayloadProblem(kind, plan.PayloadKg);
+            if (problem != null) throw new InvalidOperationException(problem);
+            double total = LaunchTotalMillions(rocketCostMillions, kind, plan.PayloadKg);
             if (!CanAfford(total)) throw new InvalidOperationException("Not enough funds.");
 
-            Finances.Advance(plan.LaunchUtc);
-            if (plan.PayloadKg > 0)
+            Advance(plan.LaunchUtc);
+            if (kind != PayloadKind.TestMass && plan.PayloadKg > 0)
             {
-                double income = includeSatellite ? SatelliteEconomics.MonthlyRevenueMillions(plan.PayloadKg) : 0;
-                Finances.BuyAsset(payloadName, AssetKind.Satellite, total, SatelliteEconomics.LifeYears, income);
+                Finances.BuyAsset(payloadName, AssetKind.Satellite, total, SatelliteEconomics.LifeYears,
+                    SatelliteIncomeMillions(kind, plan.PayloadKg));
             }
             else
             {
-                Finances.Spend(LedgerCategory.LaunchCosts, total, rocketName + " test flight");
+                Finances.Spend(LedgerCategory.LaunchCosts, total, $"{rocketName}: {payloadName}");
             }
             Finances.MarketPremiumMillions += CompanyFinances.TrackRecordPerLaunchMillions;
+            Research.AddScience(FocusInfo.SciencePerLaunch + (_launches.Count == 0 ? FirstOrbitScience : 0));
 
             var record = new LaunchRecord(_launches.Count + 1, rocketName, plan.Site.Name, payloadName, plan.LaunchUtc,
                 total, success: true);

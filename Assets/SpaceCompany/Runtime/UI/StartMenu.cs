@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Geo;
+using SpaceCompany.Core.Research;
 using SpaceCompany.Core.World;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -22,8 +23,18 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _globeHint;
 
         private TextField _name;
-        private Image _preview;
         private Texture2D _previewTexture;
+        private VisualElement _lockupPlate;
+        private Image _lockup;
+        private Texture2D _lockupTexture;
+        private TextField _wordmark;
+        private bool _wordmarkEdited;
+        private string _tilesKey;
+        private readonly List<(LogoLayout layout, Button button)> _layoutButtons = new List<(LogoLayout, Button)>();
+        private readonly List<(LetterStyle style, Button button)> _styleButtons = new List<(LetterStyle, Button)>();
+        private readonly List<(LetterSpacing spacing, Button button)> _spacingButtons = new List<(LetterSpacing, Button)>();
+        private readonly List<(NameAccent accent, Button button)> _accentButtons = new List<(NameAccent, Button)>();
+        private readonly List<(Rgb color, Button button)> _nameSwatches = new List<(Rgb, Button)>();
         private readonly List<(LogoShape shape, Button button, Image image, Texture2D texture)> _shapeTiles =
             new List<(LogoShape, Button, Image, Texture2D)>();
         private readonly List<(LogoSymbol symbol, Button button, Image image, Texture2D texture)> _symbolTiles =
@@ -55,6 +66,10 @@ namespace SpaceCompany.Runtime.UI
         private Country _hqCountry;
         private string _hqPlaceName;
         private StartingCapital _capital = StartingCapital.Standard;
+        private CompanyFocus _focus = CompanyFocus.LaunchProvider;
+        private readonly List<(CompanyFocus focus, Button button)> _focusButtons = new List<(CompanyFocus, Button)>();
+        private Label _focusStrengths, _focusTech, _focusKit;
+        private CompanyFocus? _focusShown;
 
         public StartMenu(PrototypeHud hud) : base(hud, Ui.Element("menu-layer"))
         {
@@ -165,14 +180,46 @@ namespace SpaceCompany.Runtime.UI
             nameRow.Add(Ui.Button("Suggest", () => _name.value = CompanyNames.Random(_random), "btn--small"));
             _custom.Add(nameRow);
 
-            // Logo
+            // Company type
+            _custom.Add(Ui.Label("COMPANY TYPE", "section"));
+            var focusGrid = Ui.Element("focus-grid");
+            foreach (var info in CompanyFocusInfo.All)
+            {
+                var f = info.Focus;
+                var card = Ui.Button("", () => _focus = f, "focus-card");
+                var name = Ui.Label(info.Name, "focus-card-name");
+                name.pickingMode = PickingMode.Ignore;
+                card.Add(name);
+                var tagline = Ui.Label(info.IsPlayable ? info.Tagline : "Coming later", "muted", "focus-card-tagline");
+                tagline.pickingMode = PickingMode.Ignore;
+                card.Add(tagline);
+                card.SetEnabled(info.IsPlayable);
+                _focusButtons.Add((f, card));
+                focusGrid.Add(card);
+            }
+            _custom.Add(focusGrid);
+            var focusDetail = Ui.Element("stage-card", "focus-detail");
+            _focusStrengths = Ui.Label("", "wrap");
+            focusDetail.Add(_focusStrengths);
+            _focusTech = Ui.Label("", "muted", "focus-detail-line");
+            focusDetail.Add(_focusTech);
+            _focusKit = Ui.Label("", "muted", "focus-detail-line");
+            focusDetail.Add(_focusKit);
+            _custom.Add(focusDetail);
+
+            // Logo: the badge (also the marker on the globe) and the name in a lettering style
             _custom.Add(Ui.Label("LOGO", "section"));
-            var logoRow = Ui.Row("logo-row");
-            _preview = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
-            _preview.AddToClassList("logo-preview");
-            logoRow.Add(_preview);
-            var logoControls = Ui.Element("logo-controls");
-            logoControls.Add(Ui.Label("Badge", "field-caption"));
+            _lockupPlate = Ui.Element("logo-plate");
+            _lockup = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Ignore };
+            _lockup.AddToClassList("logo-lockup");
+            _lockupPlate.Add(_lockup);
+            _custom.Add(_lockupPlate);
+
+            _custom.Add(Ui.Label("Layout", "field-caption"));
+            _custom.Add(ChoiceRow(_layoutButtons, (LogoLayout[])System.Enum.GetValues(typeof(LogoLayout)),
+                LetteringInfo.Label, l => SetLogo(_logo.With(layout: l))));
+
+            _custom.Add(Ui.Label("Badge  \u00b7  also your marker on the globe", "field-caption"));
             var shapes = Ui.Element("tile-row");
             foreach (LogoShape shape in System.Enum.GetValues(typeof(LogoShape)))
             {
@@ -181,9 +228,7 @@ namespace SpaceCompany.Runtime.UI
                 _shapeTiles.Add((shape, button, image, null));
                 shapes.Add(button);
             }
-            logoControls.Add(shapes);
-            logoRow.Add(logoControls);
-            _custom.Add(logoRow);
+            _custom.Add(shapes);
 
             _custom.Add(Ui.Label("Symbol", "field-caption"));
             var symbols = Ui.Element("tile-row");
@@ -205,8 +250,36 @@ namespace SpaceCompany.Runtime.UI
             _border = Ui.Toggle("Inner ring", _logo.Border, e => SetLogo(_logo.With(border: e.newValue)));
             logoActions.Add(_border);
             logoActions.Add(Ui.Element("spacer"));
-            logoActions.Add(Ui.Button("Surprise me", () => SetLogo(LogoDesign.Random(_random)), "btn--small"));
+            logoActions.Add(Ui.Button("Surprise me", () => SetLogo(LogoDesign.Random(_random, _logo.Wordmark)), "btn--small"));
             _custom.Add(logoActions);
+
+            _custom.Add(Ui.Label("Name on the logo", "field-caption"));
+            var wordmarkRow = Ui.Row("field-row");
+            _wordmark = Ui.TextField(32);
+            _wordmark.RegisterValueChangedCallback(e =>
+            {
+                _wordmarkEdited = true;
+                SetLogo(_logo.With(wordmark: e.newValue));
+            });
+            wordmarkRow.Add(_wordmark);
+            wordmarkRow.Add(Ui.Button("Use company name", () =>
+            {
+                _wordmarkEdited = false;
+                SyncWordmark();
+            }, "btn--small"));
+            _custom.Add(wordmarkRow);
+
+            _custom.Add(Ui.Label("Lettering", "field-caption"));
+            _custom.Add(ChoiceRow(_styleButtons, (LetterStyle[])System.Enum.GetValues(typeof(LetterStyle)),
+                LetteringInfo.Label, l => SetLogo(_logo.With(lettering: l))));
+            _custom.Add(Ui.Label("Letter spacing", "field-caption"));
+            _custom.Add(ChoiceRow(_spacingButtons, (LetterSpacing[])System.Enum.GetValues(typeof(LetterSpacing)),
+                LetteringInfo.Label, l => SetLogo(_logo.With(spacing: l))));
+            _custom.Add(Ui.Label("Accent", "field-caption"));
+            _custom.Add(ChoiceRow(_accentButtons, (NameAccent[])System.Enum.GetValues(typeof(NameAccent)),
+                LetteringInfo.Label, a => SetLogo(_logo.With(accent: a))));
+            _custom.Add(Ui.Label("Name colour", "field-caption"));
+            _custom.Add(SwatchRow(_nameSwatches, c => SetLogo(_logo.With(nameColor: c))));
 
             // Headquarters
             _custom.Add(Ui.Label("HEADQUARTERS", "section"));
@@ -381,6 +454,28 @@ namespace SpaceCompany.Runtime.UI
             return (button, image);
         }
 
+        private static VisualElement ChoiceRow<T>(List<(T, Button)> list, T[] values, System.Func<T, string> label, System.Action<T> onPick)
+        {
+            var row = Ui.Element("choice-row");
+            foreach (var value in values)
+            {
+                var v = value;
+                var button = Ui.Button(label(value), () => onPick(v), "btn--small", "choice");
+                list.Add((value, button));
+                row.Add(button);
+            }
+            return row;
+        }
+
+        /// <summary>Until the player writes their own, the name on the logo follows the company name.</summary>
+        private void SyncWordmark()
+        {
+            if (_wordmarkEdited || _name == null) return;
+            string name = _name.value ?? "";
+            if (_logo.Wordmark != name) SetLogo(_logo.With(wordmark: name));
+            if (_wordmark.value != name) _wordmark.SetValueWithoutNotify(name);
+        }
+
         private static VisualElement SwatchRow(List<(Rgb, Button)> list, System.Action<Rgb> onPick)
         {
             var row = Ui.Element("swatch-row");
@@ -405,8 +500,35 @@ namespace SpaceCompany.Runtime.UI
         {
             _logoDirty = false;
             _previewTexture = LogoTextures.Render(_logo, 256, _previewTexture);
-            _preview.image = _previewTexture;
+            _lockupTexture = LogoTextures.RenderLockup(_logo, 120, _lockupTexture);
+            _lockup.image = _lockupTexture;
+            // Fit the logo into the plate: at most 84 tall and 440 wide.
+            float aspect = _lockupTexture.width / (float)_lockupTexture.height;
+            float height = Mathf.Min(84f, 440f / aspect);
+            _lockup.style.height = height;
+            _lockup.style.width = height * aspect;
+            Ui.SetClass(_lockupPlate, "logo-plate--light", LogoTextures.NeedsLightPlate(_logo));
 
+            foreach (var (layout, button) in _layoutButtons) Ui.SetClass(button, "btn--active", layout == _logo.Layout);
+            foreach (var (style, button) in _styleButtons) Ui.SetClass(button, "btn--active", style == _logo.Lettering);
+            foreach (var (spacing, button) in _spacingButtons) Ui.SetClass(button, "btn--active", spacing == _logo.Spacing);
+            foreach (var (accent, button) in _accentButtons) Ui.SetClass(button, "btn--active", accent == _logo.Accent);
+            foreach (var (color, button) in _nameSwatches) Ui.SetClass(button, "swatch--selected", color.Equals(_logo.NameColor));
+
+            // The badge tiles only change with the badge (and, for the monogram, the initials and lettering).
+            string tilesKey = $"{_logo.Shape}|{_logo.Symbol}|{_logo.Background}|{_logo.Foreground}|{_logo.Border}|{_logo.Initials}|{_logo.Lettering}";
+            if (tilesKey != _tilesKey)
+            {
+                _tilesKey = tilesKey;
+                RenderTiles();
+            }
+
+            // Keep the marker on the globe in step with the design.
+            if (_hq.HasValue && !_presetMode) Game.PlaceHeadquarters(_hq.Value, _previewTexture, CompanyName);
+        }
+
+        private void RenderTiles()
+        {
             for (int i = 0; i < _shapeTiles.Count; i++)
             {
                 var t = _shapeTiles[i];
@@ -426,9 +548,22 @@ namespace SpaceCompany.Runtime.UI
             foreach (var (color, button) in _backgroundSwatches) Ui.SetClass(button, "swatch--selected", color.Equals(_logo.Background));
             foreach (var (color, button) in _foregroundSwatches) Ui.SetClass(button, "swatch--selected", color.Equals(_logo.Foreground));
             _border.SetValueWithoutNotify(_logo.Border);
+        }
 
-            // Keep the marker on the globe in step with the design.
-            if (_hq.HasValue && !_presetMode) Game.PlaceHeadquarters(_hq.Value, _previewTexture, CompanyName);
+        private void ShowFocus(CompanyFocusInfo info)
+        {
+            _focusShown = info.Focus;
+            _focusStrengths.text = info.Strengths;
+            var tech = new List<string>();
+            foreach (var id in info.StartingTech) tech.Add(TechTree.Get(id).Name);
+            _focusTech.text = "Starts knowing: " + string.Join(", ", tech) + ".";
+            var kit = new List<string>();
+            foreach (var rocket in info.CreateRockets()) kit.Add(rocket.Name + " rocket design");
+            foreach (var asset in info.Assets) kit.Add(asset.Name.Substring(0, 1).ToLowerInvariant() + asset.Name.Substring(1));
+            kit.Add(ResearchTeamInfo.Label(info.Team).ToLowerInvariant() + " of researchers");
+            string kitText = string.Join(", ", kit);
+            _focusKit.text = "Comes with " + kitText + "." +
+                             (info.CreateRockets().Count == 0 ? " Buys launches on other companies' rockets to start with." : "");
         }
 
         private string CompanyName => string.IsNullOrWhiteSpace(_name.value) ? "Your company" : _name.value.Trim();
@@ -507,13 +642,15 @@ namespace SpaceCompany.Runtime.UI
                 return;
             }
             if (!_hq.HasValue || _hqCountry == null || string.IsNullOrWhiteSpace(_name.value)) return;
-            var profile = new CompanyProfile(_name.value, _logo, _hq.Value, _hqPlaceName, _hqCountry.Name, _hqCountry.IsoA3);
-            Game.FoundCompany(profile, _capital);
+            var logo = string.IsNullOrWhiteSpace(_logo.Wordmark) ? _logo.With(wordmark: _name.value.Trim()) : _logo;
+            var profile = new CompanyProfile(_name.value, logo, _hq.Value, _hqPlaceName, _hqCountry.Name, _hqCountry.IsoA3);
+            Game.FoundCompany(profile, _capital, _focus);
         }
 
         public override void Refresh()
         {
             if (!Visible) return;
+            if (InSetup) SyncWordmark();
             if (_logoDirty) RenderLogo();
             if (!InSetup) return;
 
@@ -530,6 +667,8 @@ namespace SpaceCompany.Runtime.UI
 
             Ui.Show(_globeHint, !_presetMode && !_hq.HasValue);
             foreach (var (capital, button) in _capitalOptions) Ui.SetClass(button, "btn--active", capital == _capital);
+            foreach (var (focus, button) in _focusButtons) Ui.SetClass(button, "focus-card--selected", focus == _focus);
+            if (_focusShown != _focus) ShowFocus(CompanyFocusInfo.Get(_focus));
 
             bool ready;
             if (_presetMode)

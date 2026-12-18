@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
+using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
 
 namespace SpaceCompany.Core.Business
@@ -24,7 +25,8 @@ namespace SpaceCompany.Core.Business
             Name = name;
             Summary = summary;
             Difficulty = difficulty;
-            Logo = logo;
+            // Logos are generic stand-ins: a badge beside the name in plain lettering.
+            Logo = string.IsNullOrEmpty(logo.Wordmark) ? logo.With(wordmark: name) : logo;
             Headquarters = headquarters;
             HqPlace = hqPlace;
             HqCountry = hqCountry;
@@ -46,6 +48,12 @@ namespace SpaceCompany.Core.Business
 
         /// <summary>Launch sites the company flies from today (ids in <see cref="World.LaunchSiteCatalog"/>).</summary>
         public IReadOnlyList<string> HomeSiteIds { get; }
+
+        /// <summary>What the company already knows on day one.</summary>
+        public IReadOnlyList<string> KnownTech { get; set; } = new string[0];
+
+        /// <summary>Size of its research team.</summary>
+        public ResearchTeam Team { get; set; } = ResearchTeam.Medium;
 
         /// <summary>Fresh copies of the company's rockets, ready for the Hangar.</summary>
         public List<RocketBlueprint> CreateRockets() => _rockets();
@@ -87,7 +95,11 @@ namespace SpaceCompany.Core.Business
                     f.CapTable.Add(new Shareholder("You (founder and management)", 42, isPlayer: true));
                     f.CapTable.Add(new Shareholder("Public shareholders", 58));
                     return f;
-                }),
+                })
+            {
+                KnownTech = Known(Era1(), Tech.MethaneEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.AutonomousDocking, Tech.Comms, Tech.Imaging, Tech.MediumBus, Tech.CrewCapsule),
+                Team = ResearchTeam.Large,
+            },
 
             new CompanyPreset("rocketlab", "Rocket Lab",
                 "Leading small launcher. Flies Electron from New Zealand, builds spacecraft, and is developing the larger Neutron.",
@@ -112,7 +124,11 @@ namespace SpaceCompany.Core.Business
                     f.CapTable.Add(new Shareholder("You (founder and management)", 10, isPlayer: true));
                     f.CapTable.Add(new Shareholder("Public shareholders", 90));
                     return f;
-                }),
+                })
+            {
+                KnownTech = Known(Era1(TechBranch.HumanFlight), Tech.CompositeTanks, Tech.AlLiTanks, Tech.ThrottleRestart, Tech.Comms, Tech.Imaging, Tech.MediumBus),
+                Team = ResearchTeam.Medium,
+            },
 
             new CompanyPreset("blueorigin", "Blue Origin",
                 "Deep-pocketed heavy-lift newcomer. Flies New Glenn from Florida and builds BE-4 engines; raised its first outside money in December 2026.",
@@ -137,7 +153,11 @@ namespace SpaceCompany.Core.Business
                     f.CapTable.Add(new Shareholder("You (founder)", 93, isPlayer: true));
                     f.CapTable.Add(new Shareholder("Series A investors", 7));
                     return f;
-                }),
+                })
+            {
+                KnownTech = Known(Era1(), Tech.MethaneEngines, Tech.HydrogenEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.Comms),
+                Team = ResearchTeam.Large,
+            },
 
             new CompanyPreset("firefly", "Firefly Aerospace",
                 "Small-launch and lunar company. Flies Alpha from Vandenberg; revenue is climbing fast but it still burns cash.",
@@ -162,7 +182,11 @@ namespace SpaceCompany.Core.Business
                     f.CapTable.Add(new Shareholder("Major investors", 50));
                     f.CapTable.Add(new Shareholder("Public shareholders", 44));
                     return f;
-                }),
+                })
+            {
+                KnownTech = Known(Era1(TechBranch.HumanFlight), Tech.AlLiTanks, Tech.CompositeTanks, Tech.MediumBus),
+                Team = ResearchTeam.Small,
+            },
 
             new CompanyPreset("isar", "Isar Aerospace",
                 "Europe's private launch hopeful. Spectrum reached orbit on its second flight in September 2026, flying from Andøya in Norway.",
@@ -186,8 +210,33 @@ namespace SpaceCompany.Core.Business
                     f.CapTable.Add(new Shareholder("You (founders)", 25, isPlayer: true));
                     f.CapTable.Add(new Shareholder("Venture investors", 75));
                     return f;
-                }),
+                })
+            {
+                KnownTech = Known(Era1(TechBranch.HumanFlight)),
+                Team = ResearchTeam.Small,
+            },
         };
+
+        /// <summary>Every era 1 node except those in the given branches.</summary>
+        private static List<string> Era1(params TechBranch[] skip)
+        {
+            var ids = new List<string>();
+            foreach (var node in TechTree.All)
+            {
+                if (node.Era == 1 && Array.IndexOf(skip, node.Branch) < 0) ids.Add(node.Id);
+            }
+            return ids;
+        }
+
+        private static string[] Known(List<string> baseline, params string[] more)
+        {
+            var ids = new List<string>(baseline);
+            foreach (var id in more)
+            {
+                if (!ids.Contains(id)) ids.Add(id);
+            }
+            return ids.ToArray();
+        }
 
         public static CompanyPreset Get(string id)
         {

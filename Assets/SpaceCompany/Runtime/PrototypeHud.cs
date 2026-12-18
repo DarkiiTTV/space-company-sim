@@ -34,6 +34,7 @@ namespace SpaceCompany.Runtime
         public HangarPanel Hangar { get; private set; }
         public LaunchPanel Launch { get; private set; }
         public FinancePanel Finance { get; private set; }
+        public ResearchPanel Research { get; private set; }
         public MarkerLabels Markers { get; private set; }
         public StatusOverlay Status { get; private set; }
         public StartMenu Menu { get; private set; }
@@ -97,6 +98,7 @@ namespace SpaceCompany.Runtime
             Hangar = Add(new HangarPanel(this));
             Launch = Add(new LaunchPanel(this));
             Finance = Add(new FinancePanel(this));
+            Research = Add(new ResearchPanel(this));
             TopBar = Add(new TopBar(this));
 
             Menu = new StartMenu(this);
@@ -108,6 +110,7 @@ namespace SpaceCompany.Runtime
             InputAdapter.KeyboardCaptured = _typingCheck;
             Game.SatelliteDeployed += OnSatelliteDeployed;
             Game.CompanyFounded += OnCompanyFounded;
+            Game.ResearchCompleted += OnResearchCompleted;
         }
 
         private T Add<T>(T part) where T : HudPart
@@ -126,14 +129,22 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the finances. Only one big panel is open at a time.</summary>
         public void ShowFinance(bool open) => ShowCenterPanel(Finance, open);
 
+        /// <summary>Opens or closes the science tree. Only one big panel is open at a time.</summary>
+        public void ShowResearch(bool open) => ShowCenterPanel(Research, open);
+
+        private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible;
+
+        private void CloseCenterPanels()
+        {
+            Hangar.Visible = false;
+            Launch.Visible = false;
+            Finance.Visible = false;
+            Research.Visible = false;
+        }
+
         private void ShowCenterPanel(HudPart panel, bool open)
         {
-            if (open)
-            {
-                Hangar.Visible = false;
-                Launch.Visible = false;
-                Finance.Visible = false;
-            }
+            if (open) CloseCenterPanels();
             panel.Visible = open;
         }
 
@@ -163,11 +174,9 @@ namespace SpaceCompany.Runtime
             {
                 Menu.Back();
             }
-            else if (Hangar.Visible || Launch.Visible || Finance.Visible)
+            else if (AnyCenterPanel)
             {
-                Hangar.Visible = false;
-                Launch.Visible = false;
-                Finance.Visible = false;
+                CloseCenterPanels();
             }
             else if (Sites.Visible || Satellites.Visible)
             {
@@ -192,6 +201,9 @@ namespace SpaceCompany.Runtime
             string verb = profile.PresetId != null ? "You're now running" : "Founded";
             Status.Toast($"{verb} {profile.Name}, with headquarters in {profile.HqPlace}, {profile.HqCountry}.", 8f);
         }
+
+        private void OnResearchCompleted(Core.Research.TechNode node) =>
+            Status.Toast(node.IsFuture ? $"Research complete: {node.Name}." : $"Research complete: {node.Name}. {node.Effect}", 7f);
 
         private void OnQuarterClosed(Core.Finance.QuarterReport report) =>
             Status.Toast($"{report.Label} closed: revenue {Format.Money(report.Revenue)}, net income {Format.Change(report.NetIncome)}. " +
@@ -226,6 +238,7 @@ namespace SpaceCompany.Runtime
             {
                 Game.SatelliteDeployed -= OnSatelliteDeployed;
                 Game.CompanyFounded -= OnCompanyFounded;
+                Game.ResearchCompleted -= OnResearchCompleted;
                 if (Game.Company != null) Game.Company.Finances.QuarterClosed -= OnQuarterClosed;
             }
             if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace SpaceCompany.Core.Business
 {
@@ -36,6 +37,15 @@ namespace SpaceCompany.Core.Business
         };
         private static readonly V2[] TriangleOuter = { new V2(0, 0.64), new V2(0.62, -0.46), new V2(-0.62, -0.46) };
         private static readonly V2[] TriangleInner = { new V2(0, 0.26), new V2(0.30, -0.27), new V2(-0.30, -0.27) };
+        private static readonly V2[] CometTail = { new V2(0.38, 0.14), new V2(0.14, 0.38), new V2(-0.56, -0.56) };
+        private static readonly V2[] ConstellationStars =
+        {
+            new V2(-0.52, -0.30), new V2(-0.22, 0.06), new V2(0.10, -0.14), new V2(0.36, 0.30), new V2(-0.04, 0.50),
+        };
+        private static readonly int[] ConstellationLines = { 0, 1, 1, 2, 2, 3, 3, 4, 4, 1 };
+        private static readonly V2[] TrajectoryPath = BuildTrajectory();
+        private static readonly V2[] TrajectoryArrow = { new V2(0.64, 0.40), new V2(0.36, 0.58), new V2(0.36, 0.22) };
+        private static readonly V2[][] StarburstRays = BuildRays();
 
         /// <summary>
         /// Renders the logo as size x size RGBA bytes, bottom row first (the order Unity textures use).
@@ -52,6 +62,7 @@ namespace SpaceCompany.Core.Business
             var fg = design.Foreground;
             double scale = design.Shape == LogoShape.Diamond ? 0.76 : design.Shape == LogoShape.Shield ? 0.92 : 1.0;
             var offset = design.Shape == LogoShape.Shield ? new V2(0, 0.05) : new V2(0, 0);
+            var monogram = design.Symbol == LogoSymbol.Monogram ? Monogram.For(design) : null;
 
             for (int y = 0; y < size; y++)
             {
@@ -71,7 +82,11 @@ namespace SpaceCompany.Core.Business
                         }
                         // Symbols are drawn in a frame scaled to fit the badge.
                         var q = (p - offset) * (1 / scale);
-                        if (design.Symbol == LogoSymbol.Orbit)
+                        if (monogram != null)
+                        {
+                            Blend(ref r, ref g, ref b, fg, Coverage(scale * monogram.Distance(q), pixel));
+                        }
+                        else if (design.Symbol == LogoSymbol.Orbit)
                         {
                             // Saturn-style: the ring passes in front of the planet with a small gap.
                             Blend(ref r, ref g, ref b, fg, Coverage(scale * Math.Max(Circle(q, 0.30), -OrbitGap(q)), pixel));
@@ -143,8 +158,121 @@ namespace SpaceCompany.Core.Business
                     double parallel = Math.Max(Math.Abs(Math.Abs(p.Y) - 0.30) - 0.03, Circle(p, 0.56));
                     return Math.Min(Math.Min(outline, equator), Math.Min(meridian, parallel));
                 }
+                case LogoSymbol.Satellite:
+                {
+                    var q = Rotate(p, 0.55);
+                    double body = RoundBox(q, 0.13, 0.17, 0.03);
+                    double arms = RoundBox(q, 0.26, 0.025, 0.01);
+                    double left = Math.Max(RoundBox(q - new V2(-0.44, 0), 0.19, 0.12, 0.02), -(Math.Abs(q.X + 0.44) - 0.016));
+                    double right = Math.Max(RoundBox(q - new V2(0.44, 0), 0.19, 0.12, 0.02), -(Math.Abs(q.X - 0.44) - 0.016));
+                    double mast = RoundBox(q - new V2(0, 0.21), 0.02, 0.05, 0.005);
+                    double dish = Circle(q - new V2(0, 0.29), 0.065);
+                    return Math.Min(Math.Min(Math.Min(body, arms), Math.Min(left, right)), Math.Min(mast, dish));
+                }
+                case LogoSymbol.Comet:
+                {
+                    // A tail split into three streaks behind a round head.
+                    var n = new V2(0.7071, -0.7071);
+                    var c = new V2(0.26, 0.26);
+                    double across = V2.Dot(p - c, n);
+                    double tail = Math.Max(Polygon(CometTail, p), -(Math.Abs(Math.Abs(across) - 0.055) - 0.018));
+                    return Math.Min(tail, Circle(p - c, 0.17));
+                }
+                case LogoSymbol.Constellation:
+                {
+                    double d = 10;
+                    for (int i = 0; i + 1 < ConstellationLines.Length; i += 2)
+                    {
+                        d = Math.Min(d, Segment(p, ConstellationStars[ConstellationLines[i]], ConstellationStars[ConstellationLines[i + 1]]) - 0.022);
+                    }
+                    for (int i = 0; i < ConstellationStars.Length; i++)
+                    {
+                        d = Math.Min(d, Circle(p - ConstellationStars[i], i == 3 ? 0.105 : 0.075));
+                    }
+                    return d;
+                }
+                case LogoSymbol.Trajectory:
+                {
+                    double d = Circle(p - TrajectoryPath[0], 0.085);
+                    for (int i = 1; i < TrajectoryPath.Length; i++) d = Math.Min(d, Segment(p, TrajectoryPath[i - 1], TrajectoryPath[i]) - 0.05);
+                    return Math.Min(d, Polygon(TrajectoryArrow, p));
+                }
+                case LogoSymbol.Starburst:
+                {
+                    double d = Circle(p, 0.17);
+                    foreach (var ray in StarburstRays) d = Math.Min(d, Polygon(ray, p));
+                    return d;
+                }
                 default:
                     return Circle(p, 0.3);
+            }
+        }
+
+        private static double Segment(V2 p, V2 a, V2 b)
+        {
+            var pa = p - a;
+            var ba = b - a;
+            double h = Math.Max(0, Math.Min(1, V2.Dot(pa, ba) / Math.Max(V2.Dot(ba, ba), 1e-12)));
+            return (pa - ba * h).Length;
+        }
+
+        /// <summary>The company's initials in its lettering, fitted inside the badge.</summary>
+        private sealed class Monogram
+        {
+            private readonly List<V2> _a = new List<V2>();
+            private readonly List<V2> _b = new List<V2>();
+            private V2[] _from, _to;
+            private double _halfWidth;
+            private bool _outline;
+            private double _minX, _maxX, _minY, _maxY;
+
+            public static Monogram For(LogoDesign design)
+            {
+                var m = new Monogram { _outline = design.Lettering == LetterStyle.Outline };
+                string initials = design.Initials;
+                if (initials.Length == 0) initials = "?";
+                if (!StrokeFont.Supports(initials[0])) initials = "A";
+                var strokes = new List<Stroke>();
+                StrokeFont.Layout(initials, design.Lettering, LetterSpacing.Tight, strokes);
+                if (strokes.Count == 0) return null;
+
+                double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
+                foreach (var s in strokes)
+                {
+                    minX = Math.Min(minX, Math.Min(s.X0, s.X1));
+                    maxX = Math.Max(maxX, Math.Max(s.X0, s.X1));
+                    minY = Math.Min(minY, Math.Min(s.Y0, s.Y1));
+                    maxY = Math.Max(maxY, Math.Max(s.Y0, s.Y1));
+                }
+                double weight = LetteringInfo.Weight(design.Lettering);
+                // Fit the letters (with their stroke width) into a 1.04 x 0.62 box in the middle of the badge.
+                double k = Math.Min(0.62 / (maxY - minY + weight), 1.04 / (maxX - minX + weight));
+                var centre = new V2((minX + maxX) / 2, (minY + maxY) / 2);
+                foreach (var s in strokes)
+                {
+                    m._a.Add((new V2(s.X0, s.Y0) - centre) * k);
+                    m._b.Add((new V2(s.X1, s.Y1) - centre) * k);
+                }
+                m._halfWidth = weight / 2 * k;
+                m._from = m._a.ToArray();
+                m._to = m._b.ToArray();
+                m._minX = (minX - centre.X) * k - m._halfWidth;
+                m._maxX = (maxX - centre.X) * k + m._halfWidth;
+                m._minY = (minY - centre.Y) * k - m._halfWidth;
+                m._maxY = (maxY - centre.Y) * k + m._halfWidth;
+                return m;
+            }
+
+            public double Distance(V2 p)
+            {
+                // Far from the letters: the distance to their box is close enough and much quicker.
+                double outside = Math.Max(Math.Max(_minX - p.X, p.X - _maxX), Math.Max(_minY - p.Y, p.Y - _maxY));
+                if (outside > 0.05) return outside;
+                double d = double.MaxValue;
+                for (int i = 0; i < _from.Length; i++) d = Math.Min(d, Segment(p, _from[i], _to[i]));
+                if (!_outline) return d - _halfWidth;
+                double line = _halfWidth * 0.3;
+                return Math.Abs(d - _halfWidth + line) - line;
             }
         }
 
@@ -220,6 +348,36 @@ namespace SpaceCompany.Core.Business
                 points[i] = new V2(Math.Cos(angle) * r, Math.Sin(angle) * r);
             }
             return points;
+        }
+
+        /// <summary>A rocket's climb: straight up off the pad, then pitching over towards orbit.</summary>
+        private static V2[] BuildTrajectory()
+        {
+            var p0 = new V2(-0.46, -0.56);
+            var p1 = new V2(-0.46, 0.40);
+            var p2 = new V2(0.38, 0.40);
+            var points = new V2[17];
+            for (int i = 0; i < points.Length; i++)
+            {
+                double t = (double)i / (points.Length - 1);
+                points[i] = p0 * ((1 - t) * (1 - t)) + p1 * (2 * (1 - t) * t) + p2 * (t * t);
+            }
+            return points;
+        }
+
+        /// <summary>Eight tapering rays, long and short in turn.</summary>
+        private static V2[][] BuildRays()
+        {
+            var rays = new V2[8][];
+            for (int i = 0; i < 8; i++)
+            {
+                double a = Math.PI / 2 + i * Math.PI / 4;
+                double length = i % 2 == 0 ? 0.64 : 0.44;
+                var dir = new V2(Math.Cos(a), Math.Sin(a));
+                var side = new V2(-dir.Y, dir.X);
+                rays[i] = new[] { dir * 0.12 + side * 0.075, dir * length, dir * 0.12 - side * 0.075 };
+            }
+            return rays;
         }
 
         private static V2[] BuildShield()

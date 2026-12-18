@@ -23,19 +23,24 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _noSite;
         private readonly VisualElement _form;
         private readonly DropdownField _rocket;
-        private readonly Label _rocketCost;
+        private readonly Label _rocketCost, _rocketHint;
+        private readonly DropdownField _payloadKind;
         private readonly Slider _altitude, _inclination, _mass;
         private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload;
         private readonly TextField _payloadName;
         private readonly Label _deltaV, _heading, _climb, _period, _satellite, _cost, _verdict;
         private readonly Button _launch;
 
-        private int _rocketIndex;
+        private static readonly PayloadKind[] Kinds = { PayloadKind.TestMass, PayloadKind.Communications, PayloadKind.EarthImaging };
+
+        private RocketBlueprint _selected;
+        private PayloadKind _kind = PayloadKind.TestMass;
+        private bool _kindChosen;
         private float _altitudeKm = 400;
         private float _inclinationDeg;
         private float _payloadTonnes = 1;
         private int _payloadCounter = 1;
-        private string _autoName = "Pathfinder Sat 1";
+        private string _autoName = "";
         private LaunchSite _lastSite;
         private string _rocketChoicesKey;
 
@@ -62,12 +67,14 @@ namespace SpaceCompany.Runtime.UI
             var rocketRow = Ui.Field(_form, "Rocket");
             _rocket = Ui.Dropdown(new List<string> { "-" }, 0, e =>
             {
-                int i = Game.Blueprints.FindIndex(b => b.Name == e.newValue);
-                if (i >= 0) _rocketIndex = i;
+                var match = Game.LaunchVehicles.FirstOrDefault(b => b.Name == e.newValue);
+                if (match != null) _selected = match;
             });
             rocketRow.Add(_rocket);
             _rocketCost = Ui.Label("", "value-label");
             rocketRow.Add(_rocketCost);
+            _rocketHint = Ui.Label("", "muted", "hint");
+            _form.Add(_rocketHint);
 
             _form.Add(Ui.Label("TARGET ORBIT", "section"));
             var presets = Ui.Row("presets");
@@ -94,9 +101,22 @@ namespace SpaceCompany.Runtime.UI
             inclinationRow.Add(_inclinationValue);
 
             _form.Add(Ui.Label("PAYLOAD", "section"));
+            var kindRow = Ui.Field(_form, "Type");
+            _payloadKind = Ui.Dropdown(Kinds.Select(SatelliteEconomics.Label).ToList(), 0, e =>
+            {
+                foreach (var kind in Kinds)
+                {
+                    if (SatelliteEconomics.Label(kind) == e.newValue)
+                    {
+                        _kind = kind;
+                        _kindChosen = true;
+                    }
+                }
+            });
+            kindRow.Add(_payloadKind);
+
             var nameRow = Ui.Field(_form, "Name");
             _payloadName = Ui.TextField(40);
-            _payloadName.SetValueWithoutNotify("Pathfinder Sat 1");
             nameRow.Add(_payloadName);
 
             var massRow = Ui.Field(_form, "Mass");
@@ -131,9 +151,37 @@ namespace SpaceCompany.Runtime.UI
 
         public void SelectRocket(RocketBlueprint blueprint)
         {
-            int i = Game.Blueprints.IndexOf(blueprint);
-            if (i >= 0) _rocketIndex = i;
+            _selected = blueprint;
             _planKey = null;
+        }
+
+        /// <summary>The rocket picked in the list, or the site estimate rocket if that one can't fly.</summary>
+        private RocketBlueprint CurrentRocket()
+        {
+            var vehicles = Game.LaunchVehicles;
+            if (_selected == null || !vehicles.Contains(_selected)) _selected = Game.ActiveBlueprint;
+            return _selected;
+        }
+
+        /// <summary>Until the player picks, offer the first satellite type the company can build.</summary>
+        private void DefaultKind()
+        {
+            if (_kindChosen) return;
+            var company = Game.Company;
+            _kind = company.PayloadProblem(PayloadKind.Communications, 1) == null ? PayloadKind.Communications
+                : company.PayloadProblem(PayloadKind.EarthImaging, 1) == null ? PayloadKind.EarthImaging
+                : PayloadKind.TestMass;
+        }
+
+        private string AutoName()
+        {
+            string company = Game.Company.Name.Split(' ')[0];
+            switch (_kind)
+            {
+                case PayloadKind.Communications: return $"{company} Comsat {_payloadCounter}";
+                case PayloadKind.EarthImaging: return $"{company} Imager {_payloadCounter}";
+                default: return $"{company} Test Mass {_payloadCounter}";
+            }
         }
 
         public override void Refresh()
@@ -158,14 +206,23 @@ namespace SpaceCompany.Runtime.UI
             }
             Ui.SetText(_subtitle, $"From {site.Name}, {site.Country}. Lowest direct inclination here {site.MinimumInclinationDeg:F1}\u00b0.");
 
-            var designs = Game.Blueprints;
-            _rocketIndex = Mathf.Clamp(_rocketIndex, 0, designs.Count - 1);
-            var bp = designs[_rocketIndex];
+            var bp = CurrentRocket();
+            if (bp == null) return;
             RefreshRocketChoices(bp);
             Ui.SetText(_rocketCost, Format.Money(bp.CostMillions));
+            string hint = bp.IsHired ? $"A launch bought from {bp.Provider}." : "";
+            if (!Game.Company.CanFlyOwnRockets && Game.Blueprints.Count > 0)
+            {
+                hint = (hint + " Your own designs can fly once you research Telemetry and range safety.").Trim();
+            }
+            Ui.SetText(_rocketHint, hint);
+            Ui.Show(_rocketHint, hint.Length > 0);
 
-            // Keep the suggested payload name in step with the rocket until the player types their own.
-            string autoName = $"{bp.Name} Sat {_payloadCounter}";
+            DefaultKind();
+            if (_payloadKind.value != SatelliteEconomics.Label(_kind)) _payloadKind.SetValueWithoutNotify(SatelliteEconomics.Label(_kind));
+
+            // Keep the suggested payload name in step with the payload type until the player types their own.
+            string autoName = AutoName();
             if (_payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
             _autoName = autoName;
 
@@ -189,7 +246,7 @@ namespace SpaceCompany.Runtime.UI
 
         private void RefreshRocketChoices(RocketBlueprint selected)
         {
-            var names = Game.Blueprints.Select(b => b.Name).ToList();
+            var names = Game.LaunchVehicles.Select(b => b.Name).ToList();
             string key = string.Join("|", names);
             if (key != _rocketChoicesKey)
             {
@@ -220,10 +277,14 @@ namespace SpaceCompany.Runtime.UI
 
         private void RefreshSummary(RocketBlueprint bp)
         {
+            var company = Game.Company;
             double payloadKg = _payloadTonnes * 1000.0;
-            double total = Company.LaunchTotalMillions(bp.CostMillions, payloadKg, includeSatellite: true);
-            bool affordable = Game.Company.CanAfford(total);
-            Ui.SetText(_satellite, $"{Format.Money(SatelliteEconomics.BuildCostMillions(payloadKg))} / {Format.Money(SatelliteEconomics.MonthlyRevenueMillions(payloadKg))} a month");
+            double total = company.LaunchTotalMillions(bp.CostMillions, _kind, payloadKg);
+            bool affordable = company.CanAfford(total);
+            string payloadProblem = company.PayloadProblem(_kind, payloadKg);
+            double income = company.SatelliteIncomeMillions(_kind, payloadKg);
+            Ui.SetText(_satellite, $"{Format.Money(company.SatelliteCostMillions(_kind, payloadKg))} / " +
+                (income > 0 ? $"{Format.Money(income)} a month" : "no income"));
             Ui.SetText(_cost, $"{Format.Money(total)} / {Format.Money(Game.Company.FundsMillions - total)}");
             Ui.SetClass(_cost, "warn", !affordable);
 
@@ -243,6 +304,9 @@ namespace SpaceCompany.Runtime.UI
             {
                 SetPlanStats(_plan);
                 if (!_plan.CanReachOrbit) verdict = _plan.Problem;
+                else if (!bp.IsHired && bp.Stages.Count > company.MaxStages)
+                    verdict = $"Your company can only stack {company.MaxStages} stages until it researches Fairings and staging.";
+                else if (payloadProblem != null) verdict = payloadProblem;
                 else if (!affordable) verdict = "Not enough cash for this launch. Borrow or raise money in Finances.";
                 else
                 {
@@ -278,14 +342,17 @@ namespace SpaceCompany.Runtime.UI
         private void DoLaunch()
         {
             if (_plan == null || !_plan.CanReachOrbit) return;
-            var bp = Game.Blueprints[_rocketIndex];
-            if (!Game.Company.CanAfford(Company.LaunchTotalMillions(bp.CostMillions, _plan.PayloadKg, includeSatellite: true))) return;
+            var bp = CurrentRocket();
+            var company = Game.Company;
+            if (bp == null || company.PayloadProblem(_kind, _plan.PayloadKg) != null) return;
+            if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
+            if (!company.CanAfford(company.LaunchTotalMillions(bp.CostMillions, _kind, _plan.PayloadKg))) return;
             string name = _payloadName.value.Trim();
             if (name.Length == 0) return;
 
-            Game.Launch(_plan, bp, name);
+            Game.Launch(_plan, bp, name, _kind);
             _payloadCounter++;
-            _autoName = $"{bp.Name} Sat {_payloadCounter}";
+            _autoName = AutoName();
             _payloadName.SetValueWithoutNotify(_autoName);
             _planKey = null;
 

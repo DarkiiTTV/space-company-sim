@@ -48,7 +48,7 @@ namespace SpaceCompany.Runtime.UI
 
             var bp = Game.ActiveBlueprint;
             Ui.SetText(_rocketHeader, bp != null ? $"{bp.Name.ToUpperInvariant()} FROM HERE" : "ROCKET FROM HERE");
-            if (_estimates.Update(site, bp))
+            if (_estimates.Update(site, bp, Game.AscentLossesFor(bp)))
             {
                 Ui.SetText(_leo, Format.Tonnes(_estimates.LeoPayloadKg));
                 Ui.SetText(_sso, _estimates.SsoReachable ? Format.Tonnes(_estimates.SsoPayloadKg) : "not reachable");

@@ -15,6 +15,10 @@ namespace SpaceCompany.Runtime.UI
     public sealed class HangarPanel : HudPart
     {
         private readonly VisualElement _tabs;
+        private readonly VisualElement _editor;
+        private readonly VisualElement _empty;
+        private readonly Label _emptyText;
+        private readonly Button _newDesign;
         private readonly List<Button> _tabButtons = new List<Button>();
         private readonly TextField _name;
         private readonly ScrollView _stageList;
@@ -36,7 +40,20 @@ namespace SpaceCompany.Runtime.UI
             _tabs = Ui.Row("tabs");
             Root.Add(_tabs);
 
-            var nameRow = Ui.Field(Root, "Name");
+            _empty = Ui.Element("hangar-empty");
+            _emptyText = Ui.Label("", "muted");
+            _empty.Add(_emptyText);
+            var emptyActions = Ui.Row("actions");
+            _newDesign = Ui.Button("Start a new design", NewDesign, "btn--primary");
+            emptyActions.Add(_newDesign);
+            emptyActions.Add(Ui.Button("Open research", () => Hud.ShowResearch(true)));
+            _empty.Add(emptyActions);
+            Root.Add(_empty);
+
+            _editor = Ui.Element("hangar-editor");
+            Root.Add(_editor);
+
+            var nameRow = Ui.Field(_editor, "Name");
             _name = Ui.TextField(40);
             _name.RegisterValueChangedCallback(e =>
             {
@@ -46,11 +63,11 @@ namespace SpaceCompany.Runtime.UI
 
             _stageList = new ScrollView(ScrollViewMode.Vertical);
             _stageList.AddToClassList("stage-list");
-            Root.Add(_stageList);
+            _editor.Add(_stageList);
 
-            Root.Add(Ui.Label("PERFORMANCE", "section"));
+            _editor.Add(Ui.Label("PERFORMANCE", "section"));
             _performance = Ui.Element("performance");
-            Root.Add(_performance);
+            _editor.Add(_performance);
 
             var actions = Ui.Row("actions");
             _useForEstimates = Ui.Button("Use for site estimates", () => Game.ActiveBlueprint = Current);
@@ -62,7 +79,7 @@ namespace SpaceCompany.Runtime.UI
                 Hud.Launch.SelectRocket(Current);
                 Hud.ShowLaunch(true);
             }, "btn--primary"));
-            Root.Add(actions);
+            _editor.Add(actions);
 
             Visible = false;
         }
@@ -79,10 +96,18 @@ namespace SpaceCompany.Runtime.UI
 
         public override void Refresh()
         {
-            if (!Visible || Game.Blueprints.Count == 0) return;
+            if (!Visible) return;
+            if (_builtTabs != Game.Blueprints.Count) BuildTabs();
+            bool empty = Game.Blueprints.Count == 0;
+            Ui.Show(_empty, empty);
+            Ui.Show(_editor, !empty);
+            if (empty)
+            {
+                RefreshEmpty();
+                return;
+            }
             var bp = Current;
 
-            if (_builtTabs != Game.Blueprints.Count) BuildTabs();
             for (int i = 0; i < _tabButtons.Count; i++)
             {
                 Ui.SetText(_tabButtons[i], Game.Blueprints[i].Name);
@@ -109,7 +134,33 @@ namespace SpaceCompany.Runtime.UI
                 _tabButtons.Add(tab);
                 _tabs.Add(tab);
             }
-            _tabs.Add(Ui.Button("+ Copy", CopyDesign, "btn--small"));
+            if (Game.Blueprints.Count > 0) _tabs.Add(Ui.Button("+ Copy", CopyDesign, "btn--small"));
+            Ui.Show(_tabs, Game.Blueprints.Count > 0);
+        }
+
+        private void RefreshEmpty()
+        {
+            var company = Game.Company;
+            bool hasEngines = company.AvailableEngines.Count > 0;
+            string text = hasEngines
+                ? "No rocket designs yet. Start one here; it can fly once your company knows Telemetry and range safety."
+                : "Your company doesn't know how to build rocket engines yet. Hired rockets in the Launch window " +
+                  "carry your satellites until then, or research Small kerosene engines to start building your own.";
+            if (hasEngines && company.CanFlyOwnRockets) text = "No rocket designs yet. Start one here.";
+            Ui.SetText(_emptyText, text);
+            Ui.Show(_newDesign, hasEngines);
+        }
+
+        private void NewDesign()
+        {
+            var engines = Game.Company.AvailableEngines;
+            if (engines.Count == 0) return;
+            var booster = engines.FirstOrDefault(e => !e.IsVacuumOnly) ?? engines[0];
+            var upper = engines.FirstOrDefault(e => e.IsVacuumOnly) ?? booster;
+            var stages = new List<StageBlueprint> { new StageBlueprint(booster.Id, 9, 22) };
+            if (Game.Company.MaxStages > 1) stages.Add(new StageBlueprint(upper.Id, 1, 4));
+            Game.AddBlueprint(new RocketBlueprint("New rocket", stages));
+            _selected = Game.Blueprints.Count - 1;
         }
 
         private void CopyDesign()
@@ -117,7 +168,7 @@ namespace SpaceCompany.Runtime.UI
             var designs = Game.Blueprints;
             var copy = Current.Clone();
             copy.Name = Current.Name + " Mk" + (designs.Count + 1);
-            designs.Add(copy);
+            Game.AddBlueprint(copy);
             _selected = designs.Count - 1;
         }
 
@@ -138,17 +189,21 @@ namespace SpaceCompany.Runtime.UI
             _stageList.Clear();
             _stageViews.Clear();
 
-            bool roomForMore = bp.Stages.Count < RocketBlueprint.MaxStages;
+            var engines = Game.Company.AvailableEngines;
+            int maxStages = Game.Company.MaxStages;
+            bool roomForMore = bp.Stages.Count < maxStages && engines.Count > 0;
+            var upper = engines.FirstOrDefault(e => e.IsVacuumOnly) ?? engines.FirstOrDefault();
+            var booster = engines.LastOrDefault(e => !e.IsVacuumOnly) ?? engines.FirstOrDefault();
             if (roomForMore)
             {
                 _stageList.Add(Ui.Button("+ Add an upper stage on top",
-                    () => bp.Stages.Add(new StageBlueprint("pip-v", 1, 5)), "btn--add"));
+                    () => bp.Stages.Add(new StageBlueprint(upper.Id, 1, 5)), "btn--add"));
             }
 
             // Top of the rocket first, like it stands on the pad.
             for (int i = bp.Stages.Count - 1; i >= 0; i--)
             {
-                var view = new StageView(bp, i, EngineCatalog.AvailableTo(Game.Company.PresetId));
+                var view = new StageView(bp, i, engines);
                 _stageViews.Insert(0, view);
                 _stageList.Add(view.Card);
             }
@@ -156,7 +211,11 @@ namespace SpaceCompany.Runtime.UI
             if (roomForMore)
             {
                 _stageList.Add(Ui.Button("+ Add a booster stage underneath",
-                    () => bp.Stages.Insert(0, new StageBlueprint("corvid", 3, 100)), "btn--add"));
+                    () => bp.Stages.Insert(0, new StageBlueprint(booster.Id, 3, 100)), "btn--add"));
+            }
+            else if (bp.Stages.Count >= maxStages && maxStages < RocketBlueprint.MaxStages)
+            {
+                _stageList.Add(Ui.Label($"Research Fairings and staging to stack more than {maxStages} stages.", "muted", "hint"));
             }
             _performanceKey = null;
         }
@@ -164,12 +223,17 @@ namespace SpaceCompany.Runtime.UI
         private void RefreshPerformance(RocketBlueprint bp)
         {
             var site = Game.SelectedSite ?? Game.HomeSite ?? LaunchSiteCatalog.All[0];
-            string key = Estimates.Signature(bp) + "|" + site.Id;
+            bp.Tech = Game.Company.RocketTech;
+            string key = Estimates.Signature(bp) + "|" + site.Id + "|" + Game.Company.MaxStages;
             if (key == _performanceKey) return;
             _performanceKey = key;
 
             _performance.Clear();
             var errors = bp.ValidationErrors().ToList();
+            if (bp.Stages.Count > Game.Company.MaxStages)
+            {
+                errors.Add($"Your company can only stack {Game.Company.MaxStages} stages until it researches Fairings and staging.");
+            }
             if (errors.Count > 0)
             {
                 foreach (var error in errors) _performance.Add(Ui.Label(error, "warn"));
@@ -194,7 +258,7 @@ namespace SpaceCompany.Runtime.UI
 
             Ui.Stat(_performance, "Cost per launch").text = Format.Money(bp.CostMillions);
 
-            _estimates.Update(site, bp);
+            _estimates.Update(site, bp, Game.AscentLossesFor(bp));
             var leo = Ui.Stat(_performance, $"Payload to {Estimates.LeoAltitudeM / 1000:N0} km from {site.Name}");
             leo.text = Format.Tonnes(_estimates.LeoPayloadKg);
             leo.AddToClassList(_estimates.LeoPayloadKg > 0 ? "good" : "warn");
@@ -279,7 +343,7 @@ namespace SpaceCompany.Runtime.UI
                 Ui.SetText(_count, Stage.EngineCount.ToString());
                 Ui.SetText(_propellantValue, $"{Stage.PropellantTonnes:N1} t");
                 Ui.SetText(_masses,
-                    $"Dry {Format.Tonnes(Stage.DryMassKg)}   \u00b7   Full {Format.Tonnes(Stage.DryMassKg + Stage.PropellantKg)}   \u00b7   Cost {Format.Money(Stage.CostMillions)}");
+                    $"Dry {Format.Tonnes(Stage.DryMass(_rocket.Tech))}   \u00b7   Full {Format.Tonnes(Stage.DryMass(_rocket.Tech) + Stage.PropellantKg)}   \u00b7   Cost {Format.Money(Stage.Cost(_rocket.Tech))}");
             }
 
             private int EngineIndex(string id)

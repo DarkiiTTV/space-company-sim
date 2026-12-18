@@ -11,7 +11,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _warp;
         private readonly Button _pause;
         private readonly Label _funds;
-        private readonly Button _finance, _sites, _satellites, _hangar, _launch;
+        private readonly Button _finance, _research, _sites, _satellites, _hangar, _launch;
 
         public TopBar(PrototypeHud hud) : base(hud, Ui.Element("panel", "topbar"))
         {
@@ -25,6 +25,7 @@ namespace SpaceCompany.Runtime.UI
             var faster = Ui.Button(">>", () => Game.Clock.FasterWarp(), "btn--small");
             _funds = Ui.Label("", "funds");
             _finance = Ui.Button("Finances", () => Hud.ShowFinance(!Hud.Finance.Visible));
+            _research = Ui.Button("Research", () => Hud.ShowResearch(!Hud.Research.Visible));
 
             _sites = Ui.Button("Sites", () => Hud.Sites.Visible = !Hud.Sites.Visible);
             _satellites = Ui.Button("Satellites", () => Hud.Satellites.Visible = !Hud.Satellites.Visible);
@@ -42,6 +43,7 @@ namespace SpaceCompany.Runtime.UI
             Root.Add(Ui.Element("bar-divider"));
             Root.Add(_funds);
             Root.Add(_finance);
+            Root.Add(_research);
             Root.Add(Ui.Element("bar-divider"));
             Root.Add(_sites);
             Root.Add(_satellites);
@@ -51,8 +53,19 @@ namespace SpaceCompany.Runtime.UI
 
         public override void Refresh()
         {
-            var logo = Game.LogoTexture;
-            if (_logo.image != logo) _logo.image = logo;
+            // The logo as designed: badge and name together, or the badge with the name as text.
+            var design = Game.Company.Profile?.Logo;
+            bool lockup = design != null && design.ShowsName && Game.LockupTexture != null;
+            var logo = lockup ? Game.LockupTexture : Game.LogoTexture;
+            if (_logo.image != logo)
+            {
+                _logo.image = logo;
+                float height = lockup ? 38 : 30;
+                _logo.style.height = height;
+                _logo.style.width = logo != null ? height * logo.width / (float)logo.height : height;
+                Ui.SetClass(_logo, "logo-plate--light", lockup && LogoTextures.NeedsLightPlate(design));
+            }
+            Ui.Show(_company, !lockup);
             Ui.SetText(_company, Game.Company.Name);
 
             var clock = Game.Clock;
@@ -62,6 +75,11 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_funds, Format.Money(Game.Company.FundsMillions));
             Ui.SetClass(_funds, "funds--negative", Game.Company.FundsMillions < 0);
             Ui.SetClass(_finance, "btn--active", Hud.Finance.Visible);
+            Ui.SetClass(_research, "btn--active", Hud.Research.Visible);
+            var research = Game.Company.Research;
+            Ui.SetText(_research, research.Active != null
+                ? $"Research {research.Progress(Game.Clock.NowUtc) * 100:0}%"
+                : $"Research · {research.Science:N0}");
 
             Ui.SetClass(_sites, "btn--active", Hud.Sites.Visible);
             Ui.SetClass(_satellites, "btn--active", Hud.Satellites.Visible);
