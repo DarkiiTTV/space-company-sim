@@ -48,21 +48,47 @@ namespace SpaceCompany.Tests
         }
 
         [Test]
-        public void ClockWarpsAndPauses()
+        public void ClockRunsInHoursAndDaysAndPauses()
         {
             var clock = new GameClock(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            Assert.That(clock.Warp, Is.EqualTo(3_600)); // an hour a second
             clock.Advance(2);
-            Assert.That(clock.ElapsedSeconds, Is.EqualTo(2));
-            clock.FasterWarp(); // 10x
+            Assert.That(clock.ElapsedSeconds, Is.EqualTo(7_200));
+            clock.FasterWarp();
+            clock.FasterWarp();
+            Assert.That(clock.SpeedName, Is.EqualTo("1 day/s"));
             clock.Advance(1);
-            Assert.That(clock.ElapsedSeconds, Is.EqualTo(12));
+            Assert.That(clock.NowUtc, Is.EqualTo(new DateTime(2027, 1, 2, 2, 0, 0, DateTimeKind.Utc)));
+            clock.FasterWarp(); // already the fastest
+            Assert.That(clock.Warp, Is.EqualTo(86_400));
+
             clock.TogglePause();
             clock.Advance(100);
-            Assert.That(clock.ElapsedSeconds, Is.EqualTo(12));
+            Assert.That(clock.NowUtc.Hour, Is.EqualTo(2));
             clock.TogglePause();
-            Assert.That(clock.Warp, Is.EqualTo(10));
-            clock.WarpIndex = 99;
-            Assert.That(clock.Warp, Is.EqualTo(GameClock.WarpLevels[GameClock.WarpLevels.Length - 1]));
+            Assert.That(clock.Warp, Is.EqualTo(86_400));
+
+            // Slower never pauses; faster from pause resumes one step up.
+            clock.SlowerWarp();
+            clock.SlowerWarp();
+            clock.SlowerWarp();
+            Assert.That(clock.WarpIndex, Is.EqualTo(1));
+            clock.TogglePause();
+            clock.FasterWarp();
+            Assert.That(clock.WarpIndex, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void WatchingALaunchSlowsTimeDown()
+        {
+            var clock = new GameClock(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc)) { WarpIndex = 3 };
+            clock.WatchingLaunch = true;
+            Assert.That(clock.SpeedName, Is.EqualTo("Launch"));
+            clock.Advance(10);
+            Assert.That(clock.ElapsedSeconds, Is.EqualTo(600));
+            clock.WatchingLaunch = false;
+            clock.Advance(1);
+            Assert.That(clock.ElapsedSeconds, Is.EqualTo(600 + 86_400));
         }
     }
 }

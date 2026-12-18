@@ -60,12 +60,12 @@ namespace SpaceCompany.Runtime.UI
             time.Add(stack);
 
             var speed = Ui.Row("speed-control");
-            _pause = IconButton(UiIcon.Pause, () => Game.Clock.TogglePause(), out _pauseIcon);
+            _pause = IconButton(UiIcon.Pause, () => Game.TogglePause(), out _pauseIcon);
             speed.Add(_pause);
-            speed.Add(IconButton(UiIcon.Slower, () => Game.Clock.SlowerWarp(), out _));
+            speed.Add(IconButton(UiIcon.Slower, () => Game.Slower(), out _));
             _warp = Ui.Label("", "speed-value");
             speed.Add(_warp);
-            speed.Add(IconButton(UiIcon.Faster, () => Game.Clock.FasterWarp(), out _));
+            speed.Add(IconButton(UiIcon.Faster, () => Game.Faster(), out _));
             time.Add(speed);
             Root.Add(time);
             Root.Add(Ui.Element("bar-divider"));
@@ -136,8 +136,9 @@ namespace SpaceCompany.Runtime.UI
 
             var clock = Game.Clock;
             Ui.SetText(_date, clock.NowUtc.ToString("ddd d MMM yyyy"));
-            Ui.SetText(_time, clock.NowUtc.ToString("HH:mm:ss") + " UTC");
-            Ui.SetText(_warp, clock.IsPaused ? "Paused" : $"{clock.Warp:N0}\u00d7");
+            // Hours only: minutes and seconds just flicker at these speeds.
+            Ui.SetText(_time, clock.WatchingLaunch ? clock.NowUtc.ToString("HH:mm") + " UTC" : clock.NowUtc.ToString("HH:00") + " UTC");
+            Ui.SetText(_warp, clock.SpeedName);
             Ui.SetClass(_warp, "speed-value--paused", clock.IsPaused);
             Ui.SetIcon(_pauseIcon, clock.IsPaused ? UiIcon.Play : UiIcon.Pause);
             Ui.SetClass(_pause, "speed-btn--paused", clock.IsPaused);

@@ -255,7 +255,7 @@
 .speed-btn--paused .speed-icon { -unity-background-image-tint-color: rgb(255, 196, 120); }
 
 .sc-root Label.speed-value {
-    min-width: 62px;
+    min-width: 84px;
     font-size: 13px;
     -unity-font-style: bold;
     -unity-text-align: middle-center;

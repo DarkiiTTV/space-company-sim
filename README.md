@@ -45,7 +45,8 @@ programs, all on a realistic 3D globe.
   country under the cursor shown at the bottom
 - Real 3D Earth with terrain and satellite imagery streamed from Cesium ion
 - Day and night lighting from the Sun's real position for the game date
-- Game clock with pause and time warp (1x to 100,000x)
+- Game clock with pause and three speeds: an hour, 12 hours or a day of game time per second. Time slows
+  down automatically while you watch a launch climb (press a speed button to skip)
 - 12 real spaceport locations you can select; each shows Earth's rotation bonus, the lowest
   inclination it can reach, and how much the starter rocket can carry to low orbit and sun-synchronous orbit
 - 4 demo satellites on real Keplerian orbits, with orbit lines and ground tracks
@@ -91,7 +92,7 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 | Move over the globe | Drag with left or right mouse, or WASD / arrow keys |
 | Zoom | Mouse wheel, or Q / E |
 | Pause | Space |
-| Time warp slower / faster | `,` / `.` (or `[` / `]`) |
+| Game speed slower / faster | `,` / `.` (or `[` / `]`) |
 | Select a site or satellite | Click its dot, or open Sites / Satellites in the top bar |
 | Close a panel, then the lists, then the selection | Esc |
 

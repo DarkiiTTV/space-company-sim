@@ -209,8 +209,9 @@ namespace SpaceCompany.Runtime
             _ascents.Add(view);
             _ascentOwners[view] = contract != null ? contract.ClientName : Company.Name;
 
-            // Slow time down so the climb is visible (about a minute of real time).
-            if (Clock.IsPaused || Clock.Warp > 10) Clock.WarpIndex = 2;
+            // Slow time down while the rocket climbs so it can be watched; the speed buttons skip it.
+            _skipLaunchWatch = false;
+            if (Clock.IsPaused) Clock.TogglePause();
             if (globeCamera != null)
             {
                 globeCamera.FlyTo(plan.Site.Position.LatitudeDeg, plan.Site.Position.LongitudeDeg, 4_000_000);
@@ -310,15 +311,38 @@ namespace SpaceCompany.Runtime
             CompanyFounded?.Invoke();
         }
 
+        private bool _skipLaunchWatch;
+
+        /// <summary>Pause or resume. During a launch this also stops slowing time down for it.</summary>
+        public void TogglePause()
+        {
+            if (Clock.WatchingLaunch && !Clock.IsPaused) _skipLaunchWatch = true;
+            Clock.TogglePause();
+        }
+
+        /// <summary>One speed up; during a launch the first press stops slowing time down for it.</summary>
+        public void Faster()
+        {
+            if (Clock.WatchingLaunch && !Clock.IsPaused) _skipLaunchWatch = true;
+            else Clock.FasterWarp();
+        }
+
+        public void Slower()
+        {
+            if (Clock.WatchingLaunch && !Clock.IsPaused) _skipLaunchWatch = true;
+            Clock.SlowerWarp();
+        }
+
         private void Update()
         {
             if (State == GameState.Playing)
             {
-                if (InputAdapter.KeyPressed(GameKey.Pause)) Clock.TogglePause();
-                if (InputAdapter.KeyPressed(GameKey.FasterWarp)) Clock.FasterWarp();
-                if (InputAdapter.KeyPressed(GameKey.SlowerWarp)) Clock.SlowerWarp();
+                if (InputAdapter.KeyPressed(GameKey.Pause)) TogglePause();
+                if (InputAdapter.KeyPressed(GameKey.FasterWarp)) Faster();
+                if (InputAdapter.KeyPressed(GameKey.SlowerWarp)) Slower();
             }
 
+            Clock.WatchingLaunch = _ascents.Count > 0 && !_skipLaunchWatch;
             Clock.Advance(Time.unscaledDeltaTime);
             DateTime now = Clock.NowUtc;
             if (State == GameState.Playing)

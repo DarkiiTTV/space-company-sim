@@ -43,7 +43,7 @@ namespace SpaceCompany.Runtime.UI
             AddHelp("Zoom", "scroll, or Q and E");
             AddHelp("Select", "click a dot");
             AddHelp("Pause", "Space");
-            AddHelp("Time warp", ",  and  .");
+            AddHelp("Game speed", ",  and  .");
             AddHelp("Close panels", "Esc");
             Ui.Show(_help, false);
             Root.Add(_help);

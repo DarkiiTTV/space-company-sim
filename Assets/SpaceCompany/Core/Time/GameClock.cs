@@ -3,14 +3,23 @@ using System;
 namespace SpaceCompany.Core.Time
 {
     /// <summary>
-    /// The campaign clock. Simulation time advances by real time multiplied by the current warp.
+    /// The campaign clock. Simulation time advances by real time multiplied by the current speed.
+    /// There are three speeds (an hour, half a day or a day of game time per real second) and pause.
+    /// While a launch is being watched, time slows down so the climb is visible.
     /// </summary>
     public sealed class GameClock
     {
-        /// <summary>Available time-warp multipliers. Index 0 is paused.</summary>
-        public static readonly double[] WarpLevels = { 0, 1, 10, 100, 1_000, 10_000, 100_000 };
+        /// <summary>Game seconds per real second for each speed. Index 0 is paused.</summary>
+        public static readonly double[] WarpLevels = { 0, 3_600, 43_200, 86_400 };
+
+        /// <summary>Names of the speeds, matching <see cref="WarpLevels"/>.</summary>
+        public static readonly string[] SpeedNames = { "Paused", "1 hour/s", "12 hours/s", "1 day/s" };
+
+        /// <summary>Speed while a launch is being watched: a ten-minute climb takes about ten seconds.</summary>
+        public const double LaunchWatchWarp = 60;
 
         private int _warpIndex = 1;
+        private int _resumeIndex = 1;
 
         public GameClock(DateTime startUtc)
         {
@@ -30,17 +39,38 @@ namespace SpaceCompany.Core.Time
             set => _warpIndex = System.Math.Max(0, System.Math.Min(WarpLevels.Length - 1, value));
         }
 
+        /// <summary>The chosen speed, in game seconds per real second.</summary>
         public double Warp => WarpLevels[_warpIndex];
+
         public bool IsPaused => _warpIndex == 0;
+
+        /// <summary>True while a launch is being watched: time runs at <see cref="LaunchWatchWarp"/> instead.</summary>
+        public bool WatchingLaunch { get; set; }
+
+        /// <summary>The speed time actually runs at right now.</summary>
+        public double EffectiveWarp => IsPaused ? 0 : WatchingLaunch ? System.Math.Min(LaunchWatchWarp, Warp) : Warp;
+
+        public string SpeedName => WatchingLaunch && !IsPaused ? "Launch" : SpeedNames[_warpIndex];
 
         public void Advance(double realSeconds)
         {
             if (realSeconds < 0) throw new ArgumentOutOfRangeException(nameof(realSeconds));
-            ElapsedSeconds += realSeconds * Warp;
+            ElapsedSeconds += realSeconds * EffectiveWarp;
         }
 
-        public void FasterWarp() => WarpIndex++;
-        public void SlowerWarp() => WarpIndex--;
+        /// <summary>Moves time forward to a moment (used when loading a saved game).</summary>
+        public void SetNow(DateTime nowUtc) => ElapsedSeconds = (nowUtc - StartUtc).TotalSeconds;
+
+        public void FasterWarp()
+        {
+            if (IsPaused) WarpIndex = _resumeIndex;
+            WarpIndex++;
+        }
+
+        public void SlowerWarp()
+        {
+            if (_warpIndex > 1) WarpIndex--;
+        }
 
         public void TogglePause()
         {
@@ -54,7 +84,5 @@ namespace SpaceCompany.Core.Time
                 WarpIndex = 0;
             }
         }
-
-        private int _resumeIndex = 1;
     }
 }
