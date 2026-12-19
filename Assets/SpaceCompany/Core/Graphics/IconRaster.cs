@@ -21,6 +21,7 @@ namespace SpaceCompany.Core.Graphics
         Facilities,
         Save,
         Companies,
+        Music,
     }
 
     /// <summary>
@@ -101,6 +102,8 @@ namespace SpaceCompany.Core.Graphics
                     return Floppy(p);
                 case UiIcon.Companies:
                     return Stocks(p);
+                case UiIcon.Music:
+                    return Notes(p);
                 default:
                     return 1;
             }
@@ -119,6 +122,24 @@ namespace SpaceCompany.Core.Graphics
             double head = Polygon(p, new V2(0.82, 0.64), new V2(0.36, 0.5), new V2(0.7, 0.16)) - 0.03;
             double axis = Box(p, new V2(0, -0.8), 0.9, 0.065, 0.04);
             return Math.Min(Math.Min(line, head), axis);
+        }
+
+        private static double Notes(V2 p)
+        {
+            // Two quavers joined by a slanted beam.
+            double left = NoteHead(p, new V2(-0.46, -0.52));
+            double right = NoteHead(p, new V2(0.5, -0.36));
+            double stems = Math.Min(Box(p, new V2(-0.24, 0.06), 0.06, 0.56, 0), Box(p, new V2(0.72, 0.22), 0.06, 0.56, 0));
+            double beam = Polygon(p, new V2(-0.3, 0.46), new V2(0.78, 0.66), new V2(0.78, 0.86), new V2(-0.3, 0.66));
+            return Math.Min(Math.Min(left, right), Math.Min(stems, beam));
+        }
+
+        private static double NoteHead(V2 p, V2 centre)
+        {
+            var q = Rotate(p - centre, 0.45);
+            double rx = 0.27, ry = 0.19;
+            double k = Math.Sqrt(q.X * q.X / (rx * rx) + q.Y * q.Y / (ry * ry));
+            return (k - 1) * ry;
         }
 
         private static double Finances(V2 p)

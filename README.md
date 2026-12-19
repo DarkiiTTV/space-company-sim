@@ -64,6 +64,15 @@ programs, all on a realistic 3D globe.
   buildings join yours (modules up to each module's limit), you learn what it knew and get its rockets (with
   their flight record and engines), its satellites in orbit and its contracts in hand (clients allow two extra
   months), and your reputation moves halfway to its own if that's higher
+- **Sky**: behind the globe, the 9,096 real stars you can see with the naked eye (plus a faint field of smaller
+  ones), the Milky Way and the Magellanic Clouds, the Sun, the Moon with its real phase and the five bright
+  planets where they really are on the game date. Hover a planet, the Moon or a bright star to see its name.
+  A blue haze of atmosphere glows round the Earth's edge, warm at sunrise and sunset, and the Sun's glare
+  spills over the edge as it comes out from behind the Earth. The sky turns with the game clock but never
+  faster than a calm 2 degrees a second, so it doesn't whirl at high game speeds.
+- **Music**: calm space music made as you play (slow pad chords, a low drone, sparse bells with echoes, a long
+  reverb), so it never repeats. The Music button in the top bar sets it off, quiet, medium or loud and skips
+  to the next piece; the title screen has an on/off switch. The setting is remembered.
 - **Facilities**: launch pads at launch sites grow in 3 levels: your own rockets need a pad at the site, and
   bigger pads take heavier rockets and turn around faster. The rocket factory, satellite factory, research lab
   and mission control at headquarters are modular: build the main building, then add modules one at a time,
@@ -142,9 +151,9 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 
 | Path | What it holds |
 | --- | --- |
-| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, buildings, contracts and rival companies, save files, logo rendering and lettering, interface icons, launch sites |
-| `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light |
-| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Companies, Facilities, Save and load, marker labels |
+| `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, buildings, contracts and rival companies, save files, logo rendering and lettering, interface icons, launch sites, star catalogue and planet positions, sky pictures, generated music |
+| `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light, sky and atmosphere glow, music player |
+| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Companies, Facilities, Save and load, Music, marker labels |
 | `Assets/SpaceCompany/Resources/SpaceCompanyUI` | Interface style sheet (`SpaceCompany.uss`) and runtime theme |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |
@@ -171,6 +180,11 @@ These also run on every push through GitHub Actions.
 - Country shapes, land borders and cities come from [Natural Earth](https://www.naturalearthdata.com)
   (public domain), packed into `Assets/SpaceCompany/Resources/SpaceCompanyData` by
   `Tools/pack_natural_earth.py`.
+- Stars come from the Yale Bright Star Catalogue, 5th revised edition (Hoffleit and Warren, 1991), via the
+  JSON conversion at github.com/brettonw/YaleBrightStarCatalog (MIT), packed by `Tools/pack_stars.py`.
+  Planet positions use JPL's approximate Keplerian elements (E. M. Standish); the Moon uses the
+  Astronomical Almanac's low-precision formulae. The Milky Way, Moon face, faint stars and music are
+  generated in code.
 - If text looks pixelated in the editor's Game view (common with Windows display scaling such as 150%),
   open the Game view's aspect menu (top left, e.g. "Free Aspect"), untick **Low Resolution Aspect Ratios**,
   and drag the **Scale** slider back to 1x. Built players always render at full resolution.

@@ -165,6 +165,12 @@ namespace SpaceCompany.Runtime
         public IReadOnlyList<OrbitView> OrbitViews => _orbitViews;
         public GlobeCameraController GlobeCamera => globeCamera;
 
+        /// <summary>Stars, Milky Way, Sun, Moon and planets behind the globe, and the atmosphere's glow.</summary>
+        public SkyView Sky { get; private set; }
+
+        /// <summary>The background music.</summary>
+        public MusicPlayer Music { get; private set; }
+
         /// <summary>Point on the globe under the mouse, if any.</summary>
         public GeodeticPosition? CursorPosition { get; private set; }
 
@@ -191,6 +197,9 @@ namespace SpaceCompany.Runtime
 
         private void Start()
         {
+            Sky = SkyView.Create(this);
+            Music = MusicPlayer.Create(this);
+
             var sitesRoot = new GameObject("Launch sites").transform;
             sitesRoot.SetParent(transform, false);
             foreach (var site in LaunchSiteCatalog.All)

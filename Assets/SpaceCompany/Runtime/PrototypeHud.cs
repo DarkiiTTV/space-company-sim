@@ -39,6 +39,7 @@ namespace SpaceCompany.Runtime
         public CompaniesPanel Companies { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
         public SavePanel Saves { get; private set; }
+        public MusicPanel Music { get; private set; }
         public MarkerLabels Markers { get; private set; }
         public StatusOverlay Status { get; private set; }
         public StartMenu Menu { get; private set; }
@@ -107,6 +108,7 @@ namespace SpaceCompany.Runtime
             Companies = Add(new CompaniesPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
             Saves = Add(new SavePanel(this));
+            Music = Add(new MusicPanel(this));
             TopBar = Add(new TopBar(this));
 
             Menu = new StartMenu(this);
@@ -201,6 +203,10 @@ namespace SpaceCompany.Runtime
             if (Game.State == GameState.Menu)
             {
                 Menu.Back();
+            }
+            else if (Music.Visible)
+            {
+                Music.Visible = false;
             }
             else if (AnyCenterPanel)
             {

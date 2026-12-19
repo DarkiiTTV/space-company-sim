@@ -32,7 +32,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _cash;
         private readonly Label _netCaption, _net;
         private readonly Label _reputation;
-        private readonly NavButton _finance, _research, _market, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves;
+        private readonly NavButton _finance, _research, _market, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -111,6 +111,7 @@ namespace SpaceCompany.Runtime.UI
             _launch = Nav(nav, UiIcon.Launch, "Launch", () => Hud.ShowLaunch(!Hud.Launch.Visible));
             nav.Add(Ui.Element("nav-divider"));
             _saves = Nav(nav, UiIcon.Save, "Save", () => Hud.ShowSaves(!Hud.Saves.Visible));
+            _music = Nav(nav, UiIcon.Music, "Music", () => Hud.Music.Visible = !Hud.Music.Visible);
             Root.Add(nav);
         }
 
@@ -186,6 +187,8 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_hangar, Hud.Hangar.Visible);
             SetActive(_launch, Hud.Launch.Visible);
             SetActive(_saves, Hud.Saves.Visible);
+            SetActive(_music, Hud.Music.Visible);
+            Ui.SetClass(_music.Button, "nav-btn--muted", Game.Music != null && !Game.Music.On);
 
             RefreshResearch();
             RefreshMarket();

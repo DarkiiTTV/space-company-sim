@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Geo;
+using SpaceCompany.Core.Graphics;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.World;
 using UnityEngine;
@@ -24,6 +25,8 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _globeHint;
         private Button _continue;
         private Label _continueNote;
+        private Button _musicToggle;
+        private Label _musicLabel;
         private SaveSlot _latest;
         private VisualElement _loadList;
         private Label _loadStatus;
@@ -118,11 +121,23 @@ namespace SpaceCompany.Runtime.UI
             buttons.Add(_continueNote);
             buttons.Add(Ui.Button("Load game", ShowLoad, "btn--menu"));
             buttons.Add(Ui.Button("Quit", Quit, "btn--menu"));
+            _musicToggle = Ui.Button("", ToggleMusic, "btn--link", "menu-music");
+            _musicToggle.Add(Ui.Icon(UiIcon.Music, "menu-music-icon"));
+            _musicLabel = Ui.Label("", "menu-music-label");
+            _musicLabel.pickingMode = PickingMode.Ignore;
+            _musicToggle.Add(_musicLabel);
+            buttons.Add(_musicToggle);
             title.Add(buttons);
 
             title.Add(Ui.Label("Prototype build. Earth imagery and terrain: Cesium ion and Bing Maps. Borders and cities: Natural Earth.",
                 "menu-footer"));
             return title;
+        }
+
+        private void ToggleMusic()
+        {
+            var music = Game.Music;
+            if (music != null) music.On = !music.On;
         }
 
         private static void Quit()
@@ -716,6 +731,9 @@ namespace SpaceCompany.Runtime.UI
         public override void Refresh()
         {
             if (!Visible) return;
+            bool musicOn = Game.Music == null || Game.Music.On;
+            Ui.SetText(_musicLabel, musicOn ? "Music on" : "Music off");
+            Ui.SetClass(_musicToggle, "menu-music--off", !musicOn);
             if (InSetup) SyncWordmark();
             if (_logoDirty) RenderLogo();
             if (!InSetup) return;
