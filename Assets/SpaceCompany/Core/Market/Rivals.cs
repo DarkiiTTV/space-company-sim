@@ -639,12 +639,45 @@ namespace SpaceCompany.Core.Market
             AddProgrammeTech("firefly", Tech.DeepSpaceNavigation, Tech.LunarLander);
             AddProgrammeTech("meridian", Tech.AutonomousDocking, Tech.CargoSpacecraft);
             AddProgrammeTech("atlasridge", Tech.AutonomousDocking, Tech.CargoSpacecraft);
-            AddProgrammeTech("kettleby", Tech.ScienceRacks, Tech.LifeSupport, Tech.HighEfficiencyPower);
+            AddProgrammeTech("kettleby", Tech.ScienceRacks, Tech.LifeSupport, Tech.HighEfficiencyPower, Tech.HighResOptics, Tech.Radar);
             AddProgrammeTech("novaform", Tech.ScienceRacks, Tech.LifeSupport, Tech.HighEfficiencyPower, Tech.StationModules, Tech.ElectricPropulsion,
-                Tech.IonEngines, Tech.DeepSpaceNavigation, Tech.LaserLinks, Tech.LunarRelay, Tech.SurfaceHabitats);
-            AddProgrammeTech("lindqvist", Tech.ScienceRacks);
+                Tech.IonEngines, Tech.DeepSpaceNavigation, Tech.LaserLinks, Tech.LunarRelay, Tech.SurfaceHabitats, Tech.HighResOptics);
+            AddProgrammeTech("lindqvist", Tech.ScienceRacks, Tech.Radar);
             return list;
         }
+
+        /// <summary>
+        /// What rivals learn as the years go by, in months after the game starts, so that later programmes find bidders.
+        /// (Rivals don't research like the player; this is their roadmap.)
+        /// </summary>
+        public static readonly IReadOnlyList<(string rival, int months, string[] tech)> LaterTech = new (string, int, string[])[]
+        {
+            ("novaform", 18, new[] { Tech.SpaceTelescopes }),
+            ("kettleby", 20, new[] { Tech.OrbitalServicing }),
+            ("kettleby", 24, new[] { Tech.LargeBus, Tech.SpaceTelescopes }),
+            ("spacex", 30, new[] { Tech.OrbitalRefuelling }),
+            ("blueorigin", 30, new[] { Tech.ClosedLoopLifeSupport }),
+            ("novaform", 36, new[] { Tech.OrbitalServicing, Tech.SolarElectricTugs, Tech.PowerBeaming }),
+            ("rocketlab", 36, new[] { Tech.HighResOptics, Tech.IonEngines }),
+            ("blueorigin", 36, new[] { Tech.CrewCapsule }),
+            ("atlasridge", 40, new[] { Tech.OrbitalRefuelling, Tech.LargeBus }),
+            ("corvane", 40, new[] { Tech.InSituResources }),
+            ("novaform", 48, new[] { Tech.ClosedLoopLifeSupport, Tech.AutonomousDocking }),
+            ("blueorigin", 54, new[] { Tech.InSpaceManufacturing, Tech.InflatableHabitats }),
+            ("spacex", 54, new[] { Tech.MarsLanding }),
+            ("firefly", 60, new[] { Tech.MarsLanding }),
+            ("rocketlab", 60, new[] { Tech.SolarElectricTugs }),
+            ("kettleby", 66, new[] { Tech.PowerBeaming }),
+            ("novaform", 72, new[] { Tech.DeepSpaceOptical, Tech.MarsLanding, Tech.InSpaceManufacturing }),
+            ("rocketlab", 72, new[] { Tech.DeepSpaceOptical }),
+            ("corvane", 84, new[] { Tech.DeepSpaceNavigation, Tech.OrbitalRefuelling, Tech.NuclearThermal }),
+            ("blueorigin", 84, new[] { Tech.SurfaceHabitats }),
+            ("spacex", 90, new[] { Tech.MarsPropellantPlant, Tech.ClosedLoopLifeSupport }),
+            ("corvane", 90, new[] { Tech.MarsPropellantPlant }),
+            ("novaform", 90, new[] { Tech.InflatableHabitats }),
+            ("blueorigin", 120, new[] { Tech.ArtificialGravity }),
+            ("novaform", 120, new[] { Tech.ArtificialGravity }),
+        };
 
         private static StartingAsset Asset(string name, AssetKind kind, double value, double years) => new StartingAsset(name, kind, value, years);
 

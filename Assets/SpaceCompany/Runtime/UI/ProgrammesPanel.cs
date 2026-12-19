@@ -9,7 +9,7 @@ using UnityEngine.UIElements;
 namespace SpaceCompany.Runtime.UI
 {
     /// <summary>
-    /// The big programmes: space stations, the Lunar Gateway, the Moon base. Each is split into lots that companies bid
+    /// The big programmes: space stations, the Lunar Gateway, Moon and Mars bases. Each is split into lots that companies bid
     /// on; an agency picks one or more winners per lot, and each gets years of work. Lists programmes on the left
     /// (open, under way, coming) and the chosen programme's lots on the right, with bidding.
     /// </summary>
@@ -92,22 +92,22 @@ namespace SpaceCompany.Runtime.UI
             if (running.Count > 0) _list.Add(Ui.Label("UNDER WAY", "section", "prog-section"));
             foreach (var p in running) _list.Add(ListItem(market, p, null));
             if (upcoming.Count > 0) _list.Add(Ui.Label("COMING UP", "section", "prog-section"));
-            foreach (var (p, when) in upcoming) _list.Add(ListItem(market, p, when));
+            foreach (var (p, when, waitsFor) in upcoming) _list.Add(ListItem(market, p, when, waitsFor));
 
             _detail.Clear();
             var chosen = market.Programmes.FirstOrDefault(p => p.Id == _selected);
             if (chosen != null)
             {
-                BuildDetail(market, chosen, null);
+                BuildDetail(market, chosen, null, null);
             }
             else
             {
-                var (programme, when) = upcoming.FirstOrDefault(u => u.programme.Id == _selected);
-                if (programme != null) BuildDetail(market, programme, when);
+                var (programme, when, waitsFor) = upcoming.FirstOrDefault(u => u.programme.Id == _selected);
+                if (programme != null) BuildDetail(market, programme, when, waitsFor);
             }
         }
 
-        private VisualElement ListItem(ContractMarket market, Programme p, DateTime? announce)
+        private VisualElement ListItem(ContractMarket market, Programme p, DateTime? announce, string waitsFor = null)
         {
             string id = p.Id;
             var item = Ui.Button("", () => _selected = id, "prog-item");
@@ -120,7 +120,7 @@ namespace SpaceCompany.Runtime.UI
             string status;
             if (announce is DateTime when)
             {
-                status = $"Announced {when:MMM yyyy}";
+                status = waitsFor != null ? $"After {waitsFor}, {when:MMM yyyy} at the earliest" : $"Expected {when:MMM yyyy}";
             }
             else if (p.HasOpenLots)
             {
@@ -141,7 +141,7 @@ namespace SpaceCompany.Runtime.UI
 
         // ----- One programme ----------------------------------------------------------------------------
 
-        private void BuildDetail(ContractMarket market, Programme p, DateTime? announce)
+        private void BuildDetail(ContractMarket market, Programme p, DateTime? announce, string waitsFor)
         {
             var head = Ui.Element("prog-head");
             head.Add(Ui.Label(p.Name, "prog-title"));
@@ -149,7 +149,10 @@ namespace SpaceCompany.Runtime.UI
             head.Add(Ui.Label(p.Summary, "wrap", "prog-summary"));
             double total = p.Lots.Sum(l => l.TotalGuideMillions * l.Winners);
             head.Add(Ui.Label((announce is DateTime when
-                                  ? $"Agencies plan to announce it in {when:MMMM yyyy}; bids will then stay open {ProgrammeCatalog.BidMonths} months.  \u00b7  "
+                                  ? (waitsFor != null
+                                        ? $"Agencies will announce it once bidding on {waitsFor} is over: {when:MMMM yyyy} at the earliest. "
+                                        : $"Agencies plan to announce it in {when:MMMM yyyy}. ") +
+                                    $"Bids will then stay open {ProgrammeCatalog.BidMonths} months.  \u00b7  "
                                   : $"Announced {p.AnnouncedUtc:d MMM yyyy}.  \u00b7  ") +
                               $"Worth about {Format.Money(total)} to all winners together.", "muted", "wrap"));
             _detail.Add(head);

@@ -10,7 +10,7 @@ using SpaceCompany.Core.Save;
 
 namespace SpaceCompany.Tests
 {
-    /// <summary>The big programmes: stations, the Lunar Gateway and the Moon base, with lots several companies can win.</summary>
+    /// <summary>The big programmes: stations, the Lunar Gateway, Moon and Mars bases, with lots several companies can win.</summary>
     public class ProgrammeTests
     {
         private static readonly DateTime Start = Company.DefaultStartUtc;
@@ -41,7 +41,7 @@ namespace SpaceCompany.Tests
         [Test]
         public void EveryProgrammeIsWellFormed()
         {
-            foreach (var (id, _) in ProgrammeCatalog.Schedule)
+            foreach (var (id, _, _) in ProgrammeCatalog.Schedule)
             {
                 var p = ProgrammeCatalog.Create(id, Start);
                 Assert.That(p, Is.Not.Null, id);
@@ -79,6 +79,43 @@ namespace SpaceCompany.Tests
             Assert.That(iss.HasOpenLots, Is.False, "the station's lots have been awarded");
             Assert.That(iss.Lots.Where(l => l.Kind == LotKind.Development).All(l => l.Awards.Count > 0), Is.True);
             Assert.That(iss.Lot("cargo-launches").Awards.Count, Is.EqualTo(2), "two companies fly cargo");
+        }
+
+        [Test]
+        public void LaterProgrammesWaitForTheOnesBeforeThem()
+        {
+            var player = Maker();
+            var market = Market(player);
+            var mars = market.UpcomingProgrammes.Single(u => u.programme.Id == "mars-base");
+            Assert.That(mars.waitsFor, Is.EqualTo("Artemis Moon base"));
+            Assert.That(mars.announceUtc, Is.EqualTo(market.ProgrammeEpochUtc.AddMonths(96)));
+            Assert.That(market.UpcomingProgrammes.Single(u => u.programme.Id == "debris").waitsFor, Is.Null);
+            Assert.That(ProgrammeCatalog.After("rotating-station"), Is.EqualTo("mars-base"));
+            var corvane = market.Rivals.Single(r => r.Id == "corvane");
+            Assert.That(corvane.KnownTech, Does.Not.Contain(Tech.NuclearThermal));
+
+            // Ten years on, and the Moon base is still asking for landers: the Mars base waits for them.
+            var moon = ProgrammeCatalog.Create("moon-base", market.NowUtc.AddMonths(-60));
+            foreach (var lot in moon.Lots) lot.Abandoned = true;
+            var landers = moon.Lot("landers");
+            landers.Abandoned = false;
+            landers.BidsCloseUtc = market.NowUtc.AddMonths(3);
+            market.RestoreProgrammes(market.ProgrammeEpochUtc.AddMonths(-120), new[] { moon });
+            Assert.That(corvane.KnownTech, Does.Contain(Tech.NuclearThermal), "rivals have learnt what ten years bring");
+
+            RunMonths(player, market, 1);
+            Assert.That(market.Programmes.Any(p => p.Id == "mars-base"), Is.False);
+            Assert.That(market.Programmes.Any(p => p.Id == "fuel-depot"), Is.True, "programmes that wait for nothing are announced");
+            mars = market.UpcomingProgrammes.Single(u => u.programme.Id == "mars-base");
+            Assert.That(mars.waitsFor, Is.EqualTo("Artemis Moon base"));
+            Assert.That(mars.announceUtc, Is.GreaterThanOrEqualTo(landers.BidsCloseUtc));
+
+            RunMonths(player, market, 4);
+            Assert.That(landers.Awards.Count, Is.GreaterThan(0));
+            var announced = market.Programmes.Single(p => p.Id == "mars-base");
+            Assert.That(announced.AnnouncedUtc, Is.EqualTo(landers.Awards[0].StartUtc), "announced the month the landers were awarded");
+            Assert.That(market.UpcomingProgrammes.Any(u => u.programme.Id == "mars-base"), Is.False);
+            Assert.That(market.UpcomingProgrammes.Single(u => u.programme.Id == "rotating-station").waitsFor, Is.EqualTo("Mars base"));
         }
 
         [Test]

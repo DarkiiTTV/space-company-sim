@@ -48,11 +48,12 @@ namespace SpaceCompany.Tests
             Assert.That(research.Effect(Tech.SteelTanks, 0.7), Is.EqualTo(0.7).Within(1e-12), "as written on the card when new");
             Assert.That(research.Effect(Tech.AlLiTanks, 0.85), Is.EqualTo(1), "nothing from a technology it doesn't know");
 
-            for (int m = 0; m < 18; m++) research.GainExperience();
+            Assert.That(ResearchState.MonthsToMaster, Is.EqualTo(120), "ten years to master a technology");
+            for (int m = 0; m < 60; m++) research.GainExperience();
             Assert.That(research.ExpertiseOf(Tech.SteelTanks), Is.EqualTo(0.5).Within(1e-12));
             Assert.That(research.Effect(Tech.SteelTanks, 0.7), Is.EqualTo(1 - 0.3 * 1.125).Within(1e-12));
 
-            for (int m = 0; m < 40; m++) research.GainExperience();
+            for (int m = 0; m < 100; m++) research.GainExperience();
             Assert.That(research.ExpertiseOf(Tech.SteelTanks), Is.EqualTo(1), "capped at mastery");
             Assert.That(research.Effect(Tech.SteelTanks, 0.7), Is.EqualTo(0.625).Within(1e-12));
             Assert.That(research.Effect(Tech.SteelTanks, 1.2), Is.EqualTo(1.25).Within(1e-12), "gains grow the same way");
@@ -60,12 +61,15 @@ namespace SpaceCompany.Tests
         }
 
         [Test]
-        public void ACompanyGetsBetterAtItsTanksOverThreeYears()
+        public void ACompanyGetsBetterAtItsTanksOverTenYears()
         {
             var company = Launcher();
             company.Research.Learn(Tech.SteelTanks);
             Assert.That(company.RocketTech.TankCostMultiplier, Is.EqualTo(0.7).Within(1e-9));
             company.Advance(Start.AddYears(3).AddDays(1));
+            Assert.That(company.Research.ExpertiseOf(Tech.SteelTanks), Is.EqualTo(0.3).Within(1e-9), "three years in: under a third of the way");
+            Assert.That(company.RocketTech.TankCostMultiplier, Is.EqualTo(1 - 0.3 * (1 + 0.25 * 0.3)).Within(1e-9));
+            company.Advance(Start.AddYears(10).AddDays(1));
             Assert.That(company.Research.ExpertiseOf(Tech.SteelTanks), Is.EqualTo(1));
             Assert.That(company.RocketTech.TankCostMultiplier, Is.EqualTo(0.625).Within(1e-9));
         }

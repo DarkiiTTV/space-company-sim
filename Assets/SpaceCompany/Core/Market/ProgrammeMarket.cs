@@ -34,8 +34,8 @@ namespace SpaceCompany.Core.Market
         /// <summary>Science each month of development work brings.</summary>
         public const double SciencePerProgrammeMonth = 3;
 
-        /// <summary>A rival works on at most this many programme lots at once.</summary>
-        public const int MaxRivalProgrammeLots = 3;
+        /// <summary>A rival works on at most this many development lots, and flies at most this many launch lots, at once.</summary>
+        public const int MaxRivalProgrammeLots = 4, MaxRivalLaunchLots = 3;
 
         private readonly List<Programme> _programmes = new List<Programme>();
         private readonly HashSet<int> _programmeSeries = new HashSet<int>();
@@ -52,19 +52,48 @@ namespace SpaceCompany.Core.Market
         public event Action<ProgrammeLot> PlayerLostLot;
         public event Action<ProgrammeLot> PlayerFinishedLot;
 
-        /// <summary>Programmes still to be announced, and when.</summary>
-        public IEnumerable<(Programme programme, DateTime announceUtc)> UpcomingProgrammes
+        /// <summary>
+        /// Programmes still to be announced; the earliest they can be; and, while it holds them back, the name of the
+        /// programme whose bidding must be over first (otherwise null).
+        /// </summary>
+        public IEnumerable<(Programme programme, DateTime announceUtc, string waitsFor)> UpcomingProgrammes
         {
             get
             {
-                foreach (var (id, months) in ProgrammeCatalog.Schedule)
+                foreach (var (id, _, after) in ProgrammeCatalog.Schedule)
                 {
                     if (_programmes.Any(p => p.Id == id)) continue;
-                    var when = ProgrammeEpochUtc.AddMonths(months);
-                    if (when < NowUtc) when = _nextMonthUtc;
-                    yield return (ProgrammeCatalog.Create(id, when), when);
+                    var when = EarliestAnnouncement(id, 0);
+                    string waitsFor = null;
+                    if (after != null)
+                    {
+                        var before = _programmes.FirstOrDefault(p => p.Id == after);
+                        if (before == null || before.HasOpenLots) waitsFor = before?.Name ?? ProgrammeCatalog.Create(after, when)?.Name;
+                    }
+                    yield return (ProgrammeCatalog.Create(id, when), when, waitsFor);
                 }
             }
+        }
+
+        /// <summary>
+        /// The first month a programme could be announced: its date in the schedule, and no sooner than the month after
+        /// bidding closes on the programme it waits for.
+        /// </summary>
+        private DateTime EarliestAnnouncement(string id, int depth)
+        {
+            var entry = ProgrammeCatalog.Schedule.FirstOrDefault(s => s.id == id);
+            var when = ProgrammeEpochUtc.AddMonths(entry.months);
+            if (when < NowUtc) when = _nextMonthUtc;
+            if (entry.after == null || depth > 8) return when;
+            var before = _programmes.FirstOrDefault(p => p.Id == entry.after);
+            DateTime ready;
+            if (before == null) ready = EarliestAnnouncement(entry.after, depth + 1).AddMonths(ProgrammeCatalog.BidMonths);
+            else if (before.HasOpenLots) ready = before.Lots.Where(l => l.IsOpen).Max(l => l.BidsCloseUtc);
+            else return when;
+            // Bids are settled at the start of a month.
+            var month = new DateTime(ready.Year, ready.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+            if (month < ready) month = month.AddMonths(1);
+            return month > when ? month : when;
         }
 
         private void StartProgrammes(DateTime startUtc, int seed)
@@ -163,15 +192,20 @@ namespace SpaceCompany.Core.Market
 
         // ----- Time ------------------------------------------------------------------------------------
 
-        /// <summary>Announces the programmes that are due, closes bidding on lots, and pays a month of development work.</summary>
+        /// <summary>
+        /// Rivals learn what the years bring them, bidding closes on lots that are due, programmes waiting for that are
+        /// announced, and a month of development work is paid.
+        /// </summary>
         private void ProgrammeMonth(DateTime monthUtc)
         {
-            AnnounceProgrammes(monthUtc);
+            LearnRivalTech(monthUtc);
 
             foreach (var lot in _programmes.SelectMany(p => p.Lots).ToList())
             {
                 if (lot.IsOpen && lot.BidsCloseUtc <= monthUtc) AwardLot(lot, monthUtc);
             }
+
+            AnnounceProgrammes(monthUtc);
 
             foreach (var programme in _programmes)
             {
@@ -189,14 +223,35 @@ namespace SpaceCompany.Core.Market
 
         private void AnnounceProgrammes(DateTime nowUtc)
         {
-            foreach (var (id, months) in ProgrammeCatalog.Schedule)
+            foreach (var (id, months, after) in ProgrammeCatalog.Schedule)
             {
                 if (ProgrammeEpochUtc.AddMonths(months) > nowUtc || _programmes.Any(p => p.Id == id)) continue;
+                if (after != null)
+                {
+                    // Waits until bidding on the programme before it is over.
+                    var before = _programmes.FirstOrDefault(p => p.Id == after);
+                    if (before == null || before.HasOpenLots) continue;
+                }
                 var programme = ProgrammeCatalog.Create(id, nowUtc);
                 if (programme == null) continue;
                 _programmes.Insert(0, programme);
                 Changed(board: true);
                 ProgrammeAnnounced?.Invoke(programme);
+            }
+        }
+
+        /// <summary>What rivals have learnt by now from <see cref="RivalCatalog.LaterTech"/> (safe to call again).</summary>
+        private void LearnRivalTech(DateTime nowUtc)
+        {
+            foreach (var (rivalId, months, tech) in RivalCatalog.LaterTech)
+            {
+                if (ProgrammeEpochUtc.AddMonths(months) > nowUtc) continue;
+                var rival = _rivals.FirstOrDefault(r => r.Id == rivalId);
+                if (rival == null) continue;
+                foreach (var t in tech)
+                {
+                    if (!rival.KnownTech.Contains(t)) rival.KnownTech.Add(t);
+                }
             }
         }
 
@@ -211,8 +266,9 @@ namespace SpaceCompany.Core.Market
         {
             floorMillions = 0;
             if (lot.RequiredTech.Any(t => !rival.KnownTech.Contains(t))) return false;
-            int running = _programmes.SelectMany(p => p.Lots).SelectMany(l => l.Awards).Count(a => a.CompanyId == rival.Id && !a.Finished);
-            if (running >= MaxRivalProgrammeLots) return false;
+            int running = _programmes.SelectMany(p => p.Lots).Where(l => l.Kind == lot.Kind).SelectMany(l => l.Awards)
+                .Count(a => a.CompanyId == rival.Id && !a.Finished);
+            if (running >= (lot.Kind == LotKind.Development ? MaxRivalProgrammeLots : MaxRivalLaunchLots)) return false;
             if (lot.Kind == LotKind.Development)
                 return rival.Buildings.ContainsKey(FacilityKind.SatelliteFactory) || rival.Buildings.ContainsKey(FacilityKind.RocketFactory);
             if (!rival.Launches) return false;
@@ -391,6 +447,7 @@ namespace SpaceCompany.Core.Market
         internal void RestoreProgrammes(DateTime epochUtc, IEnumerable<Programme> programmes)
         {
             ProgrammeEpochUtc = epochUtc;
+            LearnRivalTech(NowUtc);
             _programmes.Clear();
             foreach (var p in programmes) _programmes.Insert(0, p);
             _programmeSeries.Clear();

@@ -8,7 +8,7 @@ using UnityEngine.UIElements;
 namespace SpaceCompany.Runtime.UI
 {
     /// <summary>
-    /// The science tree: six branches across three eras. Pick a node, pay its science and wait for the team to finish
+    /// The science tree: six branches across four eras. Pick a node, pay its science and wait for the team to finish
     /// it; what the company knows gets better with use (expertise). The side panel explains the chosen node: what it
     /// does, what it needs, what it leads to and which programme work it opens. Also sets the research team and budget.
     /// </summary>
@@ -281,7 +281,7 @@ namespace SpaceCompany.Runtime.UI
             }
             _tree.Add(header);
 
-            for (int era = 1; era <= 3; era++)
+            for (int era = 1; era <= TechTree.MaxEra; era++)
             {
                 var row = Ui.Row("research-row", "research-era");
                 var gutter = Ui.Element("research-era-gutter");
@@ -422,7 +422,7 @@ namespace SpaceCompany.Runtime.UI
                     _side.Add(Ui.Label("PROGRAMME WORK", "section"));
                     foreach (var (lot, announce) in lots)
                     {
-                        string when = announce is DateTime a ? $"announced {a:MMM yyyy}" : $"bids close {lot.BidsCloseUtc:d MMM yyyy}";
+                        string when = announce is DateTime a ? $"expected {a:MMM yyyy} or later" : $"bids close {lot.BidsCloseUtc:d MMM yyyy}";
                         var line = Ui.Label($"{lot.Programme.Name}: {lot.Name}, {Format.Money(lot.GuideMillions)} {lot.PriceUnit} ({when})",
                             "wrap", "research-side-lot");
                         string id = lot.Programme.Id;

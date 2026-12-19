@@ -27,24 +27,33 @@ programs, all on a realistic 3D globe.
   projects. What you know decides which engines you can use, how many stages you can stack, tank mass and
   cost, engine cost and efficiency (staged combustion, full-flow), structure mass, assembly and launch
   operations cost, ascent losses, how often rockets fail, satellite sizes, types, cost and lifespan, imaging
-  income, network capacity, support and dish costs, and which programme work you can bid for. Only six nodes
-  (reuse, landing, nuclear, tourism) are placeholders for later systems. The screen shows branch colours, an
+  income, network capacity, support and dish costs, and which programme work you can bid for. 75 nodes in four
+  eras; the fourth, Interplanetary, holds Mars landing, nuclear thermal propulsion, inflatable habitats,
+  solar-electric tugs, deep-space optical links, a Mars propellant plant and artificial gravity. Only four nodes
+  (reuse, landing, tourism) are placeholders for later systems. The screen shows branch colours, an
   expertise bar on every known node, a side panel with what a node needs, what it leads to and the programme
   work it opens, and filters for "ready to research" and "known"
 - **Expertise**: what you know gets better with use. Each technology's effect grows from what its card says to a
-  quarter more over three years (tanks 30% cheaper become 37.5% cheaper, a phased array's 35% more capacity
+  quarter more over ten years (tanks 30% cheaper become 37.5% cheaper, a phased array's 35% more capacity
   becomes 44%, and its extra cost shrinks). Every month counts; your own launches, the satellites you fly and
   programme work count extra for the technologies they use. Real companies start with their know-how mastered.
   Satellites keep the performance they were built with
 - **Programmes**: big multi-year work from space agencies, on a schedule: International Space Station services
   (day one: cargo launches, cargo ships, crew transport, science racks), the Lunar Gateway (year 2), a commercial
-  space station (year 2), more rounds of station services every three years, and an Artemis Moon base (year 4:
-  cargo landers, a surface habitat, a lunar relay, an oxygen plant, heavy launches). Each programme is split
+  space station (year 2), orbital debris clean-up and a great observatory (year 3), more rounds of station
+  services every three years, an Artemis Moon base (year 4: cargo landers, a surface habitat, a lunar relay, an
+  oxygen plant, heavy launches), a planetary defence mission, an orbital hotel, Mars sample return, an orbital fuel
+  depot, an orbital factory and a space solar power demonstrator (years 5 to 7), then a Mars base (year 9: nuclear
+  transport stage, landers, habitat, propellant plant, relays, heavy launches), a lunar settlement and a rotating
+  station with artificial gravity (year 12). Some wait for another to get going: the Mars base and lunar
+  settlement are announced only once bidding on the Moon base is over, and the Programmes screen shows what each
+  is waiting for. Rivals pick up new know-how over the years so the late programmes find bidders. Each programme is split
   into lots that need certain technologies; bids stay open five months, and the agency picks one to three
   companies per lot on price and reputation, each getting the whole lot at its own price. Development lots pay
   monthly for years (the work costs about two thirds of the budget, less as you master it, and stops while you
   have no working factory); launch lots become a run of launch contracts with the advances paid on signing. A
-  lot nobody can do is asked for again a year later. Rivals bid with their own know-how (SpaceX, Blue Origin,
+  lot nobody can do is asked for again a year later, twice, then dropped. Rivals (at most four development lots
+  and three launch lots each) bid with their own know-how (SpaceX, Blue Origin,
   Firefly, Novaform and others), and buying a company brings its programme work. Budgets are rough game
   estimates
 - **Launch reliability**: every launch can fail. A new design fails about one time in ten; each flight of it

@@ -87,7 +87,7 @@ namespace SpaceCompany.Core.Research
         private readonly Dictionary<string, double> _experience = new Dictionary<string, double>();
 
         /// <summary>Months of use before a technology is fully mastered.</summary>
-        public const double MonthsToMaster = 36;
+        public const double MonthsToMaster = 120;
 
         /// <summary>A fully mastered technology does this much more than when it is new (0.25: a quarter more).</summary>
         public const double MaxExpertiseBonus = 0.25;

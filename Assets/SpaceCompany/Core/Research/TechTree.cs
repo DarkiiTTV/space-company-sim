@@ -35,7 +35,7 @@ namespace SpaceCompany.Core.Research
         public string Name { get; }
         public TechBranch Branch { get; }
 
-        /// <summary>1 foundations, 2 orbital industry, 3 deep space.</summary>
+        /// <summary>1 foundations, 2 orbital industry, 3 deep space, 4 interplanetary.</summary>
         public int Era { get; }
 
         public double ScienceCost { get; }
@@ -64,6 +64,16 @@ namespace SpaceCompany.Core.Research
         public const string DensifiedPropellants = "densified-propellants";
         public const string FullFlow = "full-flow";
         public const string NuclearThermal = "nuclear-thermal";
+        public const string InSpaceManufacturing = "in-space-manufacturing";
+        public const string InflatableHabitats = "inflatable-habitats";
+        public const string MarsLanding = "mars-landing";
+        public const string SolarElectricTugs = "solar-electric-tugs";
+        public const string SpaceTelescopes = "space-telescopes";
+        public const string PowerBeaming = "power-beaming";
+        public const string DeepSpaceOptical = "deep-space-optical";
+        public const string ClosedLoopLifeSupport = "closed-loop-life-support";
+        public const string MarsPropellantPlant = "mars-propellant-plant";
+        public const string ArtificialGravity = "artificial-gravity";
 
         public const string Staging = "staging";
         public const string SteelTanks = "steel-tanks";
@@ -183,8 +193,11 @@ namespace SpaceCompany.Core.Research
             }
         }
 
+        /// <summary>The last era of the tree.</summary>
+        public const int MaxEra = 4;
+
         public static string EraName(int era) =>
-            era == 1 ? "Foundations" : era == 2 ? "Orbital industry" : "Deep space";
+            era == 1 ? "Foundations" : era == 2 ? "Orbital industry" : era == 3 ? "Deep space" : "Interplanetary";
 
         /// <summary>Which nodes an engine needs. Real engines belong to their makers and need none.</summary>
         public static IReadOnlyList<string> EngineRequirements(string engineId)
@@ -227,7 +240,7 @@ namespace SpaceCompany.Core.Research
             Add(Tech.StagedCombustion, "Staged combustion", P, 2, 130, 7, "Burn the pump exhaust too: engines get 3% more out of their propellant.", Tech.MediumKerosene, Tech.ThrottleRestart);
             Add(Tech.DensifiedPropellants, "Densified propellants", P, 2, 90, 5, "Chilled propellant packs tighter: tanks weigh 5% less.", Tech.ThrottleRestart);
             Add(Tech.FullFlow, "Full-flow methane", P, 3, 260, 14, "Very high-pressure methane cycles: engines get another 4% more out of their propellant.", Tech.MethaneEngines, Tech.StagedCombustion);
-            Add(Tech.NuclearThermal, "Nuclear thermal", P, 3, 400, 24, "Later: nuclear stages for deep space.", Tech.HydrogenEngines);
+            Add(Tech.NuclearThermal, "Nuclear thermal propulsion", P, 4, 450, 24, "Reactor-heated hydrogen, twice as efficient as any rocket engine. Needed for the Mars transport stage.", Tech.HydrogenEngines, Tech.DeepSpaceNavigation);
 
             // Structures: lighter, cheaper rockets.
             Add(Tech.Staging, "Fairings and staging", S, 1, 20, 2, "Rockets with three or four stages (two without it).");
@@ -239,7 +252,9 @@ namespace SpaceCompany.Core.Research
             Add(Tech.AutomatedProduction, "Automated rocket production", S, 2, 110, 6, "Robots on the line: rockets cost 12% less to build.", Tech.Staging, Tech.FrictionStirWelding);
             Add(Tech.LandingLegs, "Booster landing legs", S, 2, 120, 8, "Later: land and refly first stages.", Tech.AlLiTanks, Tech.ThrottleRestart);
             Add(Tech.RapidReuse, "Rapid full reuse", S, 3, 300, 18, "Later: fly whole rockets again within days.", Tech.LandingLegs);
-            Add(Tech.OrbitalRefuelling, "Orbital refuelling", S, 3, 280, 16, "Later: top up stages in orbit.", Tech.CompositeTanks);
+            Add(Tech.OrbitalRefuelling, "Orbital refuelling", S, 3, 280, 16, "Move propellant between spacecraft in orbit. Needed for fuel depot and Mars transport work.", Tech.CompositeTanks, Tech.AutonomousDocking);
+            Add(Tech.InSpaceManufacturing, "In-space manufacturing", S, 3, 260, 14, "Factories that work in weightlessness: fibre, crystals, printed parts. Needed for the orbital factory station.", Tech.AutomatedProduction, Tech.StationModules);
+            Add(Tech.InflatableHabitats, "Inflatable habitats", S, 4, 380, 20, "Soft-walled modules that pack small and open up huge in space. Needed for Mars habitats, the lunar settlement and the rotating station.", Tech.CompositeStructures, Tech.StationModules);
 
             // Guidance and operations: getting to orbit reliably, then docking and deep space.
             Add(Tech.Telemetry, "Telemetry and range safety", G, 1, 15, 1, "Fly your own rockets from a launch site.");
@@ -250,6 +265,7 @@ namespace SpaceCompany.Core.Research
             Add(Tech.AutonomousDocking, "Autonomous docking", G, 2, 160, 9, "Spacecraft that find and dock with a station by themselves. Needed for station and gateway work.", Tech.AscentProfiles);
             Add(Tech.AutonomousLanding, "Autonomous landing", G, 2, 110, 8, "Later: guide boosters back to a pad or a ship.", Tech.AscentProfiles, Tech.ThrottleRestart);
             Add(Tech.DeepSpaceNavigation, "Deep-space navigation", G, 3, 300, 18, "Find your way to the Moon and back. Needed for Lunar Gateway and Moon base work.", Tech.AutonomousDocking);
+            Add(Tech.MarsLanding, "Mars entry, descent and landing", G, 4, 420, 22, "Heat shields, supersonic retro-rockets and a precise touchdown on Mars. Needed for Mars landers.", Tech.LunarLander, Tech.DeepSpaceNavigation);
 
             // Satellites: the spacecraft itself. Each part node unlocks a choice in the satellite designer.
             Add(Tech.CubeSats, "CubeSats", T, 1, 15, 1, "Build satellites up to 50 kg.");
@@ -265,6 +281,7 @@ namespace SpaceCompany.Core.Research
             Add(Tech.IonEngines, "High-power ion engines", T, 3, 200, 10, "Satellite part: ion engines with fuel for 15 years of station keeping. Needed for gateway power and propulsion work.", Tech.ElectricPropulsion);
             Add(Tech.OrbitalServicing, "On-orbit servicing", T, 3, 240, 12, "Tugs that refuel and repair your satellites: every new satellite lasts 20% longer.", Tech.CollisionAvoidance, Tech.AutonomousDocking);
             Add(Tech.LunarRelay, "Lunar relay network", T, 3, 300, 16, "Relay satellites around the Moon. Needed for Moon base communications work.", Tech.LaserLinks, Tech.DeepSpaceNavigation);
+            Add(Tech.SolarElectricTugs, "Solar-electric tugs", T, 4, 360, 18, "Huge solar arrays driving ion engines for months: slow, cheap cargo to the Moon and Mars. Needed for the Mars sample return orbiter.", Tech.IonEngines, Tech.HighEfficiencyPower);
 
             // Payloads: what satellites carry, and the ground network they talk to.
             Add(Tech.GroundStations, "Ground stations", Y, 1, 30, 2, "Run your own ground network: imaging earns full income instead of 60%, network gateways cost less.");
@@ -280,7 +297,10 @@ namespace SpaceCompany.Core.Research
             Add(Tech.UserTerminals, "Mass-produced user terminals", Y, 2, 90, 5, "Flat-panel dishes off a production line: the dish you give each new customer costs 40% less.", Tech.PhasedArrays);
             Add(Tech.LaserLinks, "Laser inter-satellite links", Y, 3, 220, 12, "Satellite part: satellites pass traffic to each other by laser. The quickest connection, and 10% more capacity.", Tech.PhasedArrays);
             Add(Tech.MultibeamArrays, "Multibeam V-band arrays", Y, 3, 240, 12, "Satellite part: hundreds of narrow beams on new frequencies. 90% more capacity and the widest coverage.", Tech.PhasedArrays, Tech.DigitalPayloads);
-            Add(Tech.Radar, "Synthetic aperture radar", Y, 3, 200, 10, "Satellite part: radar that sees through clouds and at night. Imaging satellites earn 90% more.", Tech.HighResOptics);
+            Add(Tech.Radar, "Synthetic aperture radar", Y, 3, 200, 10, "Satellite part: radar that sees through clouds and at night. Imaging satellites earn 90% more. Needed for debris tracking work.", Tech.HighResOptics);
+            Add(Tech.SpaceTelescopes, "Large space telescopes", Y, 3, 280, 16, "Segmented mirrors that unfold in space. Needed for the great observatory.", Tech.HighResOptics, Tech.LargeBus);
+            Add(Tech.PowerBeaming, "Space power beaming", Y, 3, 300, 18, "Collect sunlight in orbit and beam it down as microwaves. Needed for the space solar power demonstrator.", Tech.PhasedArrays, Tech.HighEfficiencyPower);
+            Add(Tech.DeepSpaceOptical, "Deep-space optical links", Y, 4, 340, 16, "Laser links across hundreds of millions of kilometres. Needed for the Mars relay network.", Tech.LaserLinks, Tech.LunarRelay);
 
             // Human flight: what the big station and Moon programmes ask for.
             Add(Tech.LifeSupport, "Life support basics", H, 1, 40, 4, "Keep people alive in a sealed cabin. Needed for station life-support work.");
@@ -291,6 +311,9 @@ namespace SpaceCompany.Core.Research
             Add(Tech.LunarLander, "Lunar lander", H, 3, 350, 20, "Land cargo on the Moon. Needed for Moon base lander work.", Tech.DeepSpaceNavigation, Tech.ThrottleRestart);
             Add(Tech.SurfaceHabitats, "Surface habitats", H, 3, 400, 24, "Shelters for crews on the Moon. Needed for the Moon base habitat.", Tech.LunarLander, Tech.StationModules);
             Add(Tech.InSituResources, "In-situ resource use", H, 3, 320, 18, "Make oxygen and water from lunar soil. Needed for the Moon base resource plant.", Tech.SurfaceHabitats);
+            Add(Tech.ClosedLoopLifeSupport, "Closed-loop life support", H, 3, 300, 16, "Recycle nearly all air and water for years without resupply. Needed for the orbital hotel and Mars habitats.", Tech.StationModules);
+            Add(Tech.MarsPropellantPlant, "Mars propellant plant", H, 4, 400, 20, "Make methane and oxygen from Martian air and ice for the trip home. Needed for the Mars base.", Tech.InSituResources, Tech.MarsLanding);
+            Add(Tech.ArtificialGravity, "Artificial gravity", H, 4, 480, 26, "A spinning habitat where crews keep their bones and muscles. Needed for the rotating station.", Tech.InflatableHabitats, Tech.ClosedLoopLifeSupport);
             return nodes;
         }
     }
