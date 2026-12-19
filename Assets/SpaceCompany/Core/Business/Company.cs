@@ -7,6 +7,7 @@ using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Network;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.Spacecraft;
 using SpaceCompany.Core.World;
 
 namespace SpaceCompany.Core.Business
@@ -52,8 +53,11 @@ namespace SpaceCompany.Core.Business
         public const double DefaultAltitudeKm = 550, DefaultInclinationDeg = 53;
 
         public OwnedSatellite(string name, PayloadKind kind, double massKg, DateTime launchUtc, int count = 1,
-            double altitudeKm = DefaultAltitudeKm, double inclinationDeg = DefaultInclinationDeg, double longitudeDeg = 0)
+            double altitudeKm = DefaultAltitudeKm, double inclinationDeg = DefaultInclinationDeg, double longitudeDeg = 0,
+            SatellitePerformance? performance = null, string designName = null)
         {
+            Performance = performance ?? SatellitePerformance.Standard;
+            DesignName = designName;
             LongitudeDeg = longitudeDeg;
             Name = name;
             Kind = kind;
@@ -82,13 +86,31 @@ namespace SpaceCompany.Core.Business
 
         public bool IsGeostationary => AltitudeKm >= Coverage.GeostationaryAltitudeKm - 500;
 
-        public DateTime EndOfLifeUtc => LaunchUtc.AddYears((int)SatelliteEconomics.LifeYears);
+        /// <summary>What the design they were built to does: capacity, coverage, delay, lifespan.</summary>
+        public SatellitePerformance Performance { get; }
+
+        /// <summary>The satellite design they were built to, or null for satellites from before the designer.</summary>
+        public string DesignName { get; }
+
+        public DateTime EndOfLifeUtc
+        {
+            get
+            {
+                double years = Performance.LifeYears;
+                return years == System.Math.Floor(years) ? LaunchUtc.AddYears((int)years) : LaunchUtc.AddDays(years * 365.25);
+            }
+        }
+
         public bool InService(DateTime nowUtc) => nowUtc < EndOfLifeUtc;
 
-        /// <summary>Service clients they can serve at once: one per satellite, plus three per tonne.</summary>
-        public int ServiceCapacity => Count * (1 + (int)System.Math.Floor(MassKg / 1000 * 3));
+        /// <summary>Service clients they can serve at once: one per satellite, plus three per tonne (more with a better design).</summary>
+        public int ServiceCapacity => Count * (1 + (int)System.Math.Floor(MassKg / 1000 * 3 * Performance.CapacityFactor + 1e-9));
 
-        public string OrbitDescription => new Shell(AltitudeKm, InclinationDeg, Count, MassKg, LongitudeDeg).Describe();
+        public string OrbitDescription => Shell.Describe();
+
+        /// <summary>These satellites as a network shell.</summary>
+        public Shell Shell => new Shell(AltitudeKm, InclinationDeg, Count, MassKg, LongitudeDeg,
+            Performance.CapacityFactor, Performance.ElevationReliefDeg, Performance.LatencyBonus);
     }
 
     /// <summary>The player's company: its books, knowledge, profile and launch history.</summary>
@@ -223,17 +245,22 @@ namespace SpaceCompany.Core.Business
         /// <summary>Working communications satellites grouped by orbit, for the company's network.</summary>
         public IReadOnlyList<Shell> NetworkShells(DateTime nowUtc)
         {
-            var groups = new Dictionary<(double, double, double), (int count, double kg)>();
+            // Same orbit and same design performance: one shell. Different designs in one orbit stay separate shells,
+            // since their coverage differs.
+            var groups = new Dictionary<(double alt, double inc, double lon, double cap, double relief, double ping), (int count, double kg)>();
             foreach (var s in _satellites)
             {
                 if (s.Kind != PayloadKind.Communications || !s.InService(nowUtc)) continue;
+                var p = s.Performance;
                 var key = (System.Math.Round(s.AltitudeKm / 10) * 10, System.Math.Round(s.InclinationDeg * 2) / 2,
-                    s.IsGeostationary ? System.Math.Round(s.LongitudeDeg) : 0);
+                    s.IsGeostationary ? System.Math.Round(s.LongitudeDeg) : 0,
+                    System.Math.Round(p.CapacityFactor, 4), System.Math.Round(p.ElevationReliefDeg, 2), System.Math.Round(p.LatencyBonus, 3));
                 groups.TryGetValue(key, out var g);
                 groups[key] = (g.count + s.Count, g.kg + s.MassKg * s.Count);
             }
-            return groups.OrderBy(p => p.Key.Item1).ThenBy(p => p.Key.Item2).ThenBy(p => p.Key.Item3)
-                .Select(p => new Shell(p.Key.Item1, p.Key.Item2, p.Value.count, p.Value.kg / p.Value.count, p.Key.Item3)).ToList();
+            return groups.OrderBy(p => p.Key.alt).ThenBy(p => p.Key.inc).ThenBy(p => p.Key.lon).ThenBy(p => p.Key.cap)
+                .Select(p => new Shell(p.Key.alt, p.Key.inc, p.Value.count, p.Value.kg / p.Value.count, p.Key.lon,
+                    p.Key.cap, p.Key.relief, p.Key.ping)).ToList();
         }
 
         /// <summary>Number of the company's working satellites of a kind.</summary>
@@ -244,7 +271,7 @@ namespace SpaceCompany.Core.Business
         public PlayerNetworkSetup NetworkSetup(DateTime nowUtc) => new PlayerNetworkSetup
         {
             Shells = NetworkShells(nowUtc),
-            CapacityMultiplier = Research.Knows(Tech.LaserLinks) ? 1.25 : 1,
+            CapacityMultiplier = 1,
             QualityBonus = Facilities.NetworkQualityBonus,
             SupportCostMultiplier = Facilities.NetworkSupportMultiplier,
             GatewayCostMultiplier = Research.Knows(Tech.GroundStations) ? 1 : 1.5,
@@ -269,7 +296,15 @@ namespace SpaceCompany.Core.Business
             Finances.Advance(nowUtc);
             Research.Advance(nowUtc);
             Facilities.Advance(nowUtc);
+            // New know-how (a satellite type, a bigger bus) may mean a first design to offer.
+            if (Research.Version != _starterDesignsCheckedAt)
+            {
+                _starterDesignsCheckedAt = Research.Version;
+                AddStarterDesigns();
+            }
         }
+
+        private int _starterDesignsCheckedAt = -1;
 
         public void SetResearchTeam(ResearchTeam team)
         {
@@ -482,6 +517,65 @@ namespace SpaceCompany.Core.Business
             }
         }
 
+        // ----- Satellite designs ----------------------------------------------------------------------
+
+        private readonly List<SatelliteDesign> _satelliteDesigns = new List<SatelliteDesign>();
+
+        /// <summary>The company's satellite designs, newest last.</summary>
+        public IReadOnlyList<SatelliteDesign> SatelliteDesigns => _satelliteDesigns;
+
+        /// <summary>Bumped when a design is added or removed.</summary>
+        public int SatelliteDesignsVersion { get; private set; }
+
+        public void AddSatelliteDesign(SatelliteDesign design)
+        {
+            if (design == null || _satelliteDesigns.Contains(design)) return;
+            _satelliteDesigns.Add(design);
+            SatelliteDesignsVersion++;
+        }
+
+        public void RemoveSatelliteDesign(SatelliteDesign design)
+        {
+            if (_satelliteDesigns.Remove(design)) SatelliteDesignsVersion++;
+        }
+
+        /// <summary>
+        /// A first design for each kind of satellite the company knows how to build, so there is always one to fly:
+        /// basic parts, sized to the bus. Called when research completes and when a game starts.
+        /// </summary>
+        public void AddStarterDesigns()
+        {
+            string prefix = (Name ?? "").Split(' ')[0];
+            foreach (var kind in new[] { PayloadKind.Communications, PayloadKind.EarthImaging })
+            {
+                if (PayloadProblem(kind, 1) != null || _satelliteDesigns.Any(d => d.Kind == kind)) continue;
+                double kg = System.Math.Min(MaxSatelliteKg, kind == PayloadKind.Communications ? 300 : 200);
+                AddSatelliteDesign(new SatelliteDesign(kind == PayloadKind.Communications ? $"{prefix} Comsat" : $"{prefix} Imager", kind, kg));
+            }
+        }
+
+        /// <summary>Why the company can't build satellites of this design and mass, or null if it can.</summary>
+        public string DesignProblem(SatelliteDesign design, double massKg)
+        {
+            string problem = PayloadProblem(design.Kind, massKg);
+            if (problem != null) return problem;
+            var missing = design.MissingPart(Research);
+            if (missing != null) return $"{design.Name} uses {missing.Name}: research {TechTree.Get(missing.Requires).Name} first.";
+            return null;
+        }
+
+        /// <summary>One satellite of a design, built alone.</summary>
+        public double DesignUnitCostMillions(SatelliteDesign design, double massKg = -1) =>
+            SatelliteCostMillions(design.Kind, massKg >= 0 ? massKg : design.MassKg) * design.Performance(OwnedSatellite.DefaultAltitudeKm).CostFactor;
+
+        /// <summary><paramref name="count"/> satellites of a design built together.</summary>
+        public double DesignCostMillions(SatelliteDesign design, int count, double massKg = -1) =>
+            DesignUnitCostMillions(design, massKg) * System.Math.Max(1, count) * SatelliteEconomics.BatchFactor(count);
+
+        /// <summary>Monthly income of one imaging satellite of a design (communications satellites earn through the network).</summary>
+        public double DesignIncomeMillions(SatelliteDesign design) =>
+            SatelliteIncomeMillions(design.Kind, design.MassKg) * design.Performance(OwnedSatellite.DefaultAltitudeKm).IncomeFactor;
+
         /// <summary>Rocket plus building the payload it carries (<paramref name="count"/> identical satellites sharing the mass).</summary>
         public double LaunchTotalMillions(double rocketCostMillions, PayloadKind kind, double payloadKg, int count = 1) =>
             rocketCostMillions + PayloadCostMillions(kind, payloadKg, count);
@@ -500,10 +594,14 @@ namespace SpaceCompany.Core.Business
         /// <param name="outcome">How the launch goes (see <see cref="RollLaunch"/>); a success when null. A failed launch loses
         /// the rocket and its payload and earns only half the science.</param>
         /// <param name="count">Identical satellites sharing the payload mass (a batch for a constellation).</param>
+        /// <param name="design">The satellite design the payload is built to (its kind wins over <paramref name="kind"/>), or null for a
+        /// basic satellite of that kind.</param>
         public LaunchRecord RecordLaunch(LaunchPlan plan, string rocketName, string payloadName, double rocketCostMillions,
-            PayloadKind kind = PayloadKind.TestMass, bool ownRocket = false, LaunchOutcome outcome = null, int count = 1)
+            PayloadKind kind = PayloadKind.TestMass, bool ownRocket = false, LaunchOutcome outcome = null, int count = 1,
+            SatelliteDesign design = null)
         {
             outcome = outcome ?? LaunchOutcome.Success;
+            if (design != null) kind = design.Kind;
             if (kind == PayloadKind.TestMass || kind == PayloadKind.Customer || count < 1) count = 1;
             double eachKg = plan.PayloadKg / count;
             if (!plan.CanReachOrbit) throw new InvalidOperationException(plan.Problem);
@@ -512,9 +610,10 @@ namespace SpaceCompany.Core.Business
                 string padProblem = OwnLaunchProblem(plan.Site, plan.Rocket.WetMassKg + plan.PayloadKg, plan.LaunchUtc);
                 if (padProblem != null) throw new InvalidOperationException(padProblem);
             }
-            string problem = PayloadProblem(kind, eachKg);
+            string problem = design != null ? DesignProblem(design, eachKg) : PayloadProblem(kind, eachKg);
             if (problem != null) throw new InvalidOperationException(problem);
-            double total = LaunchTotalMillions(rocketCostMillions, kind, plan.PayloadKg, count);
+            var performance = design?.Performance(plan.Target.AltitudeM / 1000) ?? SatellitePerformance.Standard;
+            double total = rocketCostMillions + (design != null ? DesignCostMillions(design, count, eachKg) : PayloadCostMillions(kind, plan.PayloadKg, count));
             if (!CanAfford(total)) throw new InvalidOperationException("Not enough funds.");
 
             Advance(plan.LaunchUtc);
@@ -528,10 +627,10 @@ namespace SpaceCompany.Core.Business
             }
             else if (kind != PayloadKind.TestMass && plan.PayloadKg > 0)
             {
-                Finances.BuyAsset(payloadName, AssetKind.Satellite, total, SatelliteEconomics.LifeYears,
-                    SatelliteIncomeMillions(kind, eachKg) * count);
+                Finances.BuyAsset(payloadName, AssetKind.Satellite, total, performance.LifeYears,
+                    SatelliteIncomeMillions(kind, eachKg) * performance.IncomeFactor * count);
                 _satellites.Add(new OwnedSatellite(payloadName, kind, eachKg, plan.LaunchUtc, count,
-                    plan.Target.AltitudeM / 1000, plan.Target.InclinationDeg));
+                    plan.Target.AltitudeM / 1000, plan.Target.InclinationDeg, 0, performance, design?.Name));
             }
             else
             {

@@ -239,15 +239,20 @@ namespace SpaceCompany.Runtime
         /// <param name="contract">A won launch contract this flight carries, or null for the company's own payload.</param>
         /// <param name="count">How many of the company's own satellites share the flight (the plan's payload is their total mass).</param>
         public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName, PayloadKind kind,
-            ClientContract contract = null, int count = 1)
+            ClientContract contract = null, int count = 1, Core.Spacecraft.SatelliteDesign design = null)
         {
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
             plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));
-            if (contract != null) kind = PayloadKind.Customer;
+            if (contract != null)
+            {
+                kind = PayloadKind.Customer;
+                design = null;
+            }
+            if (design != null) kind = design.Kind;
             if (kind == PayloadKind.TestMass || kind == PayloadKind.Customer || count < 1) count = 1;
             // The dice are rolled now; the rocket is lost on screen when it gets that far.
             var outcome = Company.RollLaunch(blueprint);
-            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired, outcome, count);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired, outcome, count, design);
             if (contract != null)
             {
                 if (outcome.Succeeded) Market.CompletePlayerContract(contract, Clock.NowUtc);

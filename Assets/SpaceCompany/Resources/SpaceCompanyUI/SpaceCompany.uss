@@ -1147,7 +1147,7 @@
 
 /* Research */
 
-.research { width: 1240px; }
+.research { width: 1400px; }
 
 .research-top { flex-direction: row; align-items: center; margin-bottom: 8px; }
 
@@ -1775,3 +1775,31 @@
 .sc-root Label.net-rival-cell { font-size: 12px; color: rgb(200, 208, 222); white-space: normal; }
 .net-action { flex-direction: row; justify-content: flex-end; align-items: center; }
 .sc-root Label.net-rival { margin: 2px 0; }
+.net-section-head { flex-direction: row; align-items: center; }
+
+/* Hangar and satellite designer: the Rockets / Satellites switch */
+.mode-tabs { flex-direction: row; margin: 2px 0 8px 0; }
+.unity-button.mode-tab { min-width: 110px; }
+
+/* Satellite designer: a size, a part for each slot, and what one satellite does */
+.sat-designer { width: 720px; }
+.sat-scroll { max-height: 360px; }
+.sc-root Label.sat-kind { min-width: 130px; }
+.sat-slot {
+    padding: 8px 12px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    background-color: rgba(255, 255, 255, 0.035);
+}
+.sc-root Label.sat-slot-name { font-size: 10px; -unity-font-style: bold; letter-spacing: 1px; color: rgb(120, 132, 152); margin-bottom: 4px; }
+.sat-options { flex-direction: row; flex-wrap: wrap; }
+.unity-button.sat-option { margin: 0 6px 4px 0; }
+.unity-button.sat-option--locked { opacity: 0.45; }
+.sc-root Label.sat-effect { font-size: 12px; margin-top: 2px; }
+.sc-root Label.sat-next { font-size: 11px; margin-top: 2px; color: rgb(120, 170, 255); }
+.sat-stats { margin-top: 4px; }
+
+/* Launch planner: which of your regions a communications launch covers */
+.sc-root Label.launch-coverage { white-space: normal; color: rgb(160, 210, 255); font-size: 12px; margin: 2px 0 6px 0; }

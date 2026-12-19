@@ -35,6 +35,7 @@ namespace SpaceCompany.Runtime.UI
         public HangarPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "hangar"))
         {
             Ui.Header(Root, "Hangar", () => Visible = false, Core.Graphics.UiIcon.Hangar);
+            Root.Add(SatelliteDesignerPanel.ModeTabs(hud, rockets: true));
             Root.Add(Ui.Label("Stack stages, choose engines and size the tanks. Figures update as you go.", "subtitle"));
 
             _tabs = Ui.Row("tabs");

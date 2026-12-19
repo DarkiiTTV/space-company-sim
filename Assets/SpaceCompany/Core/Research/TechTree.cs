@@ -10,6 +10,8 @@ namespace SpaceCompany.Core.Research
         Structures,
         Guidance,
         Satellites,
+        /// <summary>What satellites carry: antennas, cameras, processors, links, and the ground network.</summary>
+        Payloads,
         HumanFlight,
     }
 
@@ -81,6 +83,16 @@ namespace SpaceCompany.Core.Research
         public const string MediumBus = "medium-bus";
         public const string LargeBus = "large-bus";
         public const string LaserLinks = "laser-links";
+        public const string DeployableArrays = "deployable-arrays";
+        public const string ElectricPropulsion = "electric-propulsion";
+        public const string RadHard = "rad-hard";
+        public const string HighEfficiencyPower = "high-efficiency-power";
+        public const string IonEngines = "ion-engines";
+        public const string PhasedArrays = "phased-arrays";
+        public const string DigitalPayloads = "digital-payloads";
+        public const string HighResOptics = "high-res-optics";
+        public const string MultibeamArrays = "multibeam-arrays";
+        public const string Radar = "radar";
         public const string LunarRelay = "lunar-relay";
 
         public const string LifeSupport = "life-support";
@@ -114,6 +126,7 @@ namespace SpaceCompany.Core.Research
                 case TechBranch.Structures: return "Structures and reuse";
                 case TechBranch.Guidance: return "Guidance and operations";
                 case TechBranch.Satellites: return "Satellites";
+                case TechBranch.Payloads: return "Payloads";
                 default: return "Human flight";
             }
         }
@@ -148,7 +161,7 @@ namespace SpaceCompany.Core.Research
             }
 
             const TechBranch P = TechBranch.Propulsion, S = TechBranch.Structures, G = TechBranch.Guidance,
-                T = TechBranch.Satellites, H = TechBranch.HumanFlight;
+                T = TechBranch.Satellites, Y = TechBranch.Payloads, H = TechBranch.HumanFlight;
 
             Add(Tech.KeroseneEngines, "Small kerosene engines", P, 1, 25, 2, "Build the Pip engine for small launchers.");
             Add(Tech.VacuumNozzles, "Vacuum nozzles", P, 1, 30, 2, "Vacuum versions of your engines for upper stages.", Tech.KeroseneEngines);
@@ -173,15 +186,28 @@ namespace SpaceCompany.Core.Research
             Add(Tech.AutonomousDocking, "Autonomous docking", G, 3, 220, 12, "Later: servicing, refuelling and station visits.", Tech.AscentProfiles);
             Add(Tech.DeepSpaceNavigation, "Deep-space navigation", G, 3, 300, 18, "Later: missions to the Moon and beyond.", Tech.AutonomousDocking);
 
+            // Satellites: the spacecraft itself. Each part node unlocks a choice in the satellite designer.
             Add(Tech.CubeSats, "CubeSats", T, 1, 15, 1, "Build satellites up to 50 kg.");
             Add(Tech.SmallBus, "Small satellite bus", T, 1, 35, 3, "Build satellites up to 500 kg.", Tech.CubeSats);
-            Add(Tech.GroundStations, "Ground stations", T, 1, 30, 2, "Run your own ground network: satellites earn full income instead of 60%.");
-            Add(Tech.Imaging, "Imaging and weather payloads", T, 2, 70, 5, "Earth observation satellites that sell images and weather data.", Tech.SmallBus);
-            Add(Tech.Comms, "Communications payloads", T, 2, 80, 5, "Communications satellites that sell connectivity.", Tech.SmallBus);
+            Add(Tech.DeployableArrays, "Deployable solar arrays", T, 1, 30, 2, "Satellite part: solar wings that unfold in orbit. 15% more capacity, 10% more imaging income.", Tech.SmallBus);
             Add(Tech.MediumBus, "Medium satellite bus", T, 2, 90, 6, "Build satellites up to 3 tonnes.", Tech.SmallBus);
             Add(Tech.LargeBus, "Large satellite bus", T, 2, 140, 8, "Build satellites up to 8 tonnes, big enough for geostationary orbit.", Tech.MediumBus);
-            Add(Tech.LaserLinks, "Laser inter-satellite links", T, 3, 220, 12, "New communications satellites earn 25% more.", Tech.Comms);
+            Add(Tech.ElectricPropulsion, "Electric propulsion", T, 2, 85, 5, "Satellite part: Hall-effect thrusters keep a satellite in its slot for 10 years instead of 7.", Tech.SmallBus);
+            Add(Tech.RadHard, "Radiation-hardened electronics", T, 2, 75, 5, "Satellite part: survives the radiation belts. Medium-orbit satellites live their full life instead of half, others 10% longer.", Tech.SmallBus);
+            Add(Tech.HighEfficiencyPower, "High-efficiency power", T, 2, 90, 6, "Satellite part: triple-junction solar cells and better batteries. 30% more capacity, 20% more imaging income.", Tech.DeployableArrays);
+            Add(Tech.IonEngines, "High-power ion engines", T, 3, 200, 10, "Satellite part: ion engines with fuel for 15 years of station keeping.", Tech.ElectricPropulsion);
             Add(Tech.LunarRelay, "Lunar relay network", T, 3, 300, 16, "Later: relay satellites around the Moon.", Tech.LaserLinks, Tech.DeepSpaceNavigation);
+
+            // Payloads: what satellites carry, and the ground network they talk to.
+            Add(Tech.GroundStations, "Ground stations", Y, 1, 30, 2, "Run your own ground network: imaging earns full income instead of 60%, network gateways cost less.");
+            Add(Tech.Imaging, "Imaging and weather payloads", Y, 2, 70, 5, "Earth observation satellites that sell images and weather data.", Tech.SmallBus);
+            Add(Tech.Comms, "Communications payloads", Y, 2, 80, 5, "Communications satellites that sell connectivity through your network.", Tech.SmallBus);
+            Add(Tech.PhasedArrays, "Phased-array antennas", Y, 2, 100, 6, "Satellite part: beams steered electronically. 35% more capacity, and dishes work lower in the sky, so each satellite covers more ground.", Tech.Comms);
+            Add(Tech.DigitalPayloads, "On-board processing", Y, 2, 110, 6, "Satellite part: a digital payload that routes traffic in orbit. 20% more capacity and a quicker connection.", Tech.Comms);
+            Add(Tech.HighResOptics, "High-resolution optics", Y, 2, 90, 6, "Satellite part: a sharper telescope. Imaging satellites earn 45% more.", Tech.Imaging);
+            Add(Tech.LaserLinks, "Laser inter-satellite links", Y, 3, 220, 12, "Satellite part: satellites pass traffic to each other by laser. The quickest connection, and 10% more capacity.", Tech.PhasedArrays);
+            Add(Tech.MultibeamArrays, "Multibeam V-band arrays", Y, 3, 240, 12, "Satellite part: hundreds of narrow beams on new frequencies. 90% more capacity and the widest coverage.", Tech.PhasedArrays, Tech.DigitalPayloads);
+            Add(Tech.Radar, "Synthetic aperture radar", Y, 3, 200, 10, "Satellite part: radar that sees through clouds and at night. Imaging satellites earn 90% more.", Tech.HighResOptics);
 
             Add(Tech.LifeSupport, "Life support basics", H, 1, 40, 4, "Later: keep people alive in a capsule.");
             Add(Tech.SuborbitalCapsule, "Suborbital capsule", H, 1, 70, 6, "Later: short tourist flights to the edge of space.", Tech.LifeSupport);

@@ -134,13 +134,17 @@ namespace SpaceCompany.Runtime.UI
             _content.Clear();
             var me = network.Player;
 
-            _content.Add(Ui.Label("YOUR CONSTELLATION", "section"));
+            var constellationHead = Ui.Row("net-section-head");
+            constellationHead.Add(Ui.Label("YOUR CONSTELLATION", "section"));
+            constellationHead.Add(Ui.Element("spacer"));
+            constellationHead.Add(Ui.Button("Design satellites", () => Hud.ShowSatelliteDesigner(true), "btn--small"));
+            _content.Add(constellationHead);
             if (me.Shells.Count == 0)
             {
-                _content.Add(Ui.Label("You have no communications satellites in orbit. In Launch, pick Communications satellite, how many, and an " +
-                                      "orbit. Low orbits (500-1,200 km) give fast service and need many satellites; medium orbits " +
-                                      "(around 8,000 km) cover a lot with a few but are slower. The inclination decides how far north " +
-                                      "and south they reach.", "muted", "wrap"));
+                _content.Add(Ui.Label("You have no communications satellites in orbit. Design one (better antennas, power and links come from " +
+                                      "research), then in Launch pick the design, how many, and an orbit. Low orbits (500-1,200 km) give fast " +
+                                      "service and need many satellites; medium orbits (around 8,000 km) cover a lot with a few but are slower. " +
+                                      "The inclination decides how far north and south they reach.", "muted", "wrap"));
             }
             foreach (var shell in me.Shells)
             {
@@ -148,8 +152,9 @@ namespace SpaceCompany.Runtime.UI
                 row.Add(Ui.Label($"{shell.Count:N0} \u00d7 {Format.Tonnes(shell.MassKg)}", "net-shell-count"));
                 row.Add(Ui.Label(shell.Describe(), "net-shell-orbit"));
                 double reach = Math.Min(90, (shell.InclinationDeg > 90 ? 180 - shell.InclinationDeg : shell.InclinationDeg) +
-                                            Coverage.FootprintDeg(shell.AltitudeKm, NetworkProduct.Broadband));
-                row.Add(Ui.Label($"{shell.OrbitClass}, reaches {reach:0}\u00b0 N and S", "muted", "net-shell-note"));
+                                            Coverage.FootprintDeg(shell, NetworkProduct.Broadband));
+                string reachText = shell.IsGeostationary ? shell.OrbitClass : $"{shell.OrbitClass}, reaches {reach:0}\u00b0 N and S";
+                row.Add(Ui.Label($"{reachText}; connection {Coverage.LatencyFactor(shell) * 100:0}%", "muted", "net-shell-note"));
                 row.Add(Ui.Label($"{Format.Count(Coverage.CapacityUnits(shell) * me.CapacityMultiplier)} units", "net-shell-cap"));
                 _content.Add(row);
             }

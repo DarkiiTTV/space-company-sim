@@ -603,8 +603,10 @@ namespace SpaceCompany.Core.Market
                     int n = shell.Count / 3 + (part < shell.Count % 3 ? 1 : 0);
                     if (n <= 0) continue;
                     double ageYears = SatelliteEconomics.LifeYears * 0.7 * (part + 0.5) / 3;
+                    var performance = new Spacecraft.SatellitePerformance(shell.CapacityFactor, shell.ElevationReliefDeg, shell.LatencyBonus,
+                        SatelliteEconomics.LifeYears);
                     _player.RestoreSatellite(new OwnedSatellite($"{rival.Name} {shell.Describe()}", PayloadKind.Communications, shell.MassKg,
-                        NowUtc.AddDays(-ageYears * 365.25), n, shell.AltitudeKm, shell.InclinationDeg, shell.LongitudeDeg));
+                        NowUtc.AddDays(-ageYears * 365.25), n, shell.AltitudeKm, shell.InclinationDeg, shell.LongitudeDeg, performance));
                     deal.Satellites += n;
                 }
             }

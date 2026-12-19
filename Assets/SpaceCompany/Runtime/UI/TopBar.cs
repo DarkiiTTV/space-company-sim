@@ -108,7 +108,13 @@ namespace SpaceCompany.Runtime.UI
             _sites = Nav(nav, UiIcon.Sites, "Sites", () => Hud.Sites.Visible = !Hud.Sites.Visible);
             _satellites = Nav(nav, UiIcon.Satellites, "Satellites", () => Hud.Satellites.Visible = !Hud.Satellites.Visible);
             nav.Add(Ui.Element("nav-divider"));
-            _hangar = Nav(nav, UiIcon.Hangar, "Hangar", () => Hud.ShowHangar(!Hud.Hangar.Visible));
+            _hangar = Nav(nav, UiIcon.Hangar, "Hangar", () =>
+            {
+                bool open = Hud.Hangar.Visible || Hud.SatelliteDesigner.Visible;
+                if (open) Hud.ShowHangar(false);
+                if (open) Hud.ShowSatelliteDesigner(false);
+                else Hud.ShowHangar(true);
+            });
             _launch = Nav(nav, UiIcon.Launch, "Launch", () => Hud.ShowLaunch(!Hud.Launch.Visible));
             nav.Add(Ui.Element("nav-divider"));
             _saves = Nav(nav, UiIcon.Save, "Save", () => Hud.ShowSaves(!Hud.Saves.Visible));
@@ -186,7 +192,7 @@ namespace SpaceCompany.Runtime.UI
             RefreshFacilities();
             SetActive(_sites, Hud.Sites.Visible);
             SetActive(_satellites, Hud.Satellites.Visible);
-            SetActive(_hangar, Hud.Hangar.Visible);
+            SetActive(_hangar, Hud.Hangar.Visible || Hud.SatelliteDesigner.Visible);
             SetActive(_launch, Hud.Launch.Visible);
             SetActive(_saves, Hud.Saves.Visible);
             SetActive(_music, Hud.Music.Visible);

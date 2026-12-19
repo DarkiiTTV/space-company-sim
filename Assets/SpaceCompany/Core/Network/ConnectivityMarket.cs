@@ -593,6 +593,9 @@ namespace SpaceCompany.Core.Network
     /// <summary>The networks rival companies run on day one (customer numbers and prices are game estimates).</summary>
     public static class RivalNetworkCatalog
     {
+        /// <summary>SpaceX's satellites pass traffic by laser: the quickest connection there is.</summary>
+        public const double SpaceXLatencyBonus = 0.08;
+
         public static NetworkOperator Create(string rivalId, string name, DateTime startUtc)
         {
             switch (rivalId)
@@ -606,10 +609,10 @@ namespace SpaceCompany.Core.Network
         private static NetworkOperator SpaceX(string name, DateTime startUtc)
         {
             var op = new NetworkOperator("spacex", name, isPlayer: false) { SellsIot = false, GrowthPerMonth = 120, TargetSatellites = 12_000 };
-            op.Shells.Add(new Shell(550, 53, 4_400, 800));
-            op.Shells.Add(new Shell(540, 43, 1_800, 800));
-            op.Shells.Add(new Shell(570, 70, 700, 800));
-            op.Shells.Add(new Shell(560, 97.6, 1_500, 800));
+            op.Shells.Add(new Shell(550, 53, 4_400, 800, latencyBonus: SpaceXLatencyBonus));
+            op.Shells.Add(new Shell(540, 43, 1_800, 800, latencyBonus: SpaceXLatencyBonus));
+            op.Shells.Add(new Shell(570, 70, 700, 800, latencyBonus: SpaceXLatencyBonus));
+            op.Shells.Add(new Shell(560, 97.6, 1_500, 800, latencyBonus: SpaceXLatencyBonus));
             op.GrowthShell = 0;
             Present(op, "north-america", 120, 3_500);
             Present(op, "latin-america", 55, 1_400);

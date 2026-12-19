@@ -12,13 +12,17 @@ namespace SpaceCompany.Core.Network
     /// </summary>
     public readonly struct Shell
     {
-        public Shell(double altitudeKm, double inclinationDeg, int count, double massKg, double longitudeDeg = 0)
+        public Shell(double altitudeKm, double inclinationDeg, int count, double massKg, double longitudeDeg = 0,
+            double capacityFactor = 1, double elevationReliefDeg = 0, double latencyBonus = 0)
         {
             AltitudeKm = altitudeKm;
             InclinationDeg = inclinationDeg;
             Count = count;
             MassKg = massKg;
             LongitudeDeg = longitudeDeg;
+            CapacityFactor = capacityFactor;
+            ElevationReliefDeg = elevationReliefDeg;
+            LatencyBonus = latencyBonus;
         }
 
         public double AltitudeKm { get; }
@@ -31,9 +35,19 @@ namespace SpaceCompany.Core.Network
         /// <summary>For a geostationary satellite, the longitude it hangs over.</summary>
         public double LongitudeDeg { get; }
 
+        /// <summary>From the satellites' design: capacity per tonne relative to a basic satellite.</summary>
+        public double CapacityFactor { get; }
+
+        /// <summary>From the design: how many degrees lower in the sky dishes still work, so each satellite covers more ground.</summary>
+        public double ElevationReliefDeg { get; }
+
+        /// <summary>From the design: added to how customers rate the delay (laser links, on-board processing).</summary>
+        public double LatencyBonus { get; }
+
         public bool IsGeostationary => AltitudeKm >= Coverage.GeostationaryAltitudeKm - 500;
 
-        public Shell WithCount(int count) => new Shell(AltitudeKm, InclinationDeg, count, MassKg, LongitudeDeg);
+        public Shell WithCount(int count) =>
+            new Shell(AltitudeKm, InclinationDeg, count, MassKg, LongitudeDeg, CapacityFactor, ElevationReliefDeg, LatencyBonus);
 
         /// <summary>"Low orbit", "Medium orbit" or "Geostationary".</summary>
         public string OrbitClass => IsGeostationary ? "Geostationary" : AltitudeKm <= Coverage.LowOrbitMaxKm ? "Low orbit" : "Medium orbit";
@@ -54,7 +68,7 @@ namespace SpaceCompany.Core.Network
         /// <summary>Share of the time a satellite is in view, 0 to 1.</summary>
         public double Availability { get; }
 
-        /// <summary>How customers rate the delay: 1 in low orbit, less in medium orbit, much less from geostationary.</summary>
+        /// <summary>How customers rate the delay: up to 1 in low orbit, less in medium orbit, much less from geostationary.</summary>
         public double LatencyFactor { get; }
     }
 
@@ -87,6 +101,19 @@ namespace SpaceCompany.Core.Network
             return altitudeKm <= LowOrbitMaxKm ? 25 : 20;
         }
 
+        /// <summary>
+        /// Lowest elevation for a design with better antennas: dishes work this much lower in the sky, but never below
+        /// 10 degrees for broadband or 5 for IoT (IoT gains half as much: its antennas were never the limit).
+        /// </summary>
+        public static double MinElevationDeg(NetworkProduct product, double altitudeKm, double reliefDeg)
+        {
+            double basic = MinElevationDeg(product, altitudeKm);
+            return product == NetworkProduct.IoT ? Math.Max(Math.Min(basic, 5), basic - reliefDeg / 2) : Math.Max(Math.Min(basic, 10), basic - reliefDeg);
+        }
+
+        public static double MinElevationDeg(NetworkProduct product, Shell shell) =>
+            MinElevationDeg(product, shell.AltitudeKm, shell.ElevationReliefDeg);
+
         /// <summary>Radius of the ground a satellite serves, as an angle at the Earth's centre (radians).</summary>
         public static double FootprintRad(double altitudeKm, double minElevationDeg)
         {
@@ -95,8 +122,11 @@ namespace SpaceCompany.Core.Network
             return Math.Max(0, Math.Acos(Clamp(ratio * Math.Cos(e), -1, 1)) - e);
         }
 
-        public static double FootprintDeg(double altitudeKm, NetworkProduct product) =>
-            FootprintRad(altitudeKm, MinElevationDeg(product, altitudeKm)) * 180 / Math.PI;
+        public static double FootprintDeg(double altitudeKm, NetworkProduct product, double reliefDeg = 0) =>
+            FootprintRad(altitudeKm, MinElevationDeg(product, altitudeKm, reliefDeg)) * 180 / Math.PI;
+
+        public static double FootprintDeg(Shell shell, NetworkProduct product) =>
+            FootprintDeg(shell.AltitudeKm, product, shell.ElevationReliefDeg);
 
         /// <summary>Capacity per satellite falls off above about 600 km: the signal has further to go.</summary>
         public static double ThroughputFactor(double altitudeKm)
@@ -105,16 +135,22 @@ namespace SpaceCompany.Core.Network
             return altitudeKm <= 600 ? 1 : Math.Max(0.25, Math.Sqrt(600 / altitudeKm));
         }
 
-        /// <summary>How customers rate the delay of a connection through a satellite at this altitude.</summary>
-        public static double LatencyFactor(double altitudeKm)
+        /// <summary>
+        /// How customers rate the delay of a connection through a satellite at this altitude: a basic low-orbit satellite
+        /// relaying through ground gateways rates 0.92, and laser links and on-board processing (<paramref name="bonus"/>)
+        /// bring it to 1. Medium orbit starts at 0.8, geostationary at 0.35.
+        /// </summary>
+        public static double LatencyFactor(double altitudeKm, double bonus = 0)
         {
-            if (altitudeKm >= GeostationaryAltitudeKm - 500) return 0.35;
-            return altitudeKm <= LowOrbitMaxKm ? 1 : 0.85;
+            double basic = altitudeKm >= GeostationaryAltitudeKm - 500 ? 0.35 : altitudeKm <= LowOrbitMaxKm ? 0.92 : 0.8;
+            return Math.Min(1, basic + bonus);
         }
+
+        public static double LatencyFactor(Shell shell) => LatencyFactor(shell.AltitudeKm, shell.LatencyBonus);
 
         /// <summary>Capacity of a whole shell, in units, before any of it is wasted over empty ocean.</summary>
         public static double CapacityUnits(Shell shell) =>
-            shell.Count * shell.MassKg / 1000 * UnitsPerTonne * ThroughputFactor(shell.AltitudeKm);
+            shell.Count * shell.MassKg / 1000 * UnitsPerTonne * ThroughputFactor(shell.AltitudeKm) * shell.CapacityFactor;
 
         /// <summary>
         /// Expected number of a shell's satellites in view of a place at this latitude (not for geostationary
@@ -166,24 +202,29 @@ namespace SpaceCompany.Core.Network
         {
             double k = 0, kLatency = 0;
             bool geo = false;
+            double geoLatency = 0;
             foreach (var shell in shells)
             {
-                double elevation = MinElevationDeg(product, shell.AltitudeKm);
+                double elevation = MinElevationDeg(product, shell);
                 if (shell.IsGeostationary)
                 {
-                    if (!geo && GeostationaryInView(shell, latitudeDeg, longitudeDeg, elevation)) geo = true;
+                    if (GeostationaryInView(shell, latitudeDeg, longitudeDeg, elevation))
+                    {
+                        geo = true;
+                        geoLatency = Math.Max(geoLatency, LatencyFactor(shell));
+                    }
                     continue;
                 }
                 double n = SatellitesInView(shell, latitudeDeg, elevation);
                 k += n;
-                kLatency += n * LatencyFactor(shell.AltitudeKm);
+                kLatency += n * LatencyFactor(shell);
             }
             double moving = 1 - Math.Exp(-k);
             double g = geo ? 1 : 0;
             double availability = 1 - (1 - moving) * (1 - g);
             if (availability <= 1e-9) return new ServiceLevel(0, 0);
             double movingLatency = k > 0 ? kLatency / k : 1;
-            double latency = (moving * movingLatency + (1 - moving) * g * LatencyFactor(GeostationaryAltitudeKm)) / availability;
+            double latency = (moving * movingLatency + (1 - moving) * g * geoLatency) / availability;
             return new ServiceLevel(availability, latency);
         }
 
@@ -208,7 +249,7 @@ namespace SpaceCompany.Core.Network
         public static double RawTimeShare(Shell shell, NetworkRegion region)
         {
             if (shell.IsGeostationary || shell.Count <= 0) return 0;
-            double lambda = FootprintDeg(shell.AltitudeKm, NetworkProduct.Broadband);
+            double lambda = FootprintDeg(shell, NetworkProduct.Broadband);
             double low = Math.Max(-90, region.MinLatitudeDeg - lambda);
             double high = Math.Min(90, region.MaxLatitudeDeg + lambda);
             return Math.Max(0, LatitudeFraction(shell.InclinationDeg, high) - LatitudeFraction(shell.InclinationDeg, low)) * region.LongitudeShare;
@@ -250,7 +291,7 @@ namespace SpaceCompany.Core.Network
             int seen = 0;
             foreach (var p in region.Points)
             {
-                if (GeostationaryInView(shell, p.lat, p.lon, MinElevationDeg(NetworkProduct.Broadband, shell.AltitudeKm))) seen++;
+                if (GeostationaryInView(shell, p.lat, p.lon, MinElevationDeg(NetworkProduct.Broadband, shell))) seen++;
             }
             return seen * 3 >= region.Points.Count;
         }

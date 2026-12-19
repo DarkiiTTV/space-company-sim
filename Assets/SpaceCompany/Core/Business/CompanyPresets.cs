@@ -247,12 +247,16 @@ namespace SpaceCompany.Core.Business
         // Real companies start as launch providers: no satellite know-how of their own for now.
 
         /// <summary>Every era 1 node except those in the given branches.</summary>
+        /// <summary>Every era 1 node outside the skipped branches. Skipping Satellites also skips Payloads: no satellite know-how at all.</summary>
         private static List<string> Era1(params TechBranch[] skip)
         {
             var ids = new List<string>();
+            bool noSatellites = Array.IndexOf(skip, TechBranch.Satellites) >= 0;
             foreach (var node in TechTree.All)
             {
-                if (node.Era == 1 && Array.IndexOf(skip, node.Branch) < 0) ids.Add(node.Id);
+                if (node.Era != 1 || Array.IndexOf(skip, node.Branch) >= 0) continue;
+                if (noSatellites && node.Branch == TechBranch.Payloads) continue;
+                ids.Add(node.Id);
             }
             return ids;
         }

@@ -108,7 +108,7 @@ namespace SpaceCompany.Core.Business
                 "Run a fleet of communications satellites and sell connectivity.",
                 "Owns a ground station network and earns 25% more from communications satellites.", true)
             {
-                HomeBranch = TechBranch.Satellites, CommsIncomeMultiplier = 1.25,
+                HomeBranch = TechBranch.Payloads, CommsIncomeMultiplier = 1.25,
             };
             operatorInfo.StartingTech.AddRange(new[] { Tech.CubeSats, Tech.SmallBus, Tech.GroundStations, Tech.Comms });
             operatorInfo.Assets.Add(new StartingAsset("Ground station network", AssetKind.LaunchInfrastructure, 18, 15));
@@ -118,7 +118,7 @@ namespace SpaceCompany.Core.Business
                 "Photograph the planet and sell images and weather data.",
                 "Knows imaging payloads, runs its own ground stations and earns 25% more from imaging satellites.", true)
             {
-                HomeBranch = TechBranch.Satellites, ImagingIncomeMultiplier = 1.25,
+                HomeBranch = TechBranch.Payloads, ImagingIncomeMultiplier = 1.25,
             };
             eo.StartingTech.AddRange(new[] { Tech.CubeSats, Tech.SmallBus, Tech.GroundStations, Tech.Imaging });
             eo.Assets.Add(new StartingAsset("Ground stations and data centre", AssetKind.Equipment, 14, 10));

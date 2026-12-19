@@ -32,6 +32,7 @@ namespace SpaceCompany.Runtime
         public SitesDrawer Sites { get; private set; }
         public SatellitesDrawer Satellites { get; private set; }
         public HangarPanel Hangar { get; private set; }
+        public SatelliteDesignerPanel SatelliteDesigner { get; private set; }
         public LaunchPanel Launch { get; private set; }
         public FinancePanel Finance { get; private set; }
         public ResearchPanel Research { get; private set; }
@@ -102,6 +103,7 @@ namespace SpaceCompany.Runtime
             Sites = Add(new SitesDrawer(this));
             Satellites = Add(new SatellitesDrawer(this));
             Hangar = Add(new HangarPanel(this));
+            SatelliteDesigner = Add(new SatelliteDesignerPanel(this));
             Launch = Add(new LaunchPanel(this));
             Finance = Add(new FinancePanel(this));
             Research = Add(new ResearchPanel(this));
@@ -138,6 +140,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the Hangar. Only one big panel is open at a time.</summary>
         public void ShowHangar(bool open) => ShowCenterPanel(Hangar, open);
 
+        /// <summary>Opens or closes the satellite designer. Only one big panel is open at a time.</summary>
+        public void ShowSatelliteDesigner(bool open) => ShowCenterPanel(SatelliteDesigner, open);
+
         /// <summary>Opens or closes the launch planner. Only one big panel is open at a time.</summary>
         public void ShowLaunch(bool open) => ShowCenterPanel(Launch, open);
 
@@ -162,12 +167,13 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes saving and loading. Only one big panel is open at a time.</summary>
         public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
 
-        private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
+        private bool AnyCenterPanel => Hangar.Visible || SatelliteDesigner.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
                                        Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
             Hangar.Visible = false;
+            SatelliteDesigner.Visible = false;
             Launch.Visible = false;
             Finance.Visible = false;
             Research.Visible = false;

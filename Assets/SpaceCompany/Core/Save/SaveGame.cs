@@ -8,6 +8,7 @@ using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Market;
 using SpaceCompany.Core.Network;
+using SpaceCompany.Core.Spacecraft;
 using SpaceCompany.Core.Orbits;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
@@ -145,7 +146,22 @@ namespace SpaceCompany.Core.Save
                     .Set("count", s.Count)
                     .Set("altitudeKm", s.AltitudeKm)
                     .Set("inclination", s.InclinationDeg)
-                    .Set("longitude", s.LongitudeDeg));
+                    .Set("longitude", s.LongitudeDeg)
+                    .Set("design", s.DesignName)
+                    .Set("performance", Json.Object()
+                        .Set("capacity", s.Performance.CapacityFactor)
+                        .Set("relief", s.Performance.ElevationReliefDeg)
+                        .Set("ping", s.Performance.LatencyBonus)
+                        .Set("life", s.Performance.LifeYears)
+                        .Set("income", s.Performance.IncomeFactor)
+                        .Set("cost", s.Performance.CostFactor)));
+            }
+            var designs = Json.Array();
+            foreach (var d in company.SatelliteDesigns)
+            {
+                var parts = Json.Object();
+                foreach (var part in d.Parts) parts.Set(part.Slot.ToString(), part.Id);
+                designs.Add(Json.Object().Set("name", d.Name).Set("kind", d.Kind.ToString()).Set("kg", d.MassKg).Set("parts", parts));
             }
 
             var heritage = Json.Array();
@@ -169,6 +185,7 @@ namespace SpaceCompany.Core.Save
                 .Set("facilities", Json.Object().Set("buildings", buildings).Set("startModules", startModules))
                 .Set("launches", launches)
                 .Set("satellites", satellites)
+                .Set("satelliteDesigns", designs)
                 .Set("engineMakers", Strings(company.EngineMakers.OrderBy(m => m, StringComparer.Ordinal)))
                 .Set("heritage", heritage);
         }
@@ -408,7 +425,7 @@ namespace SpaceCompany.Core.Save
             foreach (var sh in op.Shells)
             {
                 shells.Add(Json.Object().Set("alt", sh.AltitudeKm).Set("inc", sh.InclinationDeg).Set("count", sh.Count).Set("kg", sh.MassKg)
-                    .Set("lon", sh.LongitudeDeg));
+                    .Set("lon", sh.LongitudeDeg).Set("capacity", sh.CapacityFactor).Set("relief", sh.ElevationReliefDeg).Set("ping", sh.LatencyBonus));
             }
             var offers = Json.Array();
             foreach (var o in op.Offers)
@@ -454,7 +471,12 @@ namespace SpaceCompany.Core.Save
                 foreach (var sh in r["shells"].Items)
                 {
                     int count = sh["count"].AsInt();
-                    if (count > 0) op.Shells.Add(new Shell(sh["alt"].AsDouble(550), sh["inc"].AsDouble(), count, sh["kg"].AsDouble(500), sh["lon"].AsDouble()));
+                    if (count <= 0) continue;
+                    double altitude = sh["alt"].AsDouble(550);
+                    // Saved before satellite designs: SpaceX's low-orbit satellites already had laser links.
+                    double ping = sh.Has("ping") ? sh["ping"].AsDouble() : altitude < Coverage.LowOrbitMaxKm ? RivalNetworkCatalog.SpaceXLatencyBonus : 0;
+                    op.Shells.Add(new Shell(altitude, sh["inc"].AsDouble(), count, sh["kg"].AsDouble(500), sh["lon"].AsDouble(),
+                        sh["capacity"].AsDouble(1), sh["relief"].AsDouble(), ping));
                 }
                 network.AddRestoredRival(op);
             }
@@ -767,9 +789,27 @@ namespace SpaceCompany.Core.Save
                 // Saved before orbits were recorded: take it from the satellite's orbit on the globe, if it's there.
                 var known = orbits != null && orbits.TryGetValue(name, out var o) ? o
                     : (OwnedSatellite.DefaultAltitudeKm, OwnedSatellite.DefaultInclinationDeg);
+                // Saved before satellite designs: a standard satellite.
+                var standard = SatellitePerformance.Standard;
+                var p = s["performance"];
+                var performance = new SatellitePerformance(p["capacity"].AsDouble(standard.CapacityFactor), p["relief"].AsDouble(),
+                    p["ping"].AsDouble(), p["life"].AsDouble(standard.LifeYears), p["income"].AsDouble(1), p["cost"].AsDouble(1));
                 company.RestoreSatellite(new OwnedSatellite(name, s["kind"].AsEnum(PayloadKind.Communications),
                     s["kg"].AsDouble(), s["launched"].AsDate(), System.Math.Max(1, s["count"].AsInt(1)),
-                    s["altitudeKm"].AsDouble(known.Item1), s["inclination"].AsDouble(known.Item2), s["longitude"].AsDouble()));
+                    s["altitudeKm"].AsDouble(known.Item1), s["inclination"].AsDouble(known.Item2), s["longitude"].AsDouble(),
+                    performance, s["design"].AsString()));
+            }
+            foreach (var d in c["satelliteDesigns"].Items)
+            {
+                var kind = d["kind"].AsEnum(PayloadKind.Communications);
+                if (kind != PayloadKind.Communications && kind != PayloadKind.EarthImaging) continue;
+                var design = new SatelliteDesign(d["name"].AsString("Satellite"), kind, d["kg"].AsDouble(300));
+                foreach (var slot in SatellitePartCatalog.SlotsFor(kind))
+                {
+                    var part = SatellitePartCatalog.Get(d["parts"][slot.ToString()].AsString() ?? "");
+                    if (part != null && part.Slot == slot && part.FitsOn(kind)) design.SetPart(slot, part.Id);
+                }
+                company.AddSatelliteDesign(design);
             }
             foreach (var maker in c["engineMakers"].Items) company.AddEngineMaker(maker.AsString());
             foreach (var h in c["heritage"].Items) company.AddHeritage(h["rocket"].AsString(), h["flights"].AsInt());

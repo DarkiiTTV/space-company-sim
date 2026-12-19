@@ -20,8 +20,8 @@ programs, all on a realistic 3D globe.
   plus the name in your choice of lettering (geometric, bold, light, slanted, wide, outline), letter
   spacing, accent (underline, swoosh, orbit) and colour, laid out beside or under the badge, or name only.
   The lettering is a stroke font drawn for this game
-- **Research**: a science tree with 5 branches (propulsion, structures and reuse, guidance and
-  operations, satellites, human flight) over 3 eras. Science comes from your research team each month
+- **Research**: a science tree with 6 branches (propulsion, structures and reuse, guidance and
+  operations, satellites, payloads, human flight) over 3 eras. Science comes from your research team each month
   and from every launch; a project costs science up front and takes months. The team runs one project at a
   time; project wings in the research lab let it run more side by side, and test labs shorten a field's
   projects. What you know decides which engines you can use, how many stages you can stack, tank mass and
@@ -53,6 +53,15 @@ programs, all on a realistic 3D globe.
   are game estimates. Mission control limits how many contracts you take on at once (3, plus 3 for each console row). Your reputation shows
   in the top bar, next to this quarter's net earnings (green or red); from 60, clients also offer long-term deals (3 to 12 launches, one every few months) that you
   accept or decline without bidding. A deal takes one mission control slot
+- **Satellite designer** (Hangar, Satellites tab): design communications and imaging satellites like rockets. Pick the
+  mass and a part for each slot: antennas (fixed beams, phased arrays, multibeam V-band) or camera (medium resolution,
+  high-resolution optics, radar), power (body-mounted cells, deployable arrays, triple-junction arrays), propulsion
+  (none, cold gas, Hall thrusters, ion engines: 5 to 15 years in service), electronics (standard, or radiation-hardened
+  for full life in medium orbit), links (ground gateways or laser links) and processing (transparent or on-board
+  digital). Parts multiply capacity, coverage (how low in the sky dishes work), connection quality, lifespan, imaging
+  income and cost. Better parts come from the science tree (Satellites and the new Payloads branch). Satellites keep the
+  parts they were built with; satellites from older saves count as standard. The Launch planner flies your designs and,
+  for communications satellites, shows how the coverage of each region you sell in changes with the launch
 - **Network**: run your own connectivity business from your communications satellites. Twelve regions (North
   America, Europe, Africa, South Asia, the Arctic, ships and aircraft on the oceans and more) each have their own
   number of possible customers, usual price, growth, licence and gateway costs. Buy a region's licence, set your

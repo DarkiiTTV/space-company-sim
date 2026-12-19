@@ -204,6 +204,10 @@ namespace SpaceCompany.Core.Buildings
         public double ExtraScience { get; internal set; }
         public int ResearchSlots { get; internal set; }
         public TechBranch? FasterBranch { get; internal set; }
+
+        /// <summary>Whether this module speeds up research in a branch. The payload lab covers satellites and their payloads.</summary>
+        public bool Speeds(TechBranch branch) =>
+            FasterBranch == branch || (FasterBranch == TechBranch.Satellites && branch == TechBranch.Payloads);
         public int ContractSlots { get; internal set; }
         public double PadTurnaround { get; internal set; } = 1;
         public double DealChance { get; internal set; } = 1;
@@ -285,7 +289,7 @@ namespace SpaceCompany.Core.Buildings
             stand.FasterBranch = TechBranch.Propulsion;
             Add(MaterialsLab, L, "Materials lab", "Structures and reuse research finishes 25% sooner.", 18, 3, 0.08).FasterBranch = TechBranch.Structures;
             Add(SimulationCentre, L, "Simulation centre", "Guidance and operations research finishes 25% sooner.", 18, 3, 0.08).FasterBranch = TechBranch.Guidance;
-            Add(PayloadLab, L, "Payload lab", "Satellite research finishes 25% sooner.", 18, 3, 0.08).FasterBranch = TechBranch.Satellites;
+            Add(PayloadLab, L, "Payload lab", "Satellite and payload research finishes 25% sooner.", 18, 3, 0.08).FasterBranch = TechBranch.Satellites;
 
             Add(Consoles, M, "Console row", "Three more contracts at a time.", 10, 2, 0.05, 4).ContractSlots = 3;
             Add(LaunchControl, M, "Launch control suite", "Pads are ready again 25% sooner after a launch.", 30, 4, 0.15).PadTurnaround = 0.75;
@@ -602,7 +606,7 @@ namespace SpaceCompany.Core.Buildings
             double m = 1;
             foreach (var (spec, strength) in Working(FacilityKind.ResearchLab))
             {
-                if (spec.FasterBranch == branch) m *= FactoryEffects.Scaled(ModuleCatalog.FasterBranchTime, strength);
+                if (spec.Speeds(branch)) m *= FactoryEffects.Scaled(ModuleCatalog.FasterBranchTime, strength);
             }
             return m;
         }

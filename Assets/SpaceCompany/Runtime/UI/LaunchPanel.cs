@@ -6,6 +6,7 @@ using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Market;
 using SpaceCompany.Core.Network;
 using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.Spacecraft;
 using SpaceCompany.Core.World;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -31,7 +32,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _rocketCost, _rocketHint;
         private readonly DropdownField _payloadKind;
         private readonly Slider _altitude, _inclination, _mass, _countSlider;
-        private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload, _countValue, _countHint, _orbitHint;
+        private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload, _countValue, _countHint, _orbitHint, _coverage;
         private readonly VisualElement _countRow;
         private readonly TextField _payloadName;
         private readonly Label _deltaV, _heading, _climb, _period, _satellite, _cost, _odds, _verdict;
@@ -39,11 +40,12 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _presets, _altitudePresets;
         private readonly Label _contractNote;
 
-        private static readonly PayloadKind[] Kinds = { PayloadKind.TestMass, PayloadKind.Communications, PayloadKind.EarthImaging };
+        private const string TestMassLabel = "Test mass";
 
         private RocketBlueprint _selected;
-        private PayloadKind _kind = PayloadKind.TestMass;
-        private bool _kindChosen;
+        private SatelliteDesign _design;
+        private bool _payloadChosen;
+        private string _coverageKey;
         private float _altitudeKm = 400;
         private float _inclinationDeg;
         private float _payloadTonnes = 1;
@@ -118,6 +120,8 @@ namespace SpaceCompany.Runtime.UI
             _form.Add(altitudePresets);
             _orbitHint = Ui.Label("", "muted", "hint");
             _form.Add(_orbitHint);
+            _coverage = Ui.Label("", "hint", "launch-coverage");
+            _form.Add(_coverage);
 
             var inclinationRow = Ui.Field(_form, "Inclination");
             _inclination = Ui.Slider(0, 180, 0, e => _inclinationDeg = Mathf.Round(e.newValue * 10) / 10);
@@ -127,16 +131,17 @@ namespace SpaceCompany.Runtime.UI
 
             _form.Add(Ui.Label("PAYLOAD", "section"));
             var kindRow = Ui.Field(_form, "Type");
-            _payloadKind = Ui.Dropdown(Kinds.Select(SatelliteEconomics.Label).ToList(), 0, e =>
+            _payloadKind = Ui.Dropdown(new List<string> { TestMassLabel }, 0, e =>
             {
-                foreach (var kind in Kinds)
+                if (e.newValue == TestMassLabel)
                 {
-                    if (SatelliteEconomics.Label(kind) == e.newValue)
-                    {
-                        _kind = kind;
-                        _kindChosen = true;
-                        SelectContract(null);
-                    }
+                    _design = null;
+                    _payloadChosen = true;
+                    SelectContract(null);
+                }
+                foreach (var design in Game.Company.SatelliteDesigns)
+                {
+                    if (DesignLabel(design) == e.newValue) SelectDesign(design);
                 }
                 foreach (var contract in _contractChoices)
                 {
@@ -196,11 +201,23 @@ namespace SpaceCompany.Runtime.UI
         }
 
         /// <summary>Several satellites can share a flight; test masses and clients' satellites fly alone.</summary>
-        private bool BatchAllowed => _contract == null && (_kind == PayloadKind.Communications || _kind == PayloadKind.EarthImaging);
+        private bool BatchAllowed => _contract == null && _design != null;
 
         private int CountNow => BatchAllowed ? _count : 1;
 
         private float MinInclination => _lastSite == null ? 0 : Mathf.Ceil((float)_lastSite.MinimumInclinationDeg * 10) / 10;
+
+        /// <summary>Flies satellites of one of the company's designs.</summary>
+        public void SelectDesign(SatelliteDesign design)
+        {
+            _payloadChosen = true;
+            if (_contract != null) SelectContract(null);
+            _design = design;
+            _planKey = null;
+        }
+
+        private static string DesignLabel(SatelliteDesign design) =>
+            $"{design.Name} ({(design.Kind == PayloadKind.Communications ? "communications" : "imaging")})";
 
         public void SelectRocket(RocketBlueprint blueprint)
         {
@@ -225,7 +242,7 @@ namespace SpaceCompany.Runtime.UI
 
         private static string ContractLabel(ClientContract contract) => $"Contract: {contract.PayloadName} for {contract.ClientName}";
 
-        private PayloadKind PayloadKindNow => _contract != null ? PayloadKind.Customer : _kind;
+        private PayloadKind PayloadKindNow => _contract != null ? PayloadKind.Customer : _design?.Kind ?? PayloadKind.TestMass;
 
         /// <summary>The rocket picked in the list, or the site estimate rocket if that one can't fly.</summary>
         private RocketBlueprint CurrentRocket()
@@ -235,25 +252,20 @@ namespace SpaceCompany.Runtime.UI
             return _selected;
         }
 
-        /// <summary>Until the player picks, offer the first satellite type the company can build.</summary>
-        private void DefaultKind()
+        /// <summary>Until the player picks, offer the first satellite design the company can build, communications first.</summary>
+        private void DefaultPayload()
         {
-            if (_kindChosen) return;
             var company = Game.Company;
-            _kind = company.PayloadProblem(PayloadKind.Communications, 1) == null ? PayloadKind.Communications
-                : company.PayloadProblem(PayloadKind.EarthImaging, 1) == null ? PayloadKind.EarthImaging
-                : PayloadKind.TestMass;
+            if (_design != null && !company.SatelliteDesigns.Contains(_design)) _design = null;
+            if (_payloadChosen || _design != null) return;
+            _design = company.SatelliteDesigns.OrderBy(d => d.Kind == PayloadKind.Communications ? 0 : 1)
+                .FirstOrDefault(d => company.DesignProblem(d, d.MassKg) == null);
         }
 
         private string AutoName()
         {
-            string company = Game.Company.Name.Split(' ')[0];
-            switch (_kind)
-            {
-                case PayloadKind.Communications: return $"{company} Comsat {_payloadCounter}";
-                case PayloadKind.EarthImaging: return $"{company} Imager {_payloadCounter}";
-                default: return $"{company} Test Mass {_payloadCounter}";
-            }
+            if (_design != null) return $"{_design.Name} {_payloadCounter}";
+            return $"{Game.Company.Name.Split(' ')[0]} Test Mass {_payloadCounter}";
         }
 
         public override void Refresh()
@@ -297,8 +309,9 @@ namespace SpaceCompany.Runtime.UI
                 _inclinationDeg = (float)_contract.InclinationDeg;
                 _payloadTonnes = (float)(_contract.PayloadKg / 1000.0);
             }
-            DefaultKind();
-            string kindLabel = _contract != null ? ContractLabel(_contract) : SatelliteEconomics.Label(_kind);
+            DefaultPayload();
+            if (_contract == null && _design != null) _payloadTonnes = (float)(_design.MassKg / 1000.0);
+            string kindLabel = _contract != null ? ContractLabel(_contract) : _design != null ? DesignLabel(_design) : TestMassLabel;
             if (_payloadKind.value != kindLabel) _payloadKind.SetValueWithoutNotify(kindLabel);
 
             // Keep the suggested payload name in step with the payload type until the player types their own.
@@ -312,11 +325,13 @@ namespace SpaceCompany.Runtime.UI
             {
                 _altitude.SetEnabled(free);
                 _inclination.SetEnabled(free);
-                _mass.SetEnabled(free);
                 _presets.SetEnabled(free);
                 _altitudePresets.SetEnabled(free);
                 _payloadName.SetEnabled(free);
             }
+            // A design fixes each satellite's mass (change it in the satellite designer); a test mass can be anything.
+            bool freeMass = free && _design == null;
+            if (_mass.enabledSelf != freeMass) _mass.SetEnabled(freeMass);
             if (_contract != null)
             {
                 Ui.SetText(_contractNote, $"{_contract.ClientName} pays {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} once it's in orbit. " +
@@ -330,6 +345,7 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_altitudeValue, $"{_altitudeKm:N0} km");
             Ui.SetText(_inclinationValue, $"{_inclinationDeg:F1}\u00b0");
             RefreshOrbitHint();
+            RefreshCoverage();
 
             bool batch = BatchAllowed;
             Ui.Show(_countRow, batch);
@@ -342,9 +358,10 @@ namespace SpaceCompany.Runtime.UI
 
             // The mass slider is for each satellite; together they must fit on the rocket.
             float massMax = Mathf.Max(0.01f, (float)(_maxPayloadKg / 1000 * 1.25 / count));
-            if (_contract != null) massMax = Mathf.Max(massMax, _payloadTonnes);
+            // A contract or a design fixes the mass: the slider just shows it, even if it's more than the rocket can lift.
+            if (_contract == null && _design == null) _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
+            else massMax = Mathf.Max(massMax, _payloadTonnes);
             if (!Mathf.Approximately(_mass.highValue, massMax)) _mass.highValue = massMax;
-            if (_contract == null) _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
             _mass.SetValueWithoutNotify(_payloadTonnes);
             Ui.SetText(_massValue, count > 1 ? $"{_payloadTonnes:N2} t  ({_payloadTonnes * count:N1} t in all)" : $"{_payloadTonnes:N2} t");
             Ui.SetText(_maxPayload, $"This rocket can lift up to {Format.Tonnes(_maxPayloadKg)} to this orbit.");
@@ -353,16 +370,17 @@ namespace SpaceCompany.Runtime.UI
             RefreshSummary(bp);
         }
 
-        /// <summary>Satellite types, plus one entry for each won contract waiting to fly.</summary>
+        /// <summary>A test mass, the company's satellite designs, and one entry for each won contract waiting to fly.</summary>
         private void RefreshPayloadChoices()
         {
             if (_contract != null && (!_contract.WonByPlayer || _contract.Status != ContractStatus.Awarded)) SelectContract(null);
             _contractChoices.Clear();
             if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerLaunchesDueNext.OrderBy(c => c.LaunchByUtc));
-            string key = string.Join("|", _contractChoices.Select(c => c.Id));
+            var designs = Game.Company.SatelliteDesigns;
+            string key = string.Join("|", _contractChoices.Select(c => c.Id)) + "#" + string.Join("|", designs.Select(DesignLabel));
             if (key == _kindChoicesKey) return;
             _kindChoicesKey = key;
-            _payloadKind.choices = Kinds.Select(SatelliteEconomics.Label).Concat(_contractChoices.Select(ContractLabel)).ToList();
+            _payloadKind.choices = new[] { TestMassLabel }.Concat(designs.Select(DesignLabel)).Concat(_contractChoices.Select(ContractLabel)).ToList();
         }
 
         private void RefreshRocketChoices(RocketBlueprint selected)
@@ -417,17 +435,18 @@ namespace SpaceCompany.Runtime.UI
             var kind = PayloadKindNow;
             int count = CountNow;
             double eachKg = _payloadTonnes * 1000.0;
-            double total = company.LaunchTotalMillions(bp.CostMillions, kind, eachKg * count, count);
+            double payloadCost = _design != null ? company.DesignCostMillions(_design, count) : company.PayloadCostMillions(kind, eachKg * count, count);
+            double total = bp.CostMillions + payloadCost;
             bool affordable = company.CanAfford(total);
-            string payloadProblem = company.PayloadProblem(kind, eachKg);
-            double income = company.SatelliteIncomeMillions(kind, eachKg) * count;
+            string payloadProblem = _design != null ? company.DesignProblem(_design, eachKg) : company.PayloadProblem(kind, eachKg);
+            double income = _design != null && kind == PayloadKind.EarthImaging ? company.DesignIncomeMillions(_design) * count : 0;
             if (_contract != null)
             {
                 Ui.SetText(_satellite, $"client's / {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} on arrival");
             }
             else
             {
-                string build = Format.Money(company.PayloadCostMillions(kind, eachKg * count, count));
+                string build = Format.Money(payloadCost);
                 string earns = kind == PayloadKind.Communications ? "sells through your Network"
                     : income > 0 ? $"{Format.Money(income)} a month" : "no income";
                 Ui.SetText(_satellite, $"{build} / {earns}");
@@ -494,9 +513,10 @@ namespace SpaceCompany.Runtime.UI
         private void RefreshOrbitHint()
         {
             string hint = "";
-            if (_contract == null && _kind == PayloadKind.Communications)
+            if (_contract == null && _design != null && _design.Kind == PayloadKind.Communications)
             {
-                double reach = Coverage.FootprintDeg(_altitudeKm, NetworkProduct.Broadband) * 111;
+                double relief = _design.Performance(_altitudeKm).ElevationReliefDeg;
+                double reach = Coverage.FootprintDeg(_altitudeKm, NetworkProduct.Broadband, relief) * 111;
                 string orbit = _altitudeKm <= Coverage.LowOrbitMaxKm ? "Low orbit: fast answers, but each satellite sees a small patch"
                     : "Medium orbit: each satellite sees far, answers a little slower";
                 hint = $"{orbit}, about {reach:N0} km around it. Higher orbits cost more \u0394v. " +
@@ -506,14 +526,68 @@ namespace SpaceCompany.Runtime.UI
             Ui.Show(_orbitHint, hint.Length > 0);
         }
 
+        /// <summary>
+        /// For a communications launch: how the coverage of each region the company sells in changes with these satellites
+        /// added, so it's clear before launch whether the orbit reaches the customers.
+        /// </summary>
+        private void RefreshCoverage()
+        {
+            var market = Game.Market;
+            if (_contract != null || _design == null || _design.Kind != PayloadKind.Communications || market == null)
+            {
+                Ui.Show(_coverage, false);
+                _coverageKey = null;
+                return;
+            }
+            var company = Game.Company;
+            var now = Game.Clock.NowUtc;
+            var network = market.Network;
+            string key = $"{_altitudeKm}|{_inclinationDeg}|{CountNow}|{_design.Name}|{_design.Version}|{company.Satellites.Count}|{network.Version}|{now:yyyyMM}";
+            if (key == _coverageKey) return;
+            _coverageKey = key;
+
+            var perf = _design.Performance(_altitudeKm);
+            var before = company.NetworkShells(now).ToList();
+            var after = new List<Shell>(before)
+            {
+                new Shell(_altitudeKm, _inclinationDeg, CountNow, _design.MassKg, 0, perf.CapacityFactor, perf.ElevationReliefDeg, perf.LatencyBonus),
+            };
+            var open = network.Player.Offers.Where(o => o.Open).Select(o => o.Region).ToList();
+            string text;
+            if (open.Count > 0)
+            {
+                var parts = new List<string>();
+                foreach (var region in open)
+                {
+                    double was = Coverage.InRegion(before, region, NetworkProduct.Broadband).Availability;
+                    double will = Coverage.InRegion(after, region, NetworkProduct.Broadband).Availability;
+                    string change = will - was >= 0.005 ? $"{was * 100:0}% \u2192 {will * 100:0}%" : $"{will * 100:0}%, no change";
+                    parts.Add($"{region.Name} {change}{(will < 0.5 ? " (too patchy for broadband)" : "")}");
+                }
+                text = "Coverage of your regions with these satellites: " + string.Join("; ", parts) + ".";
+            }
+            else
+            {
+                var best = NetworkRegions.All
+                    .Select(r => (r, a: Coverage.InRegion(after, r, NetworkProduct.Broadband).Availability))
+                    .Where(x => x.a >= 0.05).OrderByDescending(x => x.a).Take(4)
+                    .Select(x => $"{x.r.Name} {x.a * 100:0}%").ToList();
+                text = best.Count > 0
+                    ? $"You sell in no region yet. With these satellites your network would cover: {string.Join(", ", best)}. Open regions in Network."
+                    : "These satellites alone cover too little to sell anywhere. Launch more, or a higher orbit.";
+            }
+            Ui.SetText(_coverage, text);
+            Ui.Show(_coverage, true);
+        }
+
         private void RefreshCountHint(int count)
         {
             var company = Game.Company;
-            double eachKg = _payloadTonnes * 1000.0;
-            double single = company.SatelliteCostMillions(_kind, eachKg);
-            double batch = count > 1 ? company.PayloadCostMillions(_kind, eachKg * count, count) / count : single;
+            if (_design == null) return;
+            double single = company.DesignUnitCostMillions(_design);
+            double batch = company.DesignCostMillions(_design, count) / count;
             string saving = count > 1 ? $" Built together they cost {Format.Money(batch)} each instead of {Format.Money(single)}." : "";
-            string what = _kind == PayloadKind.Communications
+            string what = _design.Kind == PayloadKind.Communications
                 ? "More satellites in a shell give better coverage and more capacity for your network."
                 : "Each imaging satellite sells pictures and data on its own.";
             Ui.SetText(_countHint, what + saving);
@@ -542,16 +616,19 @@ namespace SpaceCompany.Runtime.UI
             var company = Game.Company;
             var kind = PayloadKindNow;
             int count = CountNow;
-            if (bp == null || company.PayloadProblem(kind, _plan.PayloadKg / count) != null) return;
+            var design = _contract == null ? _design : null;
+            if (bp == null) return;
+            if (design != null ? company.DesignProblem(design, _plan.PayloadKg / count) != null : company.PayloadProblem(kind, _plan.PayloadKg / count) != null) return;
             if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
             if (!bp.IsHired && OwnLaunchProblem(bp) != null) return;
             if (_contract != null && bp.IsHired) return;
-            if (!company.CanAfford(company.LaunchTotalMillions(bp.CostMillions, kind, _plan.PayloadKg, count))) return;
+            double payloadCost = design != null ? company.DesignCostMillions(design, count) : company.PayloadCostMillions(kind, _plan.PayloadKg, count);
+            if (!company.CanAfford(bp.CostMillions + payloadCost)) return;
             string name = _payloadName.value.Trim();
             if (name.Length == 0) return;
 
             var contract = _contract;
-            Game.Launch(_plan, bp, name, kind, contract, count);
+            Game.Launch(_plan, bp, name, kind, contract, count, design);
             if (contract == null) _payloadCounter++;
             _contract = null;
             _autoName = AutoName();
