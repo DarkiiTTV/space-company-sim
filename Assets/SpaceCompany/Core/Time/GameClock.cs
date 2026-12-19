@@ -4,16 +4,16 @@ namespace SpaceCompany.Core.Time
 {
     /// <summary>
     /// The campaign clock. Simulation time advances by real time multiplied by the current speed.
-    /// There are three speeds (an hour, half a day or a day of game time per real second) and pause.
+    /// There are four speeds (an hour, half a day, a day or a week of game time per real second) and pause.
     /// While a launch is being watched, time slows down so the climb is visible.
     /// </summary>
     public sealed class GameClock
     {
         /// <summary>Game seconds per real second for each speed. Index 0 is paused.</summary>
-        public static readonly double[] WarpLevels = { 0, 3_600, 43_200, 86_400 };
+        public static readonly double[] WarpLevels = { 0, 3_600, 43_200, 86_400, 604_800 };
 
         /// <summary>Names of the speeds, matching <see cref="WarpLevels"/>.</summary>
-        public static readonly string[] SpeedNames = { "Paused", "1 hour/s", "12 hours/s", "1 day/s" };
+        public static readonly string[] SpeedNames = { "Paused", "1 hour/s", "12 hours/s", "1 day/s", "1 week/s" };
 
         /// <summary>Speed while a launch is being watched: a ten-minute climb takes about ten seconds.</summary>
         public const double LaunchWatchWarp = 60;

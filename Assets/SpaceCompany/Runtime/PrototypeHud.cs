@@ -275,6 +275,7 @@ namespace SpaceCompany.Runtime
                 _watchedMarket.PlayerLost -= OnContractLost;
                 _watchedMarket.PlayerMissedDeadline -= OnContractMissed;
                 _watchedMarket.PlayerCompleted -= OnContractCompleted;
+                _watchedMarket.OfferReceived -= OnOfferReceived;
             }
             _watchedMarket = market;
             if (market == null) return;
@@ -282,7 +283,12 @@ namespace SpaceCompany.Runtime
             market.PlayerLost += OnContractLost;
             market.PlayerMissedDeadline += OnContractMissed;
             market.PlayerCompleted += OnContractCompleted;
+            market.OfferReceived += OnOfferReceived;
         }
+
+        private void OnOfferReceived(Core.Market.SeriesOffer offer) =>
+            Status.Toast($"{offer.ClientName} offers you a long-term deal: {offer.Launches} launches for {Format.Money(offer.TotalValueMillions)}. " +
+                         $"See Market, open until {offer.ExpiresUtc:d MMM yyyy}.", 10f);
 
         private void OnContractCompleted(Core.Market.ClientContract c) =>
             Status.Toast(c.Type == Core.Market.ContractType.SatelliteBuild

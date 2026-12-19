@@ -41,7 +41,9 @@ programs, all on a realistic 3D globe.
   (the client's satellite goes up on your rocket; you pay only for the rocket). The Rivals tab shows each
   company's offer, launches this year, contracts won, contracts in hand and reputation. Rivals are the real
   companies you didn't pick plus fictional launchers, satellite builders and operators; their prices and rates
-  are game estimates. Mission control limits how many contracts you take on at once
+  are game estimates. Mission control limits how many contracts you take on at once. Your reputation shows
+  in the top bar; from 60, clients also offer long-term deals (3 to 12 launches, one every few months) that you
+  accept or decline without bidding. A deal takes one mission control slot
 - **Facilities**: launch pads at launch sites, and a rocket factory, satellite factory, research lab and
   mission control at headquarters, each with 3 levels. Building and upgrading cost money and take months.
   Your own rockets need a pad at the site (bigger pads take heavier rockets and turn around faster); the
@@ -50,7 +52,7 @@ programs, all on a realistic 3D globe.
   lower, below 30% it stops until repaired. Switch maintenance off to save upkeep at the cost of faster wear
 - **Save and load**: the Save button in the top bar saves the game under a name and lists your saves to load
   or delete; the title screen has Continue (newest save) and Load game. The game also saves itself to
-  Autosave at the start of every game month. Saves are plain JSON files in the player data folder (on
+  Autosave every game month (at most every two minutes). Saves are plain JSON files in the player data folder (on
   Windows, `%USERPROFILE%\AppData\LocalLow\<company>\<product>\Saves`)
 - **Finances**: cash, debt, net worth, valuation, credit rating and your ownership stake; quarterly
   revenue and costs chart, monthly cash and net worth chart, quarterly reports (income and cash flow),
@@ -60,7 +62,7 @@ programs, all on a realistic 3D globe.
   country under the cursor shown at the bottom
 - Real 3D Earth with terrain and satellite imagery streamed from Cesium ion
 - Day and night lighting from the Sun's real position for the game date
-- Game clock with pause and three speeds: an hour, 12 hours or a day of game time per second. Time slows
+- Game clock with pause and four speeds: an hour, 12 hours, a day or a week of game time per second. Time slows
   down automatically while you watch a launch climb (press a speed button to skip)
 - 12 real spaceport locations you can select; each shows Earth's rotation bonus, the lowest
   inclination it can reach, and how much the starter rocket can carry to low orbit and sun-synchronous orbit

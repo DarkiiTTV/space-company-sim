@@ -316,6 +316,26 @@ namespace SpaceCompany.Core.Save
                     .Set("backlog", backlog)
                     .Set("services", services));
             }
+            var offers = Json.Array();
+            foreach (var o in market.Offers)
+            {
+                offers.Add(Json.Object()
+                    .Set("id", o.Id)
+                    .Set("client", o.ClientName)
+                    .Set("country", o.ClientCountry)
+                    .Set("clientKind", o.ClientKind.ToString())
+                    .Set("program", o.ProgramName)
+                    .Set("payloadType", o.PayloadType)
+                    .Set("kg", o.PayloadKg)
+                    .Set("orbit", o.OrbitName)
+                    .Set("altitudeKm", o.AltitudeKm)
+                    .Set("inclination", o.InclinationDeg)
+                    .Set("launches", o.Launches)
+                    .Set("intervalMonths", o.IntervalMonths)
+                    .Set("pricePerLaunch", o.PricePerLaunchMillions)
+                    .Set("offered", o.OfferedUtc)
+                    .Set("expires", o.ExpiresUtc));
+            }
             return Json.Object()
                 .Set("now", market.NowUtc)
                 .Set("reputation", market.PlayerReputation)
@@ -325,6 +345,7 @@ namespace SpaceCompany.Core.Save
                 .Set("nextMonth", market.NextMonthUtc)
                 .Set("open", open)
                 .Set("closed", closed)
+                .Set("offers", offers)
                 .Set("rivals", rivals);
         }
 
@@ -358,7 +379,10 @@ namespace SpaceCompany.Core.Save
                 .Set("buildDone", c.BuildDoneUtc)
                 .Set("nextPayment", c.NextPaymentUtc)
                 .Set("playerBid", c.PlayerBidMillions)
-                .Set("bidCount", c.BidCount);
+                .Set("bidCount", c.BidCount)
+                .Set("seriesId", c.SeriesId)
+                .Set("seriesIndex", c.SeriesIndex)
+                .Set("seriesCount", c.SeriesCount);
 
         private static Json WriteOrbits(IEnumerable<SatelliteInfo> orbits)
         {
@@ -662,10 +686,21 @@ namespace SpaceCompany.Core.Save
                 }
             }
 
+            var offers = new List<SeriesOffer>();
+            foreach (var o in m["offers"].Items)
+            {
+                int launches = o["launches"].AsInt();
+                if (launches <= 0) continue;
+                offers.Add(new SeriesOffer(o["id"].AsInt(), o["client"].AsString("Client"), o["country"].AsString(""),
+                    o["clientKind"].AsEnum(ClientKind.Company), o["program"].AsString("Programme"), o["payloadType"].AsString(""),
+                    o["kg"].AsDouble(), o["orbit"].AsString(""), o["altitudeKm"].AsDouble(), o["inclination"].AsDouble(), launches,
+                    System.Math.Max(1, o["intervalMonths"].AsInt(3)), o["pricePerLaunch"].AsDouble(), o["offered"].AsDate(), o["expires"].AsDate()));
+            }
+
             DateTime now = m["now"].AsDate();
             return ContractMarket.Restore(company, seed, rivals, now, m["reputation"].AsDouble(RivalCatalog.StartingReputation(company.PresetId)),
                 m["won"].AsInt(), m["nextId"].AsInt(1), m["nextPost"].AsDate(now.AddDays(4)),
-                m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed);
+                m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed, offers);
         }
 
         private static ClientContract ReadContract(Json c)
@@ -700,6 +735,9 @@ namespace SpaceCompany.Core.Save
             contract.NextPaymentUtc = c["nextPayment"].AsDate();
             contract.PlayerBidMillions = c["playerBid"].AsNullableDouble();
             contract.BidCount = c["bidCount"].AsInt();
+            contract.SeriesId = c["seriesId"].AsInt();
+            contract.SeriesIndex = c["seriesIndex"].AsInt();
+            contract.SeriesCount = c["seriesCount"].AsInt();
             return contract;
         }
 

@@ -309,7 +309,7 @@ namespace SpaceCompany.Runtime.UI
         {
             if (_contract != null && (!_contract.WonByPlayer || _contract.Status != ContractStatus.Awarded)) SelectContract(null);
             _contractChoices.Clear();
-            if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerLaunchesToFly.OrderBy(c => c.LaunchByUtc));
+            if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerLaunchesDueNext.OrderBy(c => c.LaunchByUtc));
             string key = string.Join("|", _contractChoices.Select(c => c.Id));
             if (key == _kindChoicesKey) return;
             _kindChoicesKey = key;

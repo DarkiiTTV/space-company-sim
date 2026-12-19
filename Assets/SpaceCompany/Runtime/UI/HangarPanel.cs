@@ -224,7 +224,7 @@ namespace SpaceCompany.Runtime.UI
         {
             var site = Game.SelectedSite ?? Game.HomeSite ?? LaunchSiteCatalog.All[0];
             bp.Tech = Game.Company.RocketTech;
-            string key = Estimates.Signature(bp) + "|" + site.Id + "|" + Game.Company.MaxStages;
+            string key = Estimates.Signature(bp) + "|" + site.Id + "|" + Game.Company.MaxStages + "|" + Game.Company.Facilities.Version;
             if (key == _performanceKey) return;
             _performanceKey = key;
 
@@ -250,6 +250,7 @@ namespace SpaceCompany.Runtime.UI
 
             Ui.Stat(_performance, "Total \u0394v (no payload)").text = $"{report.TotalDeltaVMps:N0} m/s";
             Ui.Stat(_performance, "Liftoff mass").text = Format.Tonnes(report.Stages[0].IgnitionMassKg);
+            AddPadFit(report.Stages[0].IgnitionMassKg);
 
             var twr = Ui.Stat(_performance, "Liftoff thrust-to-weight");
             bool twrOk = report.LiftoffTwr >= PayloadCalculator.MinimumLiftoffTwr;
@@ -264,6 +265,30 @@ namespace SpaceCompany.Runtime.UI
             leo.AddToClassList(_estimates.LeoPayloadKg > 0 ? "good" : "warn");
             Ui.Stat(_performance, "Payload to sun-synchronous").text =
                 _estimates.SsoReachable ? Format.Tonnes(_estimates.SsoPayloadKg) : "not reachable";
+        }
+
+        /// <summary>Which of the company's pads can take the rocket (empty, before any payload).</summary>
+        private void AddPadFit(double liftoffKg)
+        {
+            var facilities = Game.Company.Facilities;
+            var sites = facilities.PadSites().ToList();
+            var stat = Ui.Stat(_performance, "Your launch pads");
+            if (sites.Count == 0)
+            {
+                stat.text = "none yet: build one in Facilities";
+                stat.AddToClassList("warn");
+                return;
+            }
+            var fits = sites.Where(s => liftoffKg / 1000 <= facilities.PadCapacityTonnes(s)).Select(s => s.Name).ToList();
+            if (fits.Count > 0)
+            {
+                stat.text = "fits " + string.Join(", ", fits);
+                stat.AddToClassList("good");
+                return;
+            }
+            double biggest = sites.Max(s => facilities.PadCapacityTonnes(s));
+            stat.text = $"too heavy: your biggest pad takes {biggest:N0} t. Upgrade a pad in Facilities";
+            stat.AddToClassList("warn");
         }
 
         /// <summary>One stage card: engine, engine count, propellant, and mass and cost.</summary>

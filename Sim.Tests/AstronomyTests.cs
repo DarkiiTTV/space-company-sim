@@ -48,7 +48,7 @@ namespace SpaceCompany.Tests
         }
 
         [Test]
-        public void ClockRunsInHoursAndDaysAndPauses()
+        public void ClockRunsInHoursDaysAndWeeksAndPauses()
         {
             var clock = new GameClock(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             Assert.That(clock.Warp, Is.EqualTo(3_600)); // an hour a second
@@ -59,16 +59,19 @@ namespace SpaceCompany.Tests
             Assert.That(clock.SpeedName, Is.EqualTo("1 day/s"));
             clock.Advance(1);
             Assert.That(clock.NowUtc, Is.EqualTo(new DateTime(2027, 1, 2, 2, 0, 0, DateTimeKind.Utc)));
+            clock.FasterWarp();
+            Assert.That(clock.SpeedName, Is.EqualTo("1 week/s"));
             clock.FasterWarp(); // already the fastest
-            Assert.That(clock.Warp, Is.EqualTo(86_400));
+            Assert.That(clock.Warp, Is.EqualTo(604_800));
 
             clock.TogglePause();
             clock.Advance(100);
             Assert.That(clock.NowUtc.Hour, Is.EqualTo(2));
             clock.TogglePause();
-            Assert.That(clock.Warp, Is.EqualTo(86_400));
+            Assert.That(clock.Warp, Is.EqualTo(604_800));
 
             // Slower never pauses; faster from pause resumes one step up.
+            clock.SlowerWarp();
             clock.SlowerWarp();
             clock.SlowerWarp();
             clock.SlowerWarp();

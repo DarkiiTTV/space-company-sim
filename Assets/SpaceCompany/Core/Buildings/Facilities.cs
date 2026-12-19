@@ -53,11 +53,11 @@ namespace SpaceCompany.Core.Buildings
         // Per kind (in enum order), per level 0..3.
         private static readonly double[][] Costs =
         {
-            new double[] { 0, 6, 30, 110 },
-            new double[] { 0, 15, 40, 120 },
-            new double[] { 0, 12, 32, 90 },
-            new double[] { 0, 5, 18, 55 },
-            new double[] { 0, 6, 16, 48 },
+            new double[] { 0, 8, 48, 175 },
+            new double[] { 0, 20, 65, 190 },
+            new double[] { 0, 16, 52, 145 },
+            new double[] { 0, 7, 30, 90 },
+            new double[] { 0, 8, 26, 78 },
         };
 
         private static readonly int[][] Months =

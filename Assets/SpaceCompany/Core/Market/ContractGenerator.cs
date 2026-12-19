@@ -232,6 +232,49 @@ namespace SpaceCompany.Core.Market
                 budget, postedUtc, closes, window);
         }
 
+        private static readonly (string type, string[] orbits, ClientKind[] clients)[] SeriesJobs =
+        {
+            ("Broadband satellites (batch)", new[] { "broadband" }, new[] { ClientKind.Company }),
+            ("Internet-of-things satellites", new[] { "sso", "mid" }, new[] { ClientKind.Company }),
+            ("Earth imaging satellites", new[] { "sso" }, new[] { ClientKind.Company, ClientKind.Government }),
+            ("Defence satellites", new[] { "sso", "polar", "mid" }, new[] { ClientKind.Defence }),
+            ("Station cargo", new[] { "station" }, new[] { ClientKind.Government }),
+        };
+
+        /// <summary>
+        /// A long-term deal offered to the player: several launches of a constellation or a resupply run. Each payload is sized
+        /// to what the player's rockets can lift to the orbit; returns null if they can't lift a useful payload there.
+        /// </summary>
+        /// <param name="liftKg">The most the player's rockets can lift to a circular orbit (altitude in km, inclination in degrees).</param>
+        public static SeriesOffer CreateSeries(int id, DateTime nowUtc, Random random, double reputation, Func<double, double, double> liftKg)
+        {
+            var job = SeriesJobs[random.Next(SeriesJobs.Length)];
+            var kind = job.clients[random.Next(job.clients.Length)];
+            string orbitKey = job.orbits[random.Next(job.orbits.Length)];
+            Orbit(orbitKey, random, out string orbitName, out double altitudeKm, out double inclination);
+
+            double capacity = liftKg?.Invoke(altitudeKm, inclination) ?? 0;
+            double kg = Math.Min(16_000, capacity * (0.5 + 0.4 * random.NextDouble()));
+            if (kg < 20) return null;
+            kg = kg < 1_000 ? Math.Round(kg / 5) * 5 : Math.Round(kg / 50) * 50;
+
+            // Better-known companies get longer runs.
+            int[] runs = reputation >= 85 ? new[] { 6, 8, 10, 12 } : reputation >= 70 ? new[] { 4, 6, 8, 10 } : new[] { 3, 4, 6 };
+            int launches = runs[random.Next(runs.Length)];
+            int interval = orbitKey == "station" ? 3 : 2 + random.Next(0, 3);
+
+            // Clients pay a little over the going rate for a dependable launcher, more the better its name.
+            double orbitFactor = orbitKey == "station" ? 1.15 : orbitKey == "sso" || orbitKey == "polar" ? 1.1 : 1.0;
+            double price = ContractMarket.MarketPriceMillions(kg) * orbitFactor * (1.0 + 0.12 * random.NextDouble()) *
+                           (1 + Math.Max(0, reputation - ContractMarket.SeriesMinReputation) / 400);
+            price = price < 20 ? Math.Round(price, 1) : Math.Round(price);
+
+            var (clientName, country, shortName) = PickClient(kind, job.type == "Earth imaging satellites" ? "Earth imaging satellite" : job.type, random);
+            string program = job.type == "Station cargo" ? $"{shortName} resupply" : $"{shortName} Gen-{random.Next(2, 5)}";
+            return new SeriesOffer(id, clientName, country, kind, program, job.type, kg, orbitName, altitudeKm, inclination, launches, interval,
+                price, nowUtc, nowUtc.AddDays(random.Next(30, 46)));
+        }
+
         private static Job PickJob(Random random)
         {
             double total = 0;

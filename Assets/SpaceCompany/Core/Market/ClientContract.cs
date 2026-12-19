@@ -167,6 +167,12 @@ namespace SpaceCompany.Core.Market
         /// <summary>How many companies bid (known once bids close).</summary>
         public int BidCount { get; internal set; }
 
+        /// <summary>For one launch of a long-term deal: the deal's id, which launch this is, and how many there are. 0 otherwise.</summary>
+        public int SeriesId { get; internal set; }
+        public int SeriesIndex { get; internal set; }
+        public int SeriesCount { get; internal set; }
+        public bool IsSeries => SeriesId != 0;
+
         public bool WonByPlayer => WinnerId == ContractMarket.PlayerId;
         public double AdvanceMillions => Type == ContractType.Service ? 0 : PriceMillions * AdvanceShare;
         public double PenaltyMillions => Type == ContractType.Service ? PriceMillions * ServicePenaltyMonths : PriceMillions * LatePenaltyShare;

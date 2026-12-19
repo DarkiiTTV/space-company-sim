@@ -1442,3 +1442,13 @@
 
 .load-page .save-list { max-height: none; flex-grow: 1; flex-shrink: 1; }
 .sc-root Label.continue-note { font-size: 12px; margin: -2px 0 6px 4px; }
+
+/* Reputation in the top bar */
+
+.topbar-rep { min-width: 96px; margin: 0 6px 0 10px; }
+.sc-root Label.reputation-value { font-size: 15px; -unity-font-style: bold; color: rgb(214, 220, 232); }
+.sc-root Label.reputation-value--deals { color: rgb(120, 220, 190); }
+
+/* Long-term deals offered to you */
+
+.contract-card--offer { border-left-color: rgb(120, 170, 255); background-color: rgba(80, 140, 255, 0.07); }

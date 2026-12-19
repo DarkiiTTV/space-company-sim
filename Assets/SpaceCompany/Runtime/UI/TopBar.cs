@@ -30,6 +30,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _pauseIcon;
         private readonly Label _warp;
         private readonly Label _cash;
+        private readonly Label _reputation;
         private readonly NavButton _finance, _research, _market, _facilities, _sites, _satellites, _hangar, _launch, _saves;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
@@ -76,6 +77,13 @@ namespace SpaceCompany.Runtime.UI
             _cash = Ui.Label("", "funds");
             money.Add(_cash);
             Root.Add(money);
+
+            // Reputation: clients pick on it, and long-term deals come with it.
+            var standing = Ui.Element("topbar-section", "topbar-stack", "topbar-rep");
+            standing.Add(Ui.Label("REPUTATION", "topbar-caption"));
+            _reputation = Ui.Label("", "reputation-value");
+            standing.Add(_reputation);
+            Root.Add(standing);
             Root.Add(Ui.Element("bar-divider"));
 
             // Panels: running the company, the world, the rockets.
@@ -148,6 +156,12 @@ namespace SpaceCompany.Runtime.UI
 
             Ui.SetText(_cash, Format.Money(Game.Company.FundsMillions));
             Ui.SetClass(_cash, "funds--negative", Game.Company.FundsMillions < 0);
+            if (Game.Market != null)
+            {
+                double reputation = Game.Market.PlayerReputation;
+                Ui.SetText(_reputation, $"{reputation:0}  {Core.Market.ReputationInfo.Label(reputation)}");
+                Ui.SetClass(_reputation, "reputation-value--deals", reputation >= Core.Market.ContractMarket.SeriesMinReputation);
+            }
 
             SetActive(_finance, Hud.Finance.Visible);
             SetActive(_research, Hud.Research.Visible);
@@ -221,7 +235,7 @@ namespace SpaceCompany.Runtime.UI
             if (_toFlyVersion != market.Version)
             {
                 _toFlyVersion = market.Version;
-                _toFly = market.PlayerLaunchesToFly.Count();
+                _toFly = market.PlayerLaunchesDueNext.Count();
             }
             int toFly = _toFly;
             int unseen = 0;

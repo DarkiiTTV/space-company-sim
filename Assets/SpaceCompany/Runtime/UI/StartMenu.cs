@@ -182,7 +182,7 @@ namespace SpaceCompany.Runtime.UI
         {
             var panel = Ui.Element("panel", "setup", "load-page");
             Ui.Header(panel, "Load a saved game", ShowTitle);
-            panel.Add(Ui.Label("Newest first. The game saves itself to Autosave at the start of every month.", "subtitle"));
+            panel.Add(Ui.Label("Newest first. The game saves itself to Autosave every game month (at most every two minutes).", "subtitle"));
             _loadStatus = Ui.Label("", "warn");
             Ui.Show(_loadStatus, false);
             panel.Add(_loadStatus);

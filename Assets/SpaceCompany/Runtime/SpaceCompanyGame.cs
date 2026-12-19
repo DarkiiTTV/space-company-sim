@@ -338,6 +338,9 @@ namespace SpaceCompany.Runtime
                 if (_borders != null) _borders.Highlight(home, new Color(1f, 0.8f, 0.42f, 0.9f));
             }
 
+            // Long-term offers are sized to what the company's own rockets can lift from its pads.
+            if (Market != null) Market.PlayerLiftKg = (altitudeKm, inclinationDeg) => BestOwnOption(altitudeKm, inclinationDeg, 0).CapacityKg;
+
             State = GameState.Playing;
             Clock.WarpIndex = speedIndex;
             _autosaveMonth = MonthNumber(Clock.NowUtc);
@@ -449,12 +452,17 @@ namespace SpaceCompany.Runtime
             return null;
         }
 
-        /// <summary>Saves to the autosave slot at the start of each game month.</summary>
+        /// <summary>Real seconds between autosaves at least, so the fastest speeds don't save every few seconds.</summary>
+        private const float AutosaveMinSeconds = 120;
+        private float _lastAutosave = float.NegativeInfinity;
+
+        /// <summary>Saves to the autosave slot at the start of each game month (at most every two minutes).</summary>
         private void AutosaveIfDue(DateTime now)
         {
             int month = MonthNumber(now);
-            if (month == _autosaveMonth) return;
+            if (month == _autosaveMonth || Time.unscaledTime - _lastAutosave < AutosaveMinSeconds) return;
             _autosaveMonth = month;
+            _lastAutosave = Time.unscaledTime;
             try
             {
                 SaveStore.Write(CaptureSave(SaveStore.AutosaveName));
@@ -514,6 +522,32 @@ namespace SpaceCompany.Runtime
 
             UpdateCursor(cam);
             HandleClick(cam);
+        }
+
+        /// <summary>
+        /// The best of the company's own rockets and launch pads for a circular orbit: only designs it can build (stages),
+        /// at sites where it has a working pad that takes the rocket with this payload.
+        /// </summary>
+        public LaunchOption BestOwnOption(double altitudeKm, double inclinationDeg, double payloadKg)
+        {
+            if (Company == null || !Company.CanFlyOwnRockets) return default;
+            var tech = Company.RocketTech;
+            var rockets = new List<RocketBlueprint>();
+            foreach (var bp in _blueprints)
+            {
+                if (!bp.IsValid || bp.Stages.Count > Company.MaxStages) continue;
+                bp.Tech = tech;
+                rockets.Add(bp);
+            }
+            var best = default(LaunchOption);
+            foreach (var site in Company.Facilities.PadSites())
+            {
+                double padTonnes = Company.Facilities.PadCapacityTonnes(site);
+                var fits = rockets.FindAll(b => (b.ToDesign().WetMassKg + payloadKg) / 1000 <= padTonnes);
+                var option = LaunchCapability.Best(fits, new[] { site }, altitudeKm, inclinationDeg, Company.AscentLossesMps);
+                if (option.Exists && option.CapacityKg > best.CapacityKg) best = option;
+            }
+            return best;
         }
 
         /// <summary>Applies the company's current technology to its own designs.</summary>

@@ -53,7 +53,7 @@ namespace SpaceCompany.Tests
 
             double cash = company.FundsMillions;
             var pad = company.Facilities.StartPad(site, Start);
-            double cost = 6 + 0.1 * site.LandCostMillions;
+            double cost = FacilityCatalog.BuildCostMillions(FacilityKind.LaunchPad, 1) + 0.1 * site.LandCostMillions;
             Assert.That(company.FundsMillions, Is.EqualTo(cash - cost).Within(1e-9));
             Assert.That(company.Finances.Assets.Any(a => a.Kind == AssetKind.LaunchInfrastructure), Is.True);
             Assert.That(pad.Status, Is.EqualTo(FacilityStatus.UnderConstruction));
@@ -88,7 +88,7 @@ namespace SpaceCompany.Tests
             Assert.That(company.OwnLaunchProblem(LaunchSiteCatalog.Get("kourou"), 30_000, Start.AddMonths(15)), Does.Contain("out of service"));
 
             double cost = company.Facilities.RepairCostMillions(factory);
-            Assert.That(cost, Is.EqualTo(0.75 * FacilityCatalog.RepairShare * 15).Within(0.01));
+            Assert.That(cost, Is.EqualTo(0.75 * FacilityCatalog.RepairShare * FacilityCatalog.BuildCostMillions(FacilityKind.RocketFactory, 1)).Within(0.01));
             double cash = company.FundsMillions;
             company.Facilities.Repair(factory);
             Assert.That(factory.Condition, Is.EqualTo(100));

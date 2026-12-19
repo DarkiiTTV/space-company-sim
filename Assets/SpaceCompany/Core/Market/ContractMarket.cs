@@ -30,11 +30,18 @@ namespace SpaceCompany.Core.Market
         public const double ReputationForSuccess = 4;
         public const double ReputationForFailure = 12;
 
+        /// <summary>Reputation from which clients start offering long-term deals.</summary>
+        public const double SeriesMinReputation = 60;
+
+        /// <summary>Most long-term offers waiting for an answer at once.</summary>
+        public const int MaxOffers = 2;
+
         private readonly Company _player;
         private readonly Random _random;
         private readonly List<RivalCompany> _rivals;
         private readonly List<ClientContract> _open = new List<ClientContract>();
         private readonly List<ClientContract> _closed = new List<ClientContract>();
+        private readonly List<SeriesOffer> _offers = new List<SeriesOffer>();
         private int _nextId = 1;
         private DateTime _nextPostUtc;
         private DateTime _nextMonthUtc;
@@ -65,7 +72,7 @@ namespace SpaceCompany.Core.Market
         /// <summary>A market put back from a saved game: the contracts and rivals as they were, and fresh luck from here on.</summary>
         internal static ContractMarket Restore(Company player, int seed, IEnumerable<RivalCompany> rivals, DateTime nowUtc,
             double playerReputation, int playerContractsWon, int nextId, DateTime nextPostUtc, DateTime nextMonthUtc,
-            IEnumerable<ClientContract> open, IEnumerable<ClientContract> closed)
+            IEnumerable<ClientContract> open, IEnumerable<ClientContract> closed, IEnumerable<SeriesOffer> offers = null)
         {
             var market = new ContractMarket(player, nowUtc, seed, rivals, playerReputation, postStartingContracts: false)
             {
@@ -77,9 +84,15 @@ namespace SpaceCompany.Core.Market
             market._open.AddRange(open);
             market._open.Sort((a, b) => a.BidsCloseUtc.CompareTo(b.BidsCloseUtc));
             market._closed.AddRange(closed);
+            if (offers != null) market._offers.AddRange(offers);
             foreach (var c in market._open.Concat(market._closed))
             {
                 if (c.Id >= market._nextId) market._nextId = c.Id + 1;
+                if (c.SeriesId >= market._nextId) market._nextId = c.SeriesId + 1;
+            }
+            foreach (var o in market._offers)
+            {
+                if (o.Id >= market._nextId) market._nextId = o.Id + 1;
             }
             market.Changed(board: true);
             return market;
@@ -104,6 +117,23 @@ namespace SpaceCompany.Core.Market
         /// <summary>Launch contracts the player has won and still has to fly.</summary>
         public IEnumerable<ClientContract> PlayerLaunchesToFly => PlayerActive.Where(c => c.Type == ContractType.Launch);
 
+        /// <summary>Launches to fly, with only the next one of each long-term deal.</summary>
+        public IEnumerable<ClientContract> PlayerLaunchesDueNext =>
+            PlayerLaunchesToFly.Where(c => !c.IsSeries || c == NextOfSeries(c.SeriesId));
+
+        /// <summary>The next launch still to fly in a long-term deal, or null when it's finished.</summary>
+        public ClientContract NextOfSeries(int seriesId) =>
+            PlayerLaunchesToFly.Where(c => c.SeriesId == seriesId).OrderBy(c => c.SeriesIndex).FirstOrDefault();
+
+        /// <summary>Long-term deals clients are offering the player.</summary>
+        public IReadOnlyList<SeriesOffer> Offers => _offers;
+
+        /// <summary>
+        /// The most the player's rockets can lift to a circular orbit (altitude in km, inclination in degrees), used to size
+        /// long-term offers. Set by the game; without it, offers are sized from contracts the player has flown.
+        /// </summary>
+        public Func<double, double, double> PlayerLiftKg { get; set; }
+
         public double PlayerReputation { get; private set; }
         public int PlayerContractsWon { get; private set; }
 
@@ -120,6 +150,8 @@ namespace SpaceCompany.Core.Market
         /// <summary>A satellite the player built was delivered, or a service ran its full term.</summary>
         public event Action<ClientContract> PlayerCompleted;
         public event Action<ClientContract> Posted;
+        /// <summary>A client offered the player a long-term deal.</summary>
+        public event Action<SeriesOffer> OfferReceived;
 
         // ----- Player actions ---------------------------------------------------------------------
 
@@ -181,8 +213,10 @@ namespace SpaceCompany.Core.Market
             PlayerActive.Count(c => c.Type == ContractType.Service && c.SatelliteKind == kind) +
             _open.Count(c => c != except && c.Type == ContractType.Service && c.SatelliteKind == kind && c.PlayerBidMillions != null);
 
-        /// <summary>Contracts the player has won and not finished, plus open bids.</summary>
-        public int PlayerCommitments => PlayerActive.Count() + _open.Count(c => c.PlayerBidMillions != null);
+        /// <summary>Contracts the player has won and not finished (a long-term deal counts once), plus open bids.</summary>
+        public int PlayerCommitments =>
+            PlayerActive.Count(c => !c.IsSeries) + PlayerActive.Where(c => c.IsSeries).Select(c => c.SeriesId).Distinct().Count() +
+            _open.Count(c => c.PlayerBidMillions != null);
 
         /// <summary>How many contracts mission control can handle at once.</summary>
         public int PlayerContractSlots =>
@@ -213,8 +247,86 @@ namespace SpaceCompany.Core.Market
             _player.Earn(contract.PriceMillions - contract.AdvanceMillions, LedgerCategory.LaunchServices,
                 $"{contract.ClientName}: {contract.PayloadName}");
             PlayerReputation = Math.Min(99, PlayerReputation + ReputationForSuccess);
+            // Finishing a whole long-term deal without a miss is worth a little extra.
+            if (contract.IsSeries && NextOfSeries(contract.SeriesId) == null &&
+                _closed.Where(c => c.SeriesId == contract.SeriesId).All(c => c.Status == ContractStatus.Completed))
+            {
+                PlayerReputation = Math.Min(99, PlayerReputation + ReputationForSuccess);
+            }
             Changed(board: true);
         }
+
+        // ----- Long-term deals ----------------------------------------------------------------------
+
+        /// <summary>Why the player can't accept this offer, or null.</summary>
+        public string AcceptProblem(SeriesOffer offer)
+        {
+            if (offer == null || !_offers.Contains(offer)) return "That offer is no longer open.";
+            if (PlayerCommitments >= PlayerContractSlots)
+            {
+                return $"Mission control can handle {PlayerContractSlots} contract{(PlayerContractSlots == 1 ? "" : "s")} at a time " +
+                       "(a long-term deal counts as one). Upgrade it in Facilities, or withdraw a bid.";
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Signs a long-term deal: one launch contract per flight, each due a few months after the last. The client pays
+        /// the usual advance on every launch now, and the rest of each launch's price when it flies.
+        /// </summary>
+        public IReadOnlyList<ClientContract> AcceptOffer(SeriesOffer offer)
+        {
+            string problem = AcceptProblem(offer);
+            if (problem != null) throw new InvalidOperationException(problem);
+            _offers.Remove(offer);
+            var launches = new List<ClientContract>();
+            for (int k = 1; k <= offer.Launches; k++)
+            {
+                var c = ClientContract.Restore(_nextId++, offer.ClientName, offer.ClientCountry, offer.ClientKind,
+                    $"{offer.ProgramName} launch {k}", offer.PayloadType, offer.PayloadKg, offer.OrbitName, offer.AltitudeKm,
+                    offer.InclinationDeg, offer.PricePerLaunchMillions, offer.OfferedUtc, NowUtc, k * offer.IntervalMonths,
+                    ContractType.Launch, PayloadKind.Customer, 0);
+                c.SeriesId = offer.Id;
+                c.SeriesIndex = k;
+                c.SeriesCount = offer.Launches;
+                c.Status = ContractStatus.Awarded;
+                c.WinnerId = PlayerId;
+                c.WinnerName = _player.Name;
+                c.PriceMillions = offer.PricePerLaunchMillions;
+                c.AwardedUtc = NowUtc;
+                c.LaunchByUtc = NowUtc.AddMonths(k * offer.IntervalMonths);
+                c.BidCount = 1;
+                launches.Add(c);
+            }
+            for (int i = launches.Count - 1; i >= 0; i--) _closed.Insert(0, launches[i]);
+            PlayerContractsWon++;
+            _player.Earn(offer.AdvanceMillions, LedgerCategory.LaunchServices, $"Advance from {offer.ClientName} for {offer.Launches} launches");
+            Changed(board: true);
+            return launches;
+        }
+
+        public void DeclineOffer(SeriesOffer offer)
+        {
+            if (_offers.Remove(offer)) Changed(board: true);
+        }
+
+        private void MaybeOfferSeries(DateTime nowUtc)
+        {
+            if (PlayerReputation < SeriesMinReputation || _offers.Count >= MaxOffers || !_player.CanFlyOwnRockets) return;
+            // About one offer a year at 60, one every four months at 85 and above.
+            double chance = 0.08 + (Math.Min(PlayerReputation, 85) - SeriesMinReputation) / 25 * 0.17;
+            if (_random.NextDouble() > chance) return;
+            var offer = ContractGenerator.CreateSeries(_nextId++, nowUtc, _random, PlayerReputation, PlayerLiftKg ?? FlownLiftKg);
+            if (offer == null) return;
+            _offers.Add(offer);
+            Changed(board: true);
+            OfferReceived?.Invoke(offer);
+        }
+
+        /// <summary>Without the game's rocket figures: the heaviest client payload the player has flown.</summary>
+        private double FlownLiftKg(double altitudeKm, double inclinationDeg) =>
+            _closed.Where(c => c.WonByPlayer && c.Type == ContractType.Launch && c.Status == ContractStatus.Completed)
+                .Select(c => c.PayloadKg).DefaultIfEmpty(0).Max();
 
         /// <summary>Rivals that could fly this contract and would bid on it.</summary>
         public IEnumerable<RivalCompany> InterestedRivals(ClientContract contract) =>
@@ -268,6 +380,7 @@ namespace SpaceCompany.Core.Market
                 }
             }
             if (nowUtc > NowUtc) NowUtc = nowUtc;
+            if (_offers.RemoveAll(o => o.ExpiresUtc <= NowUtc) > 0) Changed(board: true);
         }
 
         /// <summary>When something next happens to one of the player's contracts.</summary>
@@ -355,6 +468,8 @@ namespace SpaceCompany.Core.Market
                     .OrderByDescending(c => c.AwardedUtc).ToList();
                 for (int i = 0; i < running.Count - capacity; i++) MissDeadline(running[i]);
             }
+
+            MaybeOfferSeries(monthUtc);
 
             if (monthUtc.Month == 1)
             {
