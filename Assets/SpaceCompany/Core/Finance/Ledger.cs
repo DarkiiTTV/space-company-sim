@@ -24,6 +24,8 @@ namespace SpaceCompany.Core.Finance
         // Investing (cash only)
         CapitalSpending,
         AssetSales,
+        /// <summary>Buying other companies (their cash comes back in under the same heading).</summary>
+        Acquisitions,
 
         // Financing (cash only)
         LoanTaken,
@@ -53,6 +55,7 @@ namespace SpaceCompany.Core.Finance
                     return LedgerKind.Revenue;
                 case LedgerCategory.CapitalSpending:
                 case LedgerCategory.AssetSales:
+                case LedgerCategory.Acquisitions:
                     return LedgerKind.Investing;
                 case LedgerCategory.LoanTaken:
                 case LedgerCategory.LoanRepaid:
@@ -99,6 +102,7 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.Interest: return "Interest";
                 case LedgerCategory.CapitalSpending: return "Capital spending";
                 case LedgerCategory.AssetSales: return "Asset sales";
+                case LedgerCategory.Acquisitions: return "Companies bought";
                 case LedgerCategory.LoanTaken: return "Loans taken";
                 case LedgerCategory.LoanRepaid: return "Loan repayments";
                 case LedgerCategory.EquityRaised: return "Equity raised";

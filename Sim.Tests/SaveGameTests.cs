@@ -84,6 +84,8 @@ namespace SpaceCompany.Tests
                 now = Start.AddDays(day);
                 company.Advance(now);
                 market.Advance(now);
+                // Buy a small launch company along the way.
+                if (day == 101) market.Acquire(market.Rivals.First(r => r.Id == "kestrel"), new[] { "Electron" });
                 if (company.Research.HasFreeSlot)
                 {
                     var node = TechTree.All.FirstOrDefault(n => company.Research.WhyNot(n) == null);
@@ -175,6 +177,15 @@ namespace SpaceCompany.Tests
             Assert.That(mb.PlayerReputation, Is.EqualTo(ma.PlayerReputation));
             Assert.That(mb.Rivals.Select(r => r.BacklogCount), Is.EqualTo(ma.Rivals.Select(r => r.BacklogCount)));
             Assert.That(mb.Rivals.Select(r => r.Reputation), Is.EqualTo(ma.Rivals.Select(r => r.Reputation)));
+            Assert.That(mb.Rivals.Select(r => r.MarketCapMillions), Is.EqualTo(ma.Rivals.Select(r => r.MarketCapMillions)), "every company's books");
+            Assert.That(mb.Rivals.Select(r => r.ResearchItem.MonthlyMillions), Is.EqualTo(ma.Rivals.Select(r => r.ResearchItem.MonthlyMillions)));
+            Assert.That(mb.Acquisitions.Single().CompanyName, Is.EqualTo("Kestrel Launch Services"));
+            Assert.That(mb.Rivals.Any(r => r.Id == "kestrel"), Is.False, "a company you bought stays yours");
+            Assert.That(b.AcquiredHeritage, Is.EqualTo(a.AcquiredHeritage));
+            Assert.That(b.AcquiredHeritage.ContainsKey("Kestrel"), Is.True);
+            Assert.That(b.ResearchBudgetMillions, Is.EqualTo(a.ResearchBudgetMillions));
+            Assert.That(b.Finances.SentimentBase, Is.EqualTo(a.Finances.SentimentBase));
+            Assert.That(b.Finances.BusinessGrowth, Is.EqualTo(a.Finances.BusinessGrowth));
 
             Assert.That(loaded.Blueprints.Select(bp => bp.Name), Is.EqualTo(saved.Blueprints.Select(bp => bp.Name)));
             Assert.That(loaded.Blueprints[0].Stages[0].PropellantTonnes, Is.EqualTo(saved.Blueprints[0].Stages[0].PropellantTonnes));

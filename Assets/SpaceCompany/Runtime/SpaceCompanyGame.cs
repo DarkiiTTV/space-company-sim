@@ -101,8 +101,21 @@ namespace SpaceCompany.Runtime
         /// <summary>The player's rocket designs. Edited in the Hangar.</summary>
         public List<RocketBlueprint> Blueprints => _blueprints;
 
-        /// <summary>Rockets other companies sell launches on.</summary>
-        public IReadOnlyList<RocketBlueprint> HiredVehicles => _hired;
+        /// <summary>Rockets other companies sell launches on (not those of companies the player has bought).</summary>
+        public IReadOnlyList<RocketBlueprint> HiredVehicles
+        {
+            get
+            {
+                _hiredNow.Clear();
+                foreach (var h in _hired)
+                {
+                    if (Market == null || !Market.Owns(h.Provider)) _hiredNow.Add(h);
+                }
+                return _hiredNow;
+            }
+        }
+
+        private readonly List<RocketBlueprint> _hiredNow = new List<RocketBlueprint>();
 
         /// <summary>
         /// Everything the company can launch on right now: its own designs (once it knows how to fly them)
@@ -114,7 +127,7 @@ namespace SpaceCompany.Runtime
             {
                 _launchVehicles.Clear();
                 if (Company.CanFlyOwnRockets) _launchVehicles.AddRange(_blueprints);
-                _launchVehicles.AddRange(_hired);
+                _launchVehicles.AddRange(HiredVehicles);
                 return _launchVehicles;
             }
         }
@@ -576,6 +589,24 @@ namespace SpaceCompany.Runtime
         {
             blueprint.Tech = Company.RocketTech;
             _blueprints.Add(blueprint);
+        }
+
+        /// <summary>The player bought a company: what came with it.</summary>
+        public event Action<Acquisition> CompanyAcquired;
+
+        /// <summary>Buys another company for cash. Its rockets join the Hangar. Returns why it couldn't, or null.</summary>
+        public string BuyCompany(RivalCompany rival)
+        {
+            if (State != GameState.Playing || Market == null) return "There is no game running.";
+            string problem = Market.AcquireProblem(rival);
+            if (problem != null) return problem;
+            var names = new List<string>();
+            foreach (var bp in _blueprints) names.Add(bp.Name);
+            var deal = Market.Acquire(rival, names);
+            foreach (var rocket in deal.Rockets) AddBlueprint(rocket);
+            RefreshRocketTech();
+            CompanyAcquired?.Invoke(deal);
+            return null;
         }
 
         private void OnResearchCompleted(TechNode node)

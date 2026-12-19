@@ -1623,3 +1623,81 @@
 .standing-marker { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; background-color: rgba(246, 248, 252, 0.7); }
 .sc-root Label.standing-note { font-size: 12px; color: rgb(150, 160, 178); white-space: normal; }
 .sc-root Label.market-terms { margin-bottom: 6px; }
+
+/* Research: R&D budget */
+.research-budget-row { flex-direction: row; align-items: center; margin-top: 8px; }
+.sc-root Label.research-budget-value { min-width: 120px; -unity-text-align: middle-center; -unity-font-style: bold; color: rgb(246, 248, 252); }
+
+/* Companies: every company's value, earnings and P/E, and buying them */
+.companies { width: 1080px; }
+.companies-content { max-height: 680px; }
+
+.co-table { margin-top: 2px; }
+
+.co-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 6px;
+    border-bottom-width: 1px;
+    border-bottom-color: rgba(255, 255, 255, 0.05);
+    border-radius: 6px;
+}
+
+.co-row:hover { background-color: rgba(255, 255, 255, 0.04); }
+.co-row--head { padding-top: 0; }
+.co-row--head:hover { background-color: rgba(0, 0, 0, 0); }
+.co-row--head Label.co-cell { font-size: 11px; -unity-font-style: bold; color: rgb(120, 132, 152); white-space: normal; }
+.co-row--you { background-color: rgba(240, 150, 50, 0.08); }
+.co-row--you:hover { background-color: rgba(240, 150, 50, 0.08); }
+.co-row--selected { background-color: rgba(51, 140, 237, 0.14); }
+.co-row--selected:hover { background-color: rgba(51, 140, 237, 0.18); }
+
+.co-cell { flex-basis: 0; flex-grow: 1; flex-shrink: 1; padding-right: 10px; }
+.sc-root Label.co-cell { font-size: 13px; }
+.co-col-0 { flex-grow: 2.6; }
+.co-col-1 { flex-grow: 1.5; }
+.co-col-2 { flex-grow: 1.15; }
+.co-col-3 { flex-grow: 1.1; }
+.co-col-4 { flex-grow: 1.1; }
+.co-col-5 { flex-grow: 0.7; }
+.co-col-6 { flex-grow: 0.7; }
+.co-col-7 { flex-grow: 0.75; padding-right: 0; }
+
+.sc-root Label.co-number { -unity-text-align: middle-right; -unity-font-style: bold; color: rgb(220, 226, 236); }
+.co-row--head Label.co-col-2, .co-row--head Label.co-col-3, .co-row--head Label.co-col-4,
+.co-row--head Label.co-col-5, .co-row--head Label.co-col-6, .co-row--head Label.co-col-7 { -unity-text-align: middle-right; }
+.sc-root Label.co-up { color: rgb(92, 214, 124); }
+.sc-root Label.co-down { color: rgb(240, 98, 92); }
+.sc-root Label.co-plain { color: rgb(220, 226, 236); }
+.sc-root Label.co-hint { margin: 10px 4px; }
+
+.co-detail {
+    margin-top: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: rgba(51, 140, 237, 0.3);
+    background-color: rgba(51, 140, 237, 0.06);
+}
+
+.co-detail-top { flex-direction: row; align-items: flex-start; }
+.co-detail-logo { width: 48px; height: 48px; margin-right: 12px; flex-shrink: 0; }
+.co-detail-title { flex-grow: 1; flex-shrink: 1; }
+.sc-root Label.co-detail-name { font-size: 18px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+
+.co-detail-columns { flex-direction: row; margin-top: 6px; }
+.co-detail-col { flex-grow: 1; flex-basis: 0; margin-right: 16px; }
+.sc-root Label.co-bring { margin: 2px 0; font-size: 13px; }
+.sc-root Label.co-note { font-size: 12px; margin-top: 4px; }
+
+.co-buy {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top-width: 1px;
+    border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+.co-price { flex-grow: 1; flex-shrink: 1; margin-right: 12px; }
+.sc-root Label.co-price-value { font-size: 16px; -unity-font-style: bold; color: rgb(246, 248, 252); }

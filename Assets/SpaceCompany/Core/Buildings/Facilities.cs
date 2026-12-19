@@ -682,6 +682,54 @@ namespace SpaceCompany.Core.Buildings
             return pad;
         }
 
+        /// <summary>
+        /// Takes over a pad another company owned: a new pad at the site, or the player's own one raised to its level.
+        /// True if the player gained anything.
+        /// </summary>
+        public bool TakeOverPad(string siteId, int level)
+        {
+            level = Math.Max(0, Math.Min(FacilityCatalog.MaxLevel, level));
+            var pad = PadAt(siteId);
+            if (pad != null && pad.Level >= level) return false;
+            if (pad == null)
+            {
+                pad = new Facility(FacilityKind.LaunchPad, siteId, 0);
+                _all.Add(pad);
+            }
+            pad.Level = level;
+            if (pad.UpgradingTo <= level) pad.UpgradingTo = 0;
+            Changed();
+            return true;
+        }
+
+        /// <summary>
+        /// Takes over another company's headquarters building: the main building if the player has none (a paid one still
+        /// going up is finished at once), and its modules, up to each module's limit. Returns the modules added.
+        /// </summary>
+        public int TakeOver(FacilityKind kind, IEnumerable<string> modules)
+        {
+            if (kind == FacilityKind.LaunchPad) return 0;
+            var f = Get(kind);
+            if (!f.IsBuilt)
+            {
+                f.Level = 1;
+                f.UpgradingTo = 0;
+                f.Condition = 100;
+            }
+            int added = 0;
+            foreach (var id in modules ?? Enumerable.Empty<string>())
+            {
+                var spec = ModuleCatalog.Get(id);
+                if (spec == null || spec.Building != kind) continue;
+                int building = f.AddingModule == spec ? 1 : 0;
+                if (f.Count(id) + building >= spec.MaxCount) continue;
+                f.AddModule(id);
+                added++;
+            }
+            Changed();
+            return added;
+        }
+
         /// <summary>Remembers what the company started with.</summary>
         public void MarkStart()
         {

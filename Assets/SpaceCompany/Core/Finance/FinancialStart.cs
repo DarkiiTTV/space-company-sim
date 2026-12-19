@@ -54,6 +54,15 @@ namespace SpaceCompany.Core.Finance
         /// <summary>How much revenue and costs grew each quarter in that history (1.1 = 10%).</summary>
         public double HistoryGrowthPerQuarter { get; set; } = 1;
 
+        /// <summary>
+        /// Income and costs that only shape the estimated history, such as contract work a launch company won before day
+        /// one: in the game, contracts are booked as they're won and flown.
+        /// </summary>
+        public List<RecurringItem> HistoryOnly { get; } = new List<RecurringItem>();
+
+        /// <summary>Keeps only this many ledger entries (0 for the usual number).</summary>
+        public int EntriesKept { get; set; }
+
         public double MonthlyRevenue
         {
             get
@@ -115,7 +124,22 @@ namespace SpaceCompany.Core.Finance
                 foreach (var h in CapTable) holders.Add(new Shareholder(h.Name, h.Percent, h.IsPlayer));
                 books.SetCapTable(holders);
             }
+            var temporary = new List<RecurringItem>();
+            foreach (var r in HistoryOnly)
+            {
+                var item = new RecurringItem(r.Name, r.Category, r.MonthlyMillions);
+                books.AddRecurring(item);
+                temporary.Add(item);
+            }
             books.AddEstimatedHistory(HistoryQuarters, HistoryGrowthPerQuarter);
+            foreach (var item in temporary) books.RemoveRecurring(item);
+            if (EntriesKept > 0) books.KeepEntries(EntriesKept);
+            if (HistoryQuarters > 0)
+            {
+                // An established company is valued as the estimates say on day one; from then on its growth and R&D move it.
+                books.BusinessGrowth = System.Math.Pow(HistoryGrowthPerQuarter, 4) - 1;
+                books.CalibrateSentiment();
+            }
             books.MarkStart();
             return books;
         }

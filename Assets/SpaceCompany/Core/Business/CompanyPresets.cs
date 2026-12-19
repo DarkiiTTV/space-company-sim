@@ -105,7 +105,8 @@ namespace SpaceCompany.Core.Business
                         HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.08,
                     };
                     f.Recurring.Add(new RecurringItem("Starlink, launches and other business", LedgerCategory.ExistingBusinessRevenue, 2_000));
-                    f.Recurring.Add(new RecurringItem("Running costs (including AI)", LedgerCategory.ExistingBusinessCosts, 1_650));
+                    f.Recurring.Add(new RecurringItem("Running costs (including AI)", LedgerCategory.ExistingBusinessCosts, 1_400));
+                    f.Recurring.Add(new RecurringItem(CompanyFinances.ResearchProgrammesName, LedgerCategory.Research, 250));
                     f.Assets.Add(new StartingAsset("Starlink constellation", AssetKind.Satellite, 25_000, 5));
                     f.Assets.Add(new StartingAsset("AI data centres", AssetKind.Equipment, 30_000, 6));
                     f.Assets.Add(new StartingAsset("Starbase and factories", AssetKind.Facility, 12_000, 25));
@@ -136,7 +137,8 @@ namespace SpaceCompany.Core.Business
                         HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.12,
                     };
                     f.Recurring.Add(new RecurringItem("Launches and spacecraft sales", LedgerCategory.ExistingBusinessRevenue, 90));
-                    f.Recurring.Add(new RecurringItem("Production, R&D and overheads", LedgerCategory.ExistingBusinessCosts, 105));
+                    f.Recurring.Add(new RecurringItem("Production and overheads", LedgerCategory.ExistingBusinessCosts, 75));
+                    f.Recurring.Add(new RecurringItem(CompanyFinances.ResearchProgrammesName, LedgerCategory.Research, 30));
                     f.Assets.Add(new StartingAsset("Neutron development", AssetKind.Equipment, 900, 15));
                     f.Assets.Add(new StartingAsset("Factories and test sites", AssetKind.Facility, 600, 20));
                     f.Assets.Add(new StartingAsset("Launch Complexes 1, 2 and 3", AssetKind.LaunchInfrastructure, 350, 20));
@@ -166,7 +168,8 @@ namespace SpaceCompany.Core.Business
                         HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.05,
                     };
                     f.Recurring.Add(new RecurringItem("Engines, New Shepard and NASA work", LedgerCategory.ExistingBusinessRevenue, 80));
-                    f.Recurring.Add(new RecurringItem("Running costs", LedgerCategory.ExistingBusinessCosts, 330));
+                    f.Recurring.Add(new RecurringItem("Running costs", LedgerCategory.ExistingBusinessCosts, 190));
+                    f.Recurring.Add(new RecurringItem(CompanyFinances.ResearchProgrammesName, LedgerCategory.Research, 140));
                     f.Recurring.Add(new RecurringItem("Founder funding", LedgerCategory.OwnerSupport, 100));
                     f.Assets.Add(new StartingAsset("Factories in Kent, Florida and Alabama", AssetKind.Facility, 3_000, 25));
                     f.Assets.Add(new StartingAsset("Launch Complex 36 and West Texas site", AssetKind.LaunchInfrastructure, 2_500, 20));
@@ -196,7 +199,8 @@ namespace SpaceCompany.Core.Business
                         HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.25,
                     };
                     f.Recurring.Add(new RecurringItem("Launch, lunar and defence work", LedgerCategory.ExistingBusinessRevenue, 37));
-                    f.Recurring.Add(new RecurringItem("Production, R&D and overheads", LedgerCategory.ExistingBusinessCosts, 67));
+                    f.Recurring.Add(new RecurringItem("Production and overheads", LedgerCategory.ExistingBusinessCosts, 50));
+                    f.Recurring.Add(new RecurringItem(CompanyFinances.ResearchProgrammesName, LedgerCategory.Research, 17));
                     f.Assets.Add(new StartingAsset("Factory and test site in Briggs, Texas", AssetKind.Facility, 250, 20));
                     f.Assets.Add(new StartingAsset("Launch pads", AssetKind.LaunchInfrastructure, 120, 20));
                     f.Assets.Add(new StartingAsset("Lunar lander production", AssetKind.Equipment, 100, 10));
@@ -225,7 +229,8 @@ namespace SpaceCompany.Core.Business
                         HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.03,
                     };
                     f.Recurring.Add(new RecurringItem("Launch contracts and studies", LedgerCategory.ExistingBusinessRevenue, 1.5));
-                    f.Recurring.Add(new RecurringItem("Staff, test sites and production", LedgerCategory.ExistingBusinessCosts, 14));
+                    f.Recurring.Add(new RecurringItem("Staff, test sites and production", LedgerCategory.ExistingBusinessCosts, 9));
+                    f.Recurring.Add(new RecurringItem(CompanyFinances.ResearchProgrammesName, LedgerCategory.Research, 5));
                     f.Assets.Add(new StartingAsset("Ottobrunn factory and test stands", AssetKind.Facility, 120, 20));
                     f.Assets.Add(new StartingAsset("Andøya launch pad", AssetKind.LaunchInfrastructure, 40, 20));
                     f.Loans.Add(new StartingLoan("Convertible notes", 165, 8, 20));

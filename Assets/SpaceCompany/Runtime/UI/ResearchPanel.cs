@@ -23,6 +23,13 @@ namespace SpaceCompany.Runtime.UI
         private ResearchState _projectsFor;
         private readonly List<(ResearchTeam team, Button button)> _teamButtons = new List<(ResearchTeam, Button)>();
         private readonly Label _teamNote;
+        private readonly Label _budgetValue, _budgetNote;
+
+        /// <summary>R&D programme budgets to step through, in $M a month.</summary>
+        private static readonly double[] BudgetSteps =
+        {
+            0, 0.5, 1, 2, 3, 5, 8, 12, 20, 30, 50, 80, 120, 200, 300, 500, 800, 1_200, 2_000, 3_000,
+        };
         private readonly VisualElement _tree;
         private readonly Label _detailName, _detailMeta, _detailEffect, _detailWhy;
         private readonly Button _start;
@@ -60,6 +67,17 @@ namespace SpaceCompany.Runtime.UI
             team.Add(teamRow);
             _teamNote = Ui.Label("", "muted", "research-team-note");
             team.Add(_teamNote);
+
+            // R&D programmes: more science, and investors watch the spending.
+            var budgetRow = Ui.Row("research-budget-row");
+            budgetRow.Add(Ui.Label("R&D budget", "stat-name", "research-team-label"));
+            budgetRow.Add(Ui.Button("-", () => StepBudget(-1), "btn--small"));
+            _budgetValue = Ui.Label("", "research-budget-value");
+            budgetRow.Add(_budgetValue);
+            budgetRow.Add(Ui.Button("+", () => StepBudget(+1), "btn--small"));
+            team.Add(budgetRow);
+            _budgetNote = Ui.Label("", "muted", "research-team-note");
+            team.Add(_budgetNote);
             top.Add(team);
             Root.Add(top);
 
@@ -109,7 +127,32 @@ namespace SpaceCompany.Runtime.UI
                 ? "No researchers: science only from launches."
                 : $"+{ResearchTeamInfo.SciencePerMonth(research.Team):0} science a month for {Format.Money(ResearchTeamInfo.CostPerMonthMillions(research.Team))} a month in salaries.");
 
+            double budget = company.ResearchBudgetMillions;
+            Ui.SetText(_budgetValue, budget <= 0 ? "none" : $"{Format.Money(budget)} a month");
+            var books = company.Finances;
+            string share = books.AnnualRevenue > 1e-6 ? $" R&D is {books.ResearchShare * 100:0}% of your revenue." : "";
+            Ui.SetText(_budgetNote, (budget <= 0
+                    ? "Fund R&D programmes for more science."
+                    : $"+{ResearchTeamInfo.ScienceFromBudget(budget):0} science a month.") + share +
+                " Investors pay more for heavy R&D, and mark you down the moment you cut it.");
+
             if (research != _builtFor || research.Version != _builtVersion || _selected != _builtSelection) Build(research);
+        }
+
+        private void StepBudget(int direction)
+        {
+            double now = Game.Company.ResearchBudgetMillions;
+            double next = now;
+            if (direction > 0)
+            {
+                next = BudgetSteps.FirstOrDefault(v => v > now + 1e-9);
+                if (next <= now) next = now;
+            }
+            else
+            {
+                next = BudgetSteps.Where(v => v < now - 1e-9).DefaultIfEmpty(0).Max();
+            }
+            Game.Company.SetResearchBudget(next);
         }
 
         private void RefreshProjects(ResearchState research, DateTime now)

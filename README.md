@@ -52,6 +52,18 @@ programs, all on a realistic 3D globe.
   are game estimates. Mission control limits how many contracts you take on at once. Your reputation shows
   in the top bar, next to this quarter's net earnings (green or red); from 60, clients also offer long-term deals (3 to 12 launches, one every few months) that you
   accept or decline without bidding. A deal takes one mission control slot
+- **Companies**: every company in the game (the rivals, two more that don't bid for contracts: an engine maker
+  and a ground-station network, and you) with its market value, revenue and earnings over the last year, P/E,
+  R&D as a share of revenue and revenue growth. Each company keeps real books: its business lines, the contracts
+  it wins and flies, R&D it raises when money is good and cuts when it runs low, and new shares sold before it
+  runs dry. Market value is net worth plus what investors pay for revenue, brand and technology, times
+  investors' mood: the mood rises with revenue growth and R&D spending, and drops the moment R&D is cut (yours
+  too: set your R&D budget in Research). A company's existing business grows faster with more R&D and stalls
+  without it. Pick a company to see what it owns, then buy it for its market value plus a 30% takeover premium,
+  in cash: its cash, assets, loans and business lines join your books, its R&D joins your budget, its pads and
+  buildings join yours (modules up to each module's limit), you learn what it knew and get its rockets (with
+  their flight record and engines), its satellites in orbit and its contracts in hand (clients allow two extra
+  months), and your reputation moves halfway to its own if that's higher
 - **Facilities**: launch pads at launch sites grow in 3 levels: your own rockets need a pad at the site, and
   bigger pads take heavier rockets and turn around faster. The rocket factory, satellite factory, research lab
   and mission control at headquarters are modular: build the main building, then add modules one at a time,
@@ -132,7 +144,7 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 | --- | --- |
 | `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, buildings, contracts and rival companies, save files, logo rendering and lettering, interface icons, launch sites |
 | `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light |
-| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Facilities, Save and load, marker labels |
+| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Companies, Facilities, Save and load, marker labels |
 | `Assets/SpaceCompany/Resources/SpaceCompanyUI` | Interface style sheet (`SpaceCompany.uss`) and runtime theme |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |

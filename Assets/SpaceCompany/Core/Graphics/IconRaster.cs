@@ -20,6 +20,7 @@ namespace SpaceCompany.Core.Graphics
         Launch,
         Facilities,
         Save,
+        Companies,
     }
 
     /// <summary>
@@ -98,12 +99,27 @@ namespace SpaceCompany.Core.Graphics
                     return Factory(p);
                 case UiIcon.Save:
                     return Floppy(p);
+                case UiIcon.Companies:
+                    return Stocks(p);
                 default:
                     return 1;
             }
         }
 
         // ----- Icons --------------------------------------------------------------------------------
+
+        private static double Stocks(V2 p)
+        {
+            // A share price climbing to an arrowhead, over a baseline.
+            var a = new V2(-0.84, -0.4);
+            var b = new V2(-0.36, 0.04);
+            var c = new V2(-0.02, -0.26);
+            var d = new V2(0.5, 0.3);
+            double line = Math.Min(Segment(p, a, b), Math.Min(Segment(p, b, c), Segment(p, c, d))) - 0.09;
+            double head = Polygon(p, new V2(0.82, 0.64), new V2(0.36, 0.5), new V2(0.7, 0.16)) - 0.03;
+            double axis = Box(p, new V2(0, -0.8), 0.9, 0.065, 0.04);
+            return Math.Min(Math.Min(line, head), axis);
+        }
 
         private static double Finances(V2 p)
         {

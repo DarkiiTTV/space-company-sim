@@ -26,6 +26,10 @@ namespace SpaceCompany.Core.Research
             }
         }
 
+        /// <summary>Science a month from an R&D programmes budget ($M a month): each doubling adds the same amount.</summary>
+        public static double ScienceFromBudget(double monthlyMillions) =>
+            monthlyMillions <= 0 ? 0 : 4 * System.Math.Log(1 + monthlyMillions / 2, 2);
+
         public static double CostPerMonthMillions(ResearchTeam team)
         {
             switch (team)

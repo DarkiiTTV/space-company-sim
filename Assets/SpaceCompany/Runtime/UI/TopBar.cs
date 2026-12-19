@@ -32,7 +32,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _cash;
         private readonly Label _netCaption, _net;
         private readonly Label _reputation;
-        private readonly NavButton _finance, _research, _market, _facilities, _sites, _satellites, _hangar, _launch, _saves;
+        private readonly NavButton _finance, _research, _market, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -101,6 +101,7 @@ namespace SpaceCompany.Runtime.UI
             _finance = Nav(nav, UiIcon.Finances, "Finances", () => Hud.ShowFinance(!Hud.Finance.Visible));
             _research = Nav(nav, UiIcon.Research, "Research", () => Hud.ShowResearch(!Hud.Research.Visible));
             _market = Nav(nav, UiIcon.Market, "Market", () => Hud.ShowMarket(!Hud.Market.Visible));
+            _companies = Nav(nav, UiIcon.Companies, "Companies", () => Hud.ShowCompanies(!Hud.Companies.Visible));
             nav.Add(Ui.Element("nav-divider"));
             _facilities = Nav(nav, UiIcon.Facilities, "Facilities", () => Hud.ShowFacilities(!Hud.Facilities.Visible));
             _sites = Nav(nav, UiIcon.Sites, "Sites", () => Hud.Sites.Visible = !Hud.Sites.Visible);
@@ -177,6 +178,7 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_finance, Hud.Finance.Visible);
             SetActive(_research, Hud.Research.Visible);
             SetActive(_market, Hud.Market.Visible);
+            SetActive(_companies, Hud.Companies.Visible);
             SetActive(_facilities, Hud.Facilities.Visible);
             RefreshFacilities();
             SetActive(_sites, Hud.Sites.Visible);

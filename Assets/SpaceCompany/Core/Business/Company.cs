@@ -76,6 +76,9 @@ namespace SpaceCompany.Core.Business
         private readonly List<OwnedSatellite> _satellites = new List<OwnedSatellite>();
         private readonly HashSet<string> _startingTech;
         private readonly RecurringItem _researchSalaries;
+        private readonly RecurringItem _programmes;
+        private readonly HashSet<string> _engineMakers = new HashSet<string>();
+        private readonly Dictionary<string, int> _heritage = new Dictionary<string, int>();
         private RocketTech _rocketTech;
         private int _rocketTechVersion = -1;
         private int _rocketTechFacilities = -1;
@@ -105,7 +108,16 @@ namespace SpaceCompany.Core.Business
             _researchSalaries = new RecurringItem("Research team", LedgerCategory.Research,
                 ResearchTeamInfo.CostPerMonthMillions(Research.Team));
             Finances.AddRecurring(_researchSalaries);
-            Finances.MonthClosed += _ => Research.AddScience(ResearchTeamInfo.SciencePerMonth(Research.Team) * Facilities.ScienceMultiplier);
+            // R&D programmes: a real company starts with its own; anyone can fund them from the Research window.
+            _programmes = Finances.Recurring.FirstOrDefault(r => r.Name == CompanyFinances.ResearchProgrammesName && r.Category == LedgerCategory.Research);
+            if (_programmes == null)
+            {
+                _programmes = new RecurringItem(CompanyFinances.ResearchProgrammesName, LedgerCategory.Research, 0);
+                Finances.AddRecurring(_programmes);
+            }
+            Finances.MonthClosed += _ => Research.AddScience(
+                (ResearchTeamInfo.SciencePerMonth(Research.Team) + ResearchTeamInfo.ScienceFromBudget(_programmes.MonthlyMillions)) *
+                Facilities.ScienceMultiplier);
             _startingTech = new HashSet<string>(Research.Known);
 
             Facilities = new Facilities(Finances) { Knows = Research.Knows };
@@ -201,6 +213,33 @@ namespace SpaceCompany.Core.Business
             Finances.SetRecurringAmount(_researchSalaries, ResearchTeamInfo.CostPerMonthMillions(team));
         }
 
+        /// <summary>Monthly spending on R&D programmes, on top of the research team.</summary>
+        public double ResearchBudgetMillions => _programmes.MonthlyMillions;
+
+        /// <summary>
+        /// Sets the monthly R&D programmes budget. It adds science (with diminishing returns), and investors watch it:
+        /// more R&D lifts the company's value, and a cut lowers it straight away.
+        /// </summary>
+        public void SetResearchBudget(double monthlyMillions) =>
+            Finances.SetRecurringAmount(_programmes, System.Math.Max(0, System.Math.Round(monthlyMillions, 2)));
+
+        /// <summary>Makers whose engines the company may use: its own (a real company), plus companies it has bought.</summary>
+        public IReadOnlyCollection<string> EngineMakers => _engineMakers;
+
+        public void AddEngineMaker(string maker)
+        {
+            if (!string.IsNullOrEmpty(maker)) _engineMakers.Add(maker);
+        }
+
+        /// <summary>Flights rockets the company took over had made before (by rocket name).</summary>
+        public IReadOnlyDictionary<string, int> AcquiredHeritage => _heritage;
+
+        public void AddHeritage(string rocketName, int flights)
+        {
+            if (string.IsNullOrEmpty(rocketName) || flights <= 0) return;
+            _heritage[rocketName] = (_heritage.TryGetValue(rocketName, out int n) ? n : 0) + flights;
+        }
+
         public bool CanAfford(double costMillions) => FundsMillions >= costMillions;
 
         public void Spend(double costMillions, LedgerCategory category = LedgerCategory.LaunchCosts, string note = null)
@@ -235,7 +274,7 @@ namespace SpaceCompany.Core.Business
                 var list = new List<EngineModel>();
                 foreach (var engine in EngineCatalog.All)
                 {
-                    bool own = engine.Maker != null && engine.Maker == PresetId;
+                    bool own = engine.Maker != null && (engine.Maker == PresetId || _engineMakers.Contains(engine.Maker));
                     bool researched = engine.Maker == null && Research.KnowsAll(TechTree.EngineRequirements(engine.Id));
                     if (own || researched) list.Add(engine);
                 }
@@ -342,7 +381,8 @@ namespace SpaceCompany.Core.Business
         public int FlightsOf(RocketBlueprint rocket)
         {
             if (rocket == null) return 0;
-            int flights = CompanyPresets.HeritageFlights(PresetId, rocket.Name);
+            int flights = CompanyPresets.HeritageFlights(PresetId, rocket.Name) +
+                          (_heritage.TryGetValue(rocket.Name ?? "", out int bought) ? bought : 0);
             foreach (var l in _launches)
             {
                 if (l.OwnRocket && l.RocketName == rocket.Name) flights++;

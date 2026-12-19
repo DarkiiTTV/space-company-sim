@@ -569,7 +569,7 @@ namespace SpaceCompany.Runtime.UI
 
             foreach (var rival in market.Rivals.OrderByDescending(r => r.Reputation))
             {
-                table.Add(RivalRow(LogoFor(rival), rival.Name, rival.Country, rival.Offers,
+                table.Add(RivalRow(LogoFor(rival), rival.Name, rival.Country, rival.Offers.Length > 0 ? rival.Offers : rival.Kind,
                     rival.Launches ? rival.LaunchesThisYear.ToString() : "-", rival.ContractsWon, rival.BacklogCount, rival.Reputation, false));
             }
             _content.Add(table);

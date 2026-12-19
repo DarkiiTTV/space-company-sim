@@ -36,6 +36,7 @@ namespace SpaceCompany.Runtime
         public FinancePanel Finance { get; private set; }
         public ResearchPanel Research { get; private set; }
         public MarketPanel Market { get; private set; }
+        public CompaniesPanel Companies { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
         public SavePanel Saves { get; private set; }
         public MarkerLabels Markers { get; private set; }
@@ -103,6 +104,7 @@ namespace SpaceCompany.Runtime
             Finance = Add(new FinancePanel(this));
             Research = Add(new ResearchPanel(this));
             Market = Add(new MarketPanel(this));
+            Companies = Add(new CompaniesPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
             Saves = Add(new SavePanel(this));
             TopBar = Add(new TopBar(this));
@@ -119,6 +121,7 @@ namespace SpaceCompany.Runtime
             Game.CompanyFounded += OnCompanyFounded;
             Game.ResearchCompleted += OnResearchCompleted;
             Game.Saved += OnSaved;
+            Game.CompanyAcquired += OnCompanyAcquired;
         }
 
         private T Add<T>(T part) where T : HudPart
@@ -143,6 +146,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the launch market. Only one big panel is open at a time.</summary>
         public void ShowMarket(bool open) => ShowCenterPanel(Market, open);
 
+        /// <summary>Opens or closes the list of companies. Only one big panel is open at a time.</summary>
+        public void ShowCompanies(bool open) => ShowCenterPanel(Companies, open);
+
         /// <summary>Opens or closes the buildings. Only one big panel is open at a time.</summary>
         public void ShowFacilities(bool open) => ShowCenterPanel(Facilities, open);
 
@@ -150,7 +156,7 @@ namespace SpaceCompany.Runtime
         public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
 
         private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
-                                       Facilities.Visible || Saves.Visible;
+                                       Companies.Visible || Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
@@ -159,6 +165,7 @@ namespace SpaceCompany.Runtime
             Finance.Visible = false;
             Research.Visible = false;
             Market.Visible = false;
+            Companies.Visible = false;
             Facilities.Visible = false;
             Saves.Visible = false;
         }
@@ -242,6 +249,9 @@ namespace SpaceCompany.Runtime
         }
 
         private void OnSaved(string name) => Status.Toast($"Game saved as “{name}”.", 4f);
+
+        private void OnCompanyAcquired(Core.Market.Acquisition deal) =>
+            Status.Toast($"You bought {deal.CompanyName} for {Format.Money(deal.PriceMillions)}. It brings {deal.Summary}.", 10f);
 
         private Core.Buildings.Facilities _watchedFacilities;
 

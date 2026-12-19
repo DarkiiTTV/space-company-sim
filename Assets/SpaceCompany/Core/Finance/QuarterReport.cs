@@ -93,10 +93,11 @@ namespace SpaceCompany.Core.Finance
 
         private double SumOf(LedgerKind kind)
         {
+            // Always in the same order, so a report read back from a save adds up to the very same number.
             double sum = 0;
-            foreach (var pair in _totals)
+            foreach (var category in LedgerCategoryInfo.All)
             {
-                if (LedgerCategoryInfo.Kind(pair.Key) == kind) sum += pair.Value;
+                if (LedgerCategoryInfo.Kind(category) == kind && _totals.TryGetValue(category, out var v)) sum += v;
             }
             return sum;
         }

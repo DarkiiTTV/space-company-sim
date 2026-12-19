@@ -143,6 +143,12 @@ namespace SpaceCompany.Core.Save
                     .Set("launched", s.LaunchUtc));
             }
 
+            var heritage = Json.Array();
+            foreach (var pair in company.AcquiredHeritage.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                heritage.Add(Json.Object().Set("rocket", pair.Key).Set("flights", pair.Value));
+            }
+
             return Json.Object()
                 .Set("name", company.Name)
                 .Set("focus", company.Focus.ToString())
@@ -157,7 +163,9 @@ namespace SpaceCompany.Core.Save
                     .Set("projects", projects))
                 .Set("facilities", Json.Object().Set("buildings", buildings).Set("startModules", startModules))
                 .Set("launches", launches)
-                .Set("satellites", satellites);
+                .Set("satellites", satellites)
+                .Set("engineMakers", Strings(company.EngineMakers.OrderBy(m => m, StringComparer.Ordinal)))
+                .Set("heritage", heritage);
         }
 
         private static Json Strings(IEnumerable<string> values)
@@ -262,6 +270,8 @@ namespace SpaceCompany.Core.Save
                 .Set("nextMonth", books.NextMonthUtc)
                 .Set("public", books.IsPublic)
                 .Set("premium", books.MarketPremiumMillions)
+                .Set("sentimentBase", books.SentimentBase)
+                .Set("growth", books.BusinessGrowth)
                 .Set("entries", entries)
                 .Set("assets", assets)
                 .Set("loans", loans)
@@ -328,7 +338,13 @@ namespace SpaceCompany.Core.Save
                     .Set("won", r.ContractsWon)
                     .Set("revenue", r.ContractRevenueMillions)
                     .Set("backlog", backlog)
-                    .Set("services", services));
+                    .Set("services", services)
+                    .Set("books", r.Books != null ? WriteFinances(r.Books) : Json.Null));
+            }
+            var bought = Json.Array();
+            foreach (var a in market.Acquisitions)
+            {
+                bought.Add(Json.Object().Set("id", a.CompanyId).Set("name", a.CompanyName).Set("time", a.Utc).Set("price", a.PriceMillions));
             }
             var offers = Json.Array();
             foreach (var o in market.Offers)
@@ -360,7 +376,8 @@ namespace SpaceCompany.Core.Save
                 .Set("open", open)
                 .Set("closed", closed)
                 .Set("offers", offers)
-                .Set("rivals", rivals);
+                .Set("rivals", rivals)
+                .Set("acquired", bought);
         }
 
         private static Json WriteContract(ClientContract c) =>
@@ -454,6 +471,8 @@ namespace SpaceCompany.Core.Save
 
             var books = ReadFinances(root["finances"], data.NowUtc);
             var company = ReadCompany(root["company"], root["finances"]["recurring"], books);
+            // Saved before investors' mood counted: measure it from here, so the company's value carries on unchanged.
+            if (!root["finances"].Has("sentimentBase")) books.CalibrateSentiment();
             data.Company = company;
 
             foreach (var bp in ReadBlueprints(root["blueprints"])) data.Blueprints.Add(bp);
@@ -534,7 +553,14 @@ namespace SpaceCompany.Core.Save
             DateTime nextMonth = f["nextMonth"].AsDate(new DateTime(booksNow.Year, booksNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1));
             books.Restore(booksNow, f["cash"].AsDouble(), nextMonth, f["public"].AsBool(), f["premium"].AsDouble(),
                 entries, assets, loans, owners, reports, ReadReport(f["current"]), history);
+            books.RestoreSentiment(f["sentimentBase"].AsDouble(1), f["growth"].AsDouble());
             return books;
+        }
+
+        private static IEnumerable<(string, LedgerCategory, double, DateTime)> ReadRecurring(Json list)
+        {
+            return list.Items.Select(item => (item["name"].AsString("Monthly item"), item["cat"].AsEnum(LedgerCategory.StaffAndFacilities),
+                System.Math.Max(0, item["monthly"].AsDouble()), item["start"].AsDate(DateTime.MinValue)));
         }
 
         private static QuarterReport ReadReport(Json q)
@@ -610,8 +636,7 @@ namespace SpaceCompany.Core.Save
             }
 
             // Monthly items last: the company has added its research salaries and upkeep by now, so they're matched, not doubled.
-            books.RestoreRecurring(recurring.Items.Select(item => (item["name"].AsString("Monthly item"),
-                item["cat"].AsEnum(LedgerCategory.StaffAndFacilities), item["monthly"].AsDouble(), item["start"].AsDate(DateTime.MinValue))));
+            books.RestoreRecurring(ReadRecurring(recurring));
 
             foreach (var l in c["launches"].Items)
             {
@@ -624,6 +649,8 @@ namespace SpaceCompany.Core.Save
                 company.RestoreSatellite(new OwnedSatellite(s["name"].AsString("Satellite"), s["kind"].AsEnum(PayloadKind.Communications),
                     s["kg"].AsDouble(), s["launched"].AsDate()));
             }
+            foreach (var maker in c["engineMakers"].Items) company.AddEngineMaker(maker.AsString());
+            foreach (var h in c["heritage"].Items) company.AddHeritage(h["rocket"].AsString(), h["flights"].AsInt());
 
             books.RefreshOffers();
             return company;
@@ -694,11 +721,25 @@ namespace SpaceCompany.Core.Save
                 byId[contract.Id] = contract;
             }
 
+            var acquisitions = new List<Acquisition>();
+            foreach (var a in m["acquired"].Items)
+            {
+                string id = a["id"].AsString();
+                if (id != null) acquisitions.Add(new Acquisition(id, a["name"].AsString(id), a["time"].AsDate(), a["price"].AsDouble()));
+            }
             var rivals = RivalCatalog.Create(company.PresetId);
+            rivals.RemoveAll(r => acquisitions.Any(a => a.CompanyId == r.Id));
             foreach (var saved in m["rivals"].Items)
             {
                 var rival = rivals.FirstOrDefault(r => r.Id == saved["id"].AsString());
                 if (rival == null) continue;
+                var savedBooks = saved["books"];
+                if (savedBooks.Kind == JsonKind.Object)
+                {
+                    var rivalBooks = ReadFinances(savedBooks, m["now"].AsDate());
+                    rivalBooks.RestoreRecurring(ReadRecurring(savedBooks["recurring"]));
+                    rival.AttachBooks(rivalBooks);
+                }
                 rival.Reputation = saved["reputation"].AsDouble(rival.Reputation);
                 rival.LaunchesThisYear = saved["launchesThisYear"].AsInt();
                 rival.LaunchesTotal = saved["launchesTotal"].AsInt();
@@ -729,7 +770,8 @@ namespace SpaceCompany.Core.Save
             DateTime now = m["now"].AsDate();
             return ContractMarket.Restore(company, seed, rivals, now, m["reputation"].AsDouble(RivalCatalog.StartingReputation(company.PresetId)),
                 m["won"].AsInt(), m["nextId"].AsInt(1), m["nextPost"].AsDate(now.AddDays(4)),
-                m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed, offers);
+                m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed, offers,
+                acquisitions);
         }
 
         private static ClientContract ReadContract(Json c)

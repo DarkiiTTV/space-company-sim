@@ -370,7 +370,8 @@ namespace SpaceCompany.Runtime.UI
             net.Add(Ui.Label(Format.Money(books.NetWorth), "stat-value"));
             owes.Add(net);
             owes.Add(Ui.Label($"Investors value the company at {Format.Money(books.Valuation)}: net worth, plus {CompanyFinances.RevenueMultiple:0} years of revenue " +
-                              $"({Format.Money(books.AnnualRevenue)} a year), plus {Format.Money(books.MarketPremiumMillions)} for its name, technology and track record.",
+                              $"({Format.Money(books.AnnualRevenue)} a year) and {Format.Money(books.MarketPremiumMillions)} for its name, technology and track record, " +
+                              $"times investors' mood ({books.Sentiment:0.00}×). The mood rises with revenue growth and R&D spending, and drops at once when R&D is cut.",
                 "muted", "finance-note"));
             columns.Add(owes);
             _content.Add(columns);
@@ -461,6 +462,11 @@ namespace SpaceCompany.Runtime.UI
             var tiles = Ui.Row("tile-grid");
             tiles.Add(TextTile("Valuation", Format.Money(books.Valuation), books.IsPublic ? "market value" : "what investors would pay"));
             tiles.Add(TextTile("Your stake", Format.Percent(books.PlayerStakePercent), $"worth {Format.Money(books.Valuation * books.PlayerStakePercent / 100)}"));
+            var pe = books.PriceEarnings;
+            tiles.Add(TextTile("P/E", pe is double p ? p.ToString("0.0") : "n/a",
+                pe != null ? "value over a year's earnings" : "no earnings over the last year"));
+            tiles.Add(TextTile("Investors' mood", $"{books.Sentiment:0.00}×",
+                $"growth {books.RevenueGrowth * 100:0}%, R&D {Math.Min(999, books.ResearchShare * 100):0}% of revenue"));
             tiles.Add(TextTile("Raised so far", Format.Money(books.Reports.Sum(r => r.Total(LedgerCategory.EquityRaised)) + books.CurrentQuarter.Total(LedgerCategory.EquityRaised)),
                 "since the game started"));
             _content.Add(tiles);

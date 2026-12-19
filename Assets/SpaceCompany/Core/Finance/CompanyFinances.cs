@@ -24,6 +24,24 @@ namespace SpaceCompany.Core.Finance
         /// <summary>Most recent ledger entries kept for the transaction list.</summary>
         public const int EntriesKept = 500;
 
+        /// <summary>The monthly item for research and development beyond the research team: new rockets, products and programmes.</summary>
+        public const string ResearchProgrammesName = "R&D programmes";
+
+        /// <summary>Investors' mood never values a company's prospects below this share, or above this multiple, of day one.</summary>
+        public const double MinSentiment = 0.3, MaxSentiment = 2.5;
+
+        /// <summary>Revenue growth a year that investors take as normal: faster growth lifts the value, slower growth lowers it.</summary>
+        public const double NormalGrowth = 0.1;
+
+        /// <summary>R&D as a share of revenue that investors take as normal.</summary>
+        public const double NormalResearchShare = 0.1;
+
+        /// <summary>How much of the gap to its target the existing business's growth closes each month.</summary>
+        public const double GrowthAdjustPerMonth = 0.1;
+
+        /// <summary>When the existing business grows, its costs grow by this share of the rate (it gets more efficient as it grows).</summary>
+        public const double CostShareOfGrowth = 0.75;
+
         private static readonly string[] Lenders =
         {
             "Northgate Bank", "Amberline Credit", "Carrow & Finch", "Halden Trust", "Seaborne Capital", "Brightwater Lending",
@@ -47,6 +65,7 @@ namespace SpaceCompany.Core.Finance
         private readonly int _seed;
         private QuarterReport _current;
         private DateTime _nextMonth;
+        private int _entriesKept = EntriesKept;
 
         public CompanyFinances(DateTime startUtc, double startingCashMillions, int seed = 1)
         {
@@ -104,23 +123,151 @@ namespace SpaceCompany.Core.Finance
         public double PlayerStakePercent => _capTable.Where(s => s.IsPlayer).Sum(s => s.Percent);
 
         /// <summary>Revenue over the last four quarters; extrapolated for a company younger than a year.</summary>
-        public double AnnualRevenue
-        {
-            get
-            {
-                int n = _reports.Count;
-                if (n >= 4) return _reports.Skip(n - 4).Sum(r => r.Revenue);
-                double earned = _reports.Sum(r => r.Revenue) + _current.Revenue;
-                DateTime from = n > 0 ? Max(StartUtc, _reports[0].Quarter.StartUtc) : StartUtc;
-                double days = (NowUtc - from).TotalDays;
-                return earned * 365.25 / System.Math.Max(90, days);
-            }
-        }
+        public double AnnualRevenue => Annual(r => r.Revenue);
 
         /// <summary>Net income over the last four closed quarters (or as many as there are).</summary>
         public double TrailingNetIncome => _reports.Skip(System.Math.Max(0, _reports.Count - 4)).Sum(r => r.NetIncome);
 
-        public double Valuation => System.Math.Max(0, NetWorth) + MarketPremiumMillions + RevenueMultiple * AnnualRevenue;
+        /// <summary>
+        /// What the company is worth to investors (its market capitalisation, if it's listed): its net worth, plus its
+        /// premium and revenue multiple scaled by <see cref="Sentiment"/>.
+        /// </summary>
+        public double Valuation => System.Math.Max(0, NetWorth) + Sentiment * (MarketPremiumMillions + RevenueMultiple * AnnualRevenue);
+
+        /// <summary>Earnings over a year (the last four quarters; extrapolated for a younger company).</summary>
+        public double AnnualNetIncome => Annual(r => r.NetIncome);
+
+        /// <summary>Research and development spending over a year, as a positive number.</summary>
+        public double AnnualResearch => -Annual(r => r.Total(LedgerCategory.Research));
+
+        /// <summary>Price to earnings: the valuation over a year's earnings. Null while the company loses money.</summary>
+        public double? PriceEarnings
+        {
+            get
+            {
+                double earnings = AnnualNetIncome;
+                return earnings > 1e-6 ? Valuation / earnings : (double?)null;
+            }
+        }
+
+        /// <summary>R&D the company is spending now, per year: its monthly research items times twelve.</summary>
+        public double ResearchRunRate
+        {
+            get
+            {
+                double monthly = 0;
+                foreach (var item in _recurring)
+                {
+                    if (item.Category == LedgerCategory.Research) monthly += item.MonthlyMillions;
+                }
+                return monthly * 12;
+            }
+        }
+
+        /// <summary>R&D over a year as a share of revenue (0.1 = 10%). A company with no revenue counts as research-heavy if it spends at all.</summary>
+        public double ResearchShare
+        {
+            get
+            {
+                double revenue = AnnualRevenue, research = AnnualResearch;
+                if (revenue > 1e-6) return System.Math.Max(0, research / revenue);
+                return research > 1e-6 ? 1 : 0;
+            }
+        }
+
+        /// <summary>
+        /// Revenue growth over a year (0.2 = 20%): the last twelve months against the twelve before, or the last half-year
+        /// or quarter against the one before it for a younger company. <see cref="NormalGrowth"/> until there's enough to tell.
+        /// </summary>
+        public double RevenueGrowth
+        {
+            get
+            {
+                int n = _reports.Count;
+                double recent, before, power;
+                if (n >= 8)
+                {
+                    recent = _reports.Skip(n - 4).Sum(r => r.Revenue);
+                    before = _reports.Skip(n - 8).Take(4).Sum(r => r.Revenue);
+                    power = 1;
+                }
+                else if (n >= 4)
+                {
+                    recent = _reports[n - 1].Revenue + _reports[n - 2].Revenue;
+                    before = _reports[n - 3].Revenue + _reports[n - 4].Revenue;
+                    power = 2;
+                }
+                else if (n >= 2)
+                {
+                    recent = _reports[n - 1].Revenue;
+                    before = _reports[n - 2].Revenue;
+                    power = 4;
+                }
+                else return NormalGrowth;
+                if (before <= 1e-6) return recent > 1e-6 ? 1.5 : NormalGrowth;
+                if (recent <= 0) return -0.6;
+                return Clamp(System.Math.Pow(recent / before, power) - 1, -0.6, 1.5);
+            }
+        }
+
+        /// <summary>Investors pay more for fast growth and less for shrinking revenue.</summary>
+        public double GrowthFactor => Clamp(1 + (RevenueGrowth - NormalGrowth), 0.55, 2);
+
+        /// <summary>Investors pay more for a company that spends heavily on research and development (it should grow later).</summary>
+        public double ResearchFactor => 1 + 1.2 * (System.Math.Min(ResearchShare, 0.5) - NormalResearchShare);
+
+        /// <summary>
+        /// R&D spending now against the past year: above 1 while it's rising, below 1 the moment it's cut. Investors react
+        /// straight away, long before the cut shows up in the yearly figures.
+        /// </summary>
+        public double ResearchTrendFactor
+        {
+            get
+            {
+                double rate = ResearchRunRate, past = AnnualResearch;
+                if (past <= 1e-6) return rate > 1e-6 ? System.Math.Pow(1.3, 0.6) : 1;
+                return System.Math.Pow(Clamp(rate / past, 0.5, 1.3), 0.6);
+            }
+        }
+
+        /// <summary>Growth, R&D and the R&D trend together, before comparing with day one.</summary>
+        public double RawSentiment => GrowthFactor * ResearchFactor * ResearchTrendFactor;
+
+        /// <summary>
+        /// Investors' mood on day one (1 for a new company). Real companies start valued as they are in life, so their
+        /// mood is measured against where it stood then.
+        /// </summary>
+        public double SentimentBase { get; private set; } = 1;
+
+        /// <summary>How much investors pay for the company's prospects compared with day one: 1 is unchanged.</summary>
+        public double Sentiment => Clamp(RawSentiment / SentimentBase, MinSentiment, MaxSentiment);
+
+        /// <summary>Sets day one's mood to today's, so the valuation starts where the estimates put it.</summary>
+        public void CalibrateSentiment()
+        {
+            double raw = RawSentiment;
+            SentimentBase = raw > 1e-9 ? raw : 1;
+            Version++;
+        }
+
+        /// <summary>
+        /// How fast the existing business lines (a real company's business before the game, or companies bought) grow a
+        /// year. It moves each month toward <see cref="OrganicGrowthTarget"/>.
+        /// </summary>
+        public double BusinessGrowth { get; set; }
+
+        /// <summary>
+        /// Growth the existing business heads for: more with more R&D, less as the company gets very large. With no R&D
+        /// it slowly shrinks.
+        /// </summary>
+        public double OrganicGrowthTarget
+        {
+            get
+            {
+                double cap = 0.4 / (1 + AnnualRevenue / 50_000);
+                return Clamp(-0.03 + 0.8 * System.Math.Min(ResearchShare, 0.4), -0.1, cap);
+            }
+        }
 
         /// <summary>Total debt lenders will accept: half the net worth plus 1.5 years of revenue.</summary>
         public double BorrowingCapacity => System.Math.Max(0, 0.5 * System.Math.Max(0, NetWorth) + 1.5 * AnnualRevenue);
@@ -135,7 +282,7 @@ namespace SpaceCompany.Core.Finance
             var entry = new LedgerEntry(NowUtc, category, signedMillions, note);
             Version++;
             _entries.Add(entry);
-            if (_entries.Count > EntriesKept) _entries.RemoveRange(0, _entries.Count - EntriesKept);
+            if (_entries.Count > _entriesKept) _entries.RemoveRange(0, _entries.Count - _entriesKept);
             if (LedgerCategoryInfo.MovesCash(category)) Cash += signedMillions;
             _current.Add(category, signedMillions);
             return entry;
@@ -257,6 +404,26 @@ namespace SpaceCompany.Core.Finance
             }
 
             if (Cash < 0) Record(LedgerCategory.Interest, Cash * OverdraftMonthlyRatePercent / 100, "Overdraft interest");
+            GrowBusiness();
+        }
+
+        /// <summary>The existing business lines grow (or shrink) by a month's worth of <see cref="BusinessGrowth"/>.</summary>
+        private void GrowBusiness()
+        {
+            bool any = false;
+            foreach (var item in _recurring)
+            {
+                if (item.Category == LedgerCategory.ExistingBusinessRevenue && item.MonthlyMillions > 0) any = true;
+            }
+            if (!any) return;
+            BusinessGrowth += (OrganicGrowthTarget - BusinessGrowth) * GrowthAdjustPerMonth;
+            double revenueStep = System.Math.Pow(1 + BusinessGrowth, 1 / 12.0);
+            double costStep = System.Math.Pow(System.Math.Max(0.1, 1 + CostShareOfGrowth * BusinessGrowth), 1 / 12.0);
+            foreach (var item in _recurring)
+            {
+                if (item.Category == LedgerCategory.ExistingBusinessRevenue) item.MonthlyMillions *= revenueStep;
+                else if (item.Category == LedgerCategory.ExistingBusinessCosts) item.MonthlyMillions *= costStep;
+            }
         }
 
         private void CloseQuarter(DateTime boundary)
@@ -441,7 +608,9 @@ namespace SpaceCompany.Core.Finance
                 var report = new QuarterReport(key, 0) { IsOpen = false, IsEstimate = true };
                 foreach (var item in _recurring)
                 {
-                    bool grows = LedgerCategoryInfo.Kind(item.Category) == LedgerKind.Revenue || LedgerCategoryInfo.Kind(item.Category) == LedgerKind.Cost;
+                    // Revenue and running costs were smaller in the past; R&D is taken as the same, so day one shows no R&D cut.
+                    bool grows = item.Category != LedgerCategory.Research &&
+                                 (LedgerCategoryInfo.Kind(item.Category) == LedgerKind.Revenue || LedgerCategoryInfo.Kind(item.Category) == LedgerKind.Cost);
                     report.Add(item.Category, item.SignedMonthlyMillions * 3 * (grows ? scale : 1));
                 }
                 if (depreciation > 0) report.Add(LedgerCategory.Depreciation, -depreciation);
@@ -481,6 +650,26 @@ namespace SpaceCompany.Core.Finance
 
         internal int Seed => _seed;
         internal DateTime NextMonthUtc => _nextMonth;
+
+        /// <summary>Keeps fewer ledger entries (rival companies, whose transactions nobody reads one by one).</summary>
+        internal void KeepEntries(int count)
+        {
+            _entriesKept = System.Math.Max(10, count);
+            if (_entries.Count > _entriesKept) _entries.RemoveRange(0, _entries.Count - _entriesKept);
+        }
+
+        internal void RemoveRecurring(RecurringItem item)
+        {
+            if (_recurring.Remove(item)) Version++;
+        }
+
+        /// <summary>Puts back investors' day-one mood and the existing business's growth from a saved game.</summary>
+        internal void RestoreSentiment(double sentimentBase, double businessGrowth)
+        {
+            SentimentBase = sentimentBase > 1e-9 ? sentimentBase : 1;
+            BusinessGrowth = businessGrowth;
+            Version++;
+        }
 
         /// <summary>
         /// Puts the books back as they were saved. Monthly items are restored separately with
@@ -549,6 +738,25 @@ namespace SpaceCompany.Core.Finance
         }
 
         private static DateTime Max(DateTime a, DateTime b) => a > b ? a : b;
+
+        private static double Clamp(double v, double min, double max) => v < min ? min : v > max ? max : v;
+
+        /// <summary>A yearly total from the quarterly reports: the last four, or everything so far scaled up to a year.</summary>
+        private double Annual(Func<QuarterReport, double> of)
+        {
+            int n = _reports.Count;
+            if (n >= 4)
+            {
+                double sum = 0;
+                for (int i = n - 4; i < n; i++) sum += of(_reports[i]);
+                return sum;
+            }
+            double total = of(_current);
+            foreach (var r in _reports) total += of(r);
+            DateTime from = n > 0 ? Max(StartUtc, _reports[0].Quarter.StartUtc) : StartUtc;
+            double days = (NowUtc - from).TotalDays;
+            return total * 365.25 / System.Math.Max(90, days);
+        }
 
         /// <summary>Rounds down to two significant figures, so offers read as round numbers.</summary>
         private static double RoundDown(double value)

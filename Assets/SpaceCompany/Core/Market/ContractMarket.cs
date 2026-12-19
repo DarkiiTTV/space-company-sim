@@ -5,7 +5,9 @@ using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
+using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.World;
 
 namespace SpaceCompany.Core.Market
 {
@@ -39,12 +41,22 @@ namespace SpaceCompany.Core.Market
         /// <summary>Most long-term offers waiting for an answer at once.</summary>
         public const int MaxOffers = 2;
 
+        /// <summary>A buyer pays this much over a company's market value to take it over (0.3 = 30%).</summary>
+        public const double TakeoverPremium = 0.3;
+
+        /// <summary>Clients get this long after a takeover to see their launches and satellites through.</summary>
+        public const int TakeoverGraceMonths = 2;
+
+        /// <summary>Share of a contract's price a rival spends doing the work.</summary>
+        private const double RivalLaunchCostShare = 0.7, RivalBuildCostShare = 0.75, RivalServiceCostShare = 0.3;
+
         private readonly Company _player;
         private readonly Random _random;
         private readonly List<RivalCompany> _rivals;
         private readonly List<ClientContract> _open = new List<ClientContract>();
         private readonly List<ClientContract> _closed = new List<ClientContract>();
         private readonly List<SeriesOffer> _offers = new List<SeriesOffer>();
+        private readonly List<Acquisition> _acquisitions = new List<Acquisition>();
         private int _nextId = 1;
         private DateTime _nextPostUtc;
         private DateTime _nextMonthUtc;
@@ -63,6 +75,11 @@ namespace SpaceCompany.Core.Market
             NowUtc = startUtc;
             PlayerReputation = playerReputation;
             _nextMonthUtc = new DateTime(startUtc.Year, startUtc.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1);
+            // Every company keeps books: revenue, costs, R&D, and so a market value. (A loaded game brings its own.)
+            foreach (var r in _rivals)
+            {
+                if (r.Books == null) r.OpenBooks(startUtc, seed ^ RivalCompany.StableSeed(r.Id));
+            }
             if (postStartingContracts)
             {
                 // Start with a board that's already busy, closing at different times.
@@ -75,7 +92,8 @@ namespace SpaceCompany.Core.Market
         /// <summary>A market put back from a saved game: the contracts and rivals as they were, and fresh luck from here on.</summary>
         internal static ContractMarket Restore(Company player, int seed, IEnumerable<RivalCompany> rivals, DateTime nowUtc,
             double playerReputation, int playerContractsWon, int nextId, DateTime nextPostUtc, DateTime nextMonthUtc,
-            IEnumerable<ClientContract> open, IEnumerable<ClientContract> closed, IEnumerable<SeriesOffer> offers = null)
+            IEnumerable<ClientContract> open, IEnumerable<ClientContract> closed, IEnumerable<SeriesOffer> offers = null,
+            IEnumerable<Acquisition> acquisitions = null)
         {
             var market = new ContractMarket(player, nowUtc, seed, rivals, playerReputation, postStartingContracts: false)
             {
@@ -88,6 +106,7 @@ namespace SpaceCompany.Core.Market
             market._open.Sort((a, b) => a.BidsCloseUtc.CompareTo(b.BidsCloseUtc));
             market._closed.AddRange(closed);
             if (offers != null) market._offers.AddRange(offers);
+            if (acquisitions != null) market._acquisitions.AddRange(acquisitions);
             foreach (var c in market._open.Concat(market._closed))
             {
                 if (c.Id >= market._nextId) market._nextId = c.Id + 1;
@@ -107,6 +126,12 @@ namespace SpaceCompany.Core.Market
 
         public DateTime NowUtc { get; private set; }
         public IReadOnlyList<RivalCompany> Rivals => _rivals;
+
+        /// <summary>Companies the player has bought, oldest first.</summary>
+        public IReadOnlyList<Acquisition> Acquisitions => _acquisitions;
+
+        /// <summary>True if the player bought the company with this name.</summary>
+        public bool Owns(string companyName) => _acquisitions.Any(a => a.CompanyName == companyName);
 
         /// <summary>Contracts taking bids, soonest to close first.</summary>
         public IReadOnlyList<ClientContract> Open => _open;
@@ -155,6 +180,9 @@ namespace SpaceCompany.Core.Market
         public event Action<ClientContract> Posted;
         /// <summary>A client offered the player a long-term deal.</summary>
         public event Action<SeriesOffer> OfferReceived;
+
+        /// <summary>The player bought a company.</summary>
+        public event Action<Acquisition> Acquired;
 
         // ----- Player actions ---------------------------------------------------------------------
 
@@ -335,6 +363,165 @@ namespace SpaceCompany.Core.Market
             if (_offers.Remove(offer)) Changed(board: true);
         }
 
+        // ----- Buying companies -----------------------------------------------------------------------
+
+        /// <summary>What the player would pay for a company, in cash: its market value plus the takeover premium.</summary>
+        public double AcquisitionPrice(RivalCompany rival) =>
+            rival == null ? 0 : Math.Round(Math.Max(1, rival.MarketCapMillions) * (1 + TakeoverPremium), 1);
+
+        /// <summary>Why the player can't buy this company now, or null.</summary>
+        public string AcquireProblem(RivalCompany rival)
+        {
+            if (rival == null || !_rivals.Contains(rival)) return "That company is no longer for sale.";
+            double price = AcquisitionPrice(rival);
+            if (_player.FundsMillions < price)
+                return $"You need {Money(price)} in cash and have {Money(_player.FundsMillions)}. Borrow or sell shares in Finances.";
+            return null;
+        }
+
+        /// <summary>
+        /// Buys a company for cash. Its cash, other assets, loans and business lines join the player's books and its R&D
+        /// joins the player's budget; its launch pads and buildings become the player's; the player learns what it knew
+        /// and gets its rockets, its satellites in orbit and its contracts in hand (clients allow a little extra time); and
+        /// some of its good name rubs off. It leaves the market.
+        /// </summary>
+        /// <param name="takenRocketNames">The player's rocket names, so a bought rocket with the same name is renamed.</param>
+        public Acquisition Acquire(RivalCompany rival, IEnumerable<string> takenRocketNames = null)
+        {
+            string problem = AcquireProblem(rival);
+            if (problem != null) throw new InvalidOperationException(problem);
+            var books = _player.Finances;
+            var theirs = rival.Books;
+            theirs.Advance(NowUtc);
+            double price = AcquisitionPrice(rival);
+            var deal = new Acquisition(rival.Id, rival.Name, NowUtc, price) { CashMillions = theirs.Cash };
+
+            // Money: pay the price; the company's cash, other assets and loans come over.
+            books.Spend(LedgerCategory.Acquisitions, price, $"Bought {rival.Name}");
+            if (theirs.Cash > 0) books.Earn(LedgerCategory.Acquisitions, theirs.Cash, $"Cash held by {rival.Name}");
+            else if (theirs.Cash < 0) books.Spend(LedgerCategory.Acquisitions, -theirs.Cash, $"Overdraft of {rival.Name}");
+            foreach (var a in theirs.Assets)
+            {
+                if (a.IsRetired || a.BookValue <= 1e-6) continue;
+                double years = Math.Max(0.5, a.UsefulLifeYears * a.BookValue / Math.Max(1e-9, a.CostMillions));
+                books.AddExistingAsset(new CompanyAsset($"{a.Name} ({rival.Name})", a.Kind, NowUtc, a.BookValue, years));
+            }
+            foreach (var l in theirs.Loans)
+            {
+                if (l.BalanceMillions <= 1e-6) continue;
+                books.AddExistingLoan(new Loan($"{l.Lender} ({rival.Name})", l.BalanceMillions, l.AnnualRatePercent,
+                    Math.Max(1, l.TermQuarters - l.QuartersPaid), NowUtc));
+                deal.DebtMillions += l.BalanceMillions;
+            }
+
+            // Its business lines keep running, now for the player, and its R&D joins the player's budget.
+            foreach (var item in theirs.Recurring)
+            {
+                if (item.MonthlyMillions <= 0) continue;
+                if (item.Category == LedgerCategory.ExistingBusinessRevenue || item.Category == LedgerCategory.ExistingBusinessCosts)
+                {
+                    books.AddRecurring(new RecurringItem($"{rival.Name}: {item.Name}", item.Category, item.MonthlyMillions));
+                    if (item.Category == LedgerCategory.ExistingBusinessRevenue) deal.MonthlyRevenueMillions += item.MonthlyMillions;
+                }
+                else if (item.Category == LedgerCategory.Research)
+                {
+                    deal.ResearchMonthlyMillions += item.MonthlyMillions;
+                }
+            }
+            if (deal.ResearchMonthlyMillions > 0) _player.SetResearchBudget(_player.ResearchBudgetMillions + deal.ResearchMonthlyMillions);
+            // Investors keep paying for the brand and know-how it brings.
+            books.MarketPremiumMillions += theirs.MarketPremiumMillions;
+
+            // Buildings: its pads, and its headquarters buildings merged into the player's.
+            var facilities = _player.Facilities;
+            foreach (var (siteId, level) in rival.Pads)
+            {
+                if (facilities.TakeOverPad(siteId, level)) deal.Pads.Add(LaunchSiteCatalog.Get(siteId)?.Name ?? siteId);
+            }
+            foreach (var pair in rival.Buildings)
+            {
+                bool had = facilities.Get(pair.Key).IsBuilt;
+                deal.Modules += facilities.TakeOver(pair.Key, pair.Value);
+                if (!had && facilities.Get(pair.Key).IsBuilt) deal.NewBuildings.Add(FacilityCatalog.Name(pair.Key));
+            }
+
+            // Know-how, engines and rockets.
+            foreach (var id in rival.KnownTech)
+            {
+                if (!TechTree.Exists(id) || _player.Research.Knows(id)) continue;
+                _player.Research.Learn(id);
+                deal.Tech.Add(TechTree.Get(id).Name);
+            }
+            _player.AddEngineMaker(rival.EngineMaker);
+            var taken = new HashSet<string>(takenRocketNames ?? Enumerable.Empty<string>());
+            int flownInGame = rival.Vehicles.Count > 0 ? rival.LaunchesTotal / rival.Vehicles.Count : 0;
+            foreach (var vehicle in rival.Vehicles)
+            {
+                var rocket = vehicle.Blueprint.Clone();
+                rocket.HirePriceMillions = null;
+                rocket.Provider = null;
+                if (taken.Contains(rocket.Name)) rocket.Name = $"{rocket.Name} ({rival.Name})";
+                taken.Add(rocket.Name);
+                _player.AddHeritage(rocket.Name, vehicle.HeritageFlights + flownInGame);
+                deal.Rockets.Add(rocket);
+            }
+
+            // Satellites in orbit, of every age; the oldest retire first.
+            foreach (var group in rival.Fleet)
+            {
+                for (int i = 0; i < group.Count; i++)
+                {
+                    double ageYears = SatelliteEconomics.LifeYears * 0.7 * (i + 0.5) / group.Count;
+                    _player.RestoreSatellite(new OwnedSatellite(group.Count == 1 ? group.NamePrefix : $"{group.NamePrefix} {i + 1}",
+                        group.Kind, group.MassKg, NowUtc.AddDays(-ageYears * 365.25)));
+                    deal.Satellites++;
+                }
+            }
+
+            // Its contracts in hand become the player's.
+            DateTime grace = NowUtc.AddMonths(TakeoverGraceMonths);
+            foreach (var c in rival.Backlog.Concat(rival.Services).ToList())
+            {
+                c.WinnerId = PlayerId;
+                c.WinnerName = _player.Name;
+                switch (c.Type)
+                {
+                    case ContractType.SatelliteBuild:
+                        c.BuildDoneUtc = c.ScheduledLaunchUtc > NowUtc ? c.ScheduledLaunchUtc : NowUtc.AddDays(14);
+                        if (c.LaunchByUtc < c.BuildDoneUtc) c.LaunchByUtc = c.BuildDoneUtc.AddMonths(1);
+                        break;
+                    case ContractType.Service:
+                        var next = c.AwardedUtc.AddMonths(1);
+                        while (next <= NowUtc) next = next.AddMonths(1);
+                        c.NextPaymentUtc = next;
+                        break;
+                    default:
+                        if (c.LaunchByUtc < grace) c.LaunchByUtc = grace;
+                        break;
+                }
+                deal.Contracts++;
+            }
+            rival.Backlog.Clear();
+            rival.Services.Clear();
+
+            PlayerReputation = Math.Max(PlayerReputation, (PlayerReputation + rival.Reputation) / 2);
+            _rivals.Remove(rival);
+            rival.AttachBooks(null);
+            _acquisitions.Add(deal);
+            Changed(board: true);
+            Acquired?.Invoke(deal);
+            return deal;
+        }
+
+        private static string Money(double millions)
+        {
+            double m = Math.Abs(millions);
+            string sign = millions < 0 ? "-" : "";
+            if (m >= 1_000_000) return $"{sign}${m / 1_000_000:N2}T";
+            if (m >= 1000) return $"{sign}${m / 1000:N2}B";
+            return $"{sign}${m:N1}M";
+        }
+
         private void MaybeOfferSeries(DateTime nowUtc)
         {
             if (PlayerReputation < SeriesMinReputation || _offers.Count >= MaxOffers || !_player.CanFlyOwnRockets) return;
@@ -502,6 +689,14 @@ namespace SpaceCompany.Core.Market
             }
             foreach (var r in _rivals)
             {
+                // Close the month in its books, then bill this month's service clients.
+                r.Books.Advance(monthUtc);
+                foreach (var c in r.Services)
+                {
+                    r.Books.Earn(LedgerCategory.SatelliteServices, c.PriceMillions, $"{c.PayloadName} for {c.ClientName}");
+                    r.Books.Spend(LedgerCategory.ExistingBusinessCosts, c.PriceMillions * RivalServiceCostShare, "Service delivery");
+                }
+
                 int launches = Poisson(r.OwnLaunchesPerYear / 12);
                 for (int i = 0; i < launches; i++)
                 {
@@ -511,6 +706,7 @@ namespace SpaceCompany.Core.Market
                     {
                         r.Failures++;
                         r.Reputation = Math.Max(5, r.Reputation - 3);
+                        r.Books.MarketPremiumMillions *= 0.98;
                     }
                 }
             }
@@ -629,6 +825,12 @@ namespace SpaceCompany.Core.Market
             {
                 var r = winner.rival;
                 r.ContractsWon++;
+                if (contract.Type != ContractType.Service)
+                {
+                    r.Books.Advance(contract.AwardedUtc);
+                    r.Books.Earn(contract.Type == ContractType.Launch ? LedgerCategory.LaunchServices : LedgerCategory.ContractRevenue,
+                        contract.AdvanceMillions, $"Advance from {contract.ClientName}");
+                }
                 double windowDays = (contract.LaunchByUtc - contract.AwardedUtc).TotalDays;
                 switch (contract.Type)
                 {
@@ -678,11 +880,19 @@ namespace SpaceCompany.Core.Market
                 rival.LaunchesTotal++;
             }
             contract.LaunchedUtc = contract.ScheduledLaunchUtc;
+            var books = rival.Books;
+            books.Advance(contract.ScheduledLaunchUtc);
+            bool launch = contract.Type == ContractType.Launch;
+            books.Spend(launch ? LedgerCategory.LaunchCosts : LedgerCategory.SatelliteBuilds,
+                contract.PriceMillions * (launch ? RivalLaunchCostShare : RivalBuildCostShare), $"{contract.PayloadName} for {contract.ClientName}");
             if (_random.NextDouble() <= rival.Reliability)
             {
                 contract.Status = ContractStatus.Completed;
                 rival.ContractRevenueMillions += contract.PriceMillions;
                 rival.Reputation = Math.Min(99, rival.Reputation + 1);
+                books.Earn(launch ? LedgerCategory.LaunchServices : LedgerCategory.ContractRevenue, contract.PriceMillions - contract.AdvanceMillions,
+                    $"{contract.ClientName}: {contract.PayloadName}");
+                books.MarketPremiumMillions += CompanyFinances.TrackRecordPerLaunchMillions * 0.2;
             }
             else
             {
@@ -690,6 +900,7 @@ namespace SpaceCompany.Core.Market
                 rival.Failures++;
                 rival.ContractRevenueMillions += contract.AdvanceMillions;
                 rival.Reputation = Math.Max(5, rival.Reputation - 8);
+                books.MarketPremiumMillions *= 0.97;
             }
             Changed(board: false);
         }
