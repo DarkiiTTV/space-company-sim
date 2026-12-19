@@ -132,6 +132,7 @@ namespace SpaceCompany.Core.Business
         private RocketTech _rocketTech;
         private int _rocketTechVersion = -1;
         private int _rocketTechFacilities = -1;
+        private int _rocketTechMakers = -1;
         private bool _rocketTechPriced;
 
         /// <summary>A launch provider with only cash: no staff, research team, buildings, assets, debt or history.</summary>
@@ -325,9 +326,15 @@ namespace SpaceCompany.Core.Business
         /// <summary>Makers whose engines the company may use: its own (a real company), plus companies it has bought.</summary>
         public IReadOnlyCollection<string> EngineMakers => _engineMakers;
 
+        /// <summary>Goes up when the company gains an engine maker.</summary>
+        public int EngineMakersVersion { get; private set; }
+
+        /// <summary>True if the company builds this maker's engines itself (it is that company, or bought it).</summary>
+        public bool MakesEnginesOf(string maker) => maker != null && (maker == PresetId || _engineMakers.Contains(maker));
+
         public void AddEngineMaker(string maker)
         {
-            if (!string.IsNullOrEmpty(maker)) _engineMakers.Add(maker);
+            if (!string.IsNullOrEmpty(maker) && _engineMakers.Add(maker)) EngineMakersVersion++;
         }
 
         /// <summary>Flights rockets the company took over had made before (by rocket name).</summary>
@@ -365,7 +372,7 @@ namespace SpaceCompany.Core.Business
         public double AscentLossesMps =>
             LaunchBudget.DefaultAscentLossesMps - (Research.Knows(Tech.AscentProfiles) ? 100 : 0) - (Research.Knows(Tech.ThrottleRestart) ? 50 : 0);
 
-        /// <summary>Engines the company can put on a stage: generic ones it has researched, plus its own real engines.</summary>
+        /// <summary>Engines the company can put on a stage: generic ones it has researched, its own real engines, and engines it can buy.</summary>
         public IReadOnlyList<EngineModel> AvailableEngines
         {
             get
@@ -373,9 +380,9 @@ namespace SpaceCompany.Core.Business
                 var list = new List<EngineModel>();
                 foreach (var engine in EngineCatalog.All)
                 {
-                    bool own = engine.Maker != null && (engine.Maker == PresetId || _engineMakers.Contains(engine.Maker));
+                    bool own = MakesEnginesOf(engine.Maker);
                     bool researched = engine.Maker == null && Research.KnowsAll(TechTree.EngineRequirements(engine.Id));
-                    if (own || researched) list.Add(engine);
+                    if (own || researched || engine.SoldToAll) list.Add(engine);
                 }
                 return list;
             }
@@ -387,7 +394,8 @@ namespace SpaceCompany.Core.Business
             get
             {
                 if (_rocketTech != null && _rocketTechVersion == Research.Version && _rocketTechPriced == RealRocketsPricedIn &&
-                    _rocketTechFacilities == Facilities.Version) return _rocketTech;
+                    _rocketTechFacilities == Facilities.Version && _rocketTechMakers == EngineMakersVersion) return _rocketTech;
+                _rocketTechMakers = EngineMakersVersion;
                 _rocketTechPriced = RealRocketsPricedIn;
                 _rocketTechFacilities = Facilities.Version;
                 var info = FocusInfo;
@@ -405,6 +413,7 @@ namespace SpaceCompany.Core.Business
                     EngineCostMultiplier = (priced ? 1 : info.EngineCostMultiplier) * factory.EngineCost / startFactory.EngineCost,
                     LaunchOperationsMultiplier = priced ? 1 : info.LaunchOperationsMultiplier,
                     ProductionCostMultiplier = factory.Production / startFactory.Production,
+                    OwnEngineMakers = _engineMakers.Count > 0 ? _engineMakers.ToList() : null,
                 };
                 return _rocketTech;
             }

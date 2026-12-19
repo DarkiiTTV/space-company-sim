@@ -17,13 +17,15 @@ namespace SpaceCompany.Core.Rockets
 
     /// <summary>
     /// An engine model the player can put on a stage. Generic engines (no <see cref="Maker"/>) have
-    /// original names and are open to every company; real engines belong to their real-world maker.
+    /// original names and are open to every company that researches them; real engines belong to their real-world maker;
+    /// engines a maker sells to anyone (<see cref="SoldToAll"/>) can be bought without research, and the maker is paid
+    /// for every one that flies.
     /// </summary>
     public sealed class EngineModel
     {
         public EngineModel(string id, string name, PropellantType propellant, double thrustSeaLevelN, double thrustVacuumN,
             double ispSeaLevelS, double ispVacuumS, double massKg, double costMillions, string description,
-            string maker = null)
+            string maker = null, bool soldToAll = false)
         {
             Id = id;
             Name = name;
@@ -36,6 +38,7 @@ namespace SpaceCompany.Core.Rockets
             CostMillions = costMillions;
             Description = description;
             Maker = maker;
+            SoldToAll = soldToAll;
         }
 
         public string Id { get; }
@@ -49,11 +52,17 @@ namespace SpaceCompany.Core.Rockets
         public double CostMillions { get; }
         public string Description { get; }
 
-        /// <summary>Id of the company preset that builds this engine, or null for a generic engine anyone can use.</summary>
+        /// <summary>Id of the company that builds this engine, or null for a generic engine anyone can research.</summary>
         public string Maker { get; }
 
+        /// <summary>
+        /// The maker sells it to any company: no research needed, but it costs the maker's list price (company discounts
+        /// don't apply) and the maker is paid for each engine flown. A company that owns the maker builds it in-house for less.
+        /// </summary>
+        public bool SoldToAll { get; }
+
         /// <summary>Whether a company started from <paramref name="presetId"/> (null for a custom start-up) may use it.</summary>
-        public bool AvailableTo(string presetId) => Maker == null || Maker == presetId;
+        public bool AvailableTo(string presetId) => Maker == null || Maker == presetId || SoldToAll;
 
         /// <summary>Vacuum-optimised engines have no useful thrust at sea level and can't be used on a first stage.</summary>
         public bool IsVacuumOnly => ThrustSeaLevelN <= 0;
@@ -100,9 +109,31 @@ namespace SpaceCompany.Core.Rockets
                 "Isar Aerospace's propane engine; nine on the Spectrum first stage.", "isar"),
             new EngineModel("aquila-vac", "Aquila Vacuum", PropellantType.Propalox, 0, 94_000, 0, 340, 170, 0.45,
                 "Aquila with a vacuum nozzle for Spectrum's second stage.", "isar"),
+
+            // Engines Corvane Propulsion (a fictional engine maker) sells to any company. List prices include its margin.
+            new EngineModel("kite", "Corvane Kite", PropellantType.Kerolox, 120_000, 132_000, 292, 316, 180, 0.55,
+                "Corvane's off-the-shelf small kerosene engine. Bought, not researched: Corvane is paid for every one you fly.",
+                CorvaneId, soldToAll: true),
+            new EngineModel("kite-v", "Corvane Kite Vacuum", PropellantType.Kerolox, 0, 140_000, 0, 338, 200, 0.7,
+                "Kite with a vacuum nozzle for upper stages, bought from Corvane.", CorvaneId, soldToAll: true),
+            new EngineModel("osprey", "Corvane Osprey", PropellantType.Methalox, 1_050_000, 1_160_000, 318, 344, 1_250, 2.6,
+                "Corvane's medium methane booster engine, bought from Corvane for each rocket you build.", CorvaneId, soldToAll: true),
+            new EngineModel("osprey-v", "Corvane Osprey Vacuum", PropellantType.Methalox, 0, 1_200_000, 0, 368, 1_450, 3.2,
+                "Osprey with a vacuum nozzle for upper stages, bought from Corvane.", CorvaneId, soldToAll: true),
+            new EngineModel("lantern", "Corvane Lantern", PropellantType.Hydrolox, 0, 250_000, 0, 455, 450, 5.5,
+                "Corvane's hydrogen upper-stage engine for high orbits, bought from Corvane.", CorvaneId, soldToAll: true),
         };
 
-        /// <summary>Engines a company may use: the generic ones plus its own real engines.</summary>
+        /// <summary>The engine maker that sells engines to every company.</summary>
+        public const string CorvaneId = "corvane";
+
+        /// <summary>
+        /// Share of an engine's list price it costs its maker to build: a company that owns the maker pays this, and the
+        /// maker keeps the rest of each sale as margin.
+        /// </summary>
+        public const double InHouseShare = 0.6;
+
+        /// <summary>Engines a company may use: the generic ones, its own real engines, and engines sold to anyone.</summary>
         public static IReadOnlyList<EngineModel> AvailableTo(string presetId)
         {
             var list = new List<EngineModel>();

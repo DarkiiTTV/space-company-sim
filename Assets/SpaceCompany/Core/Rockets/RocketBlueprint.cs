@@ -57,7 +57,7 @@ namespace SpaceCompany.Core.Rockets
         public double CostMillions => Cost(RocketTech.Baseline);
 
         public double Cost(RocketTech tech) =>
-            Engine.CostMillions * EngineCount * tech.EngineCostMultiplier
+            Engine.CostMillions * EngineCount * tech.EngineCostShare(Engine)
             + PropellantTonnes * EngineCatalog.TankCostPerTonneMillions(Engine.Propellant) * tech.TankCostMultiplier
             + 0.5;
 

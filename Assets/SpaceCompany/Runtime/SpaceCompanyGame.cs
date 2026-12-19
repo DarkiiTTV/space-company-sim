@@ -253,6 +253,8 @@ namespace SpaceCompany.Runtime
             // The dice are rolled now; the rocket is lost on screen when it gets that far.
             var outcome = Company.RollLaunch(blueprint);
             var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired, outcome, count, design);
+            // A hired launch pays the company that flies it; bought engines pay their maker.
+            Market?.RecordPlayerFlight(blueprint, outcome.Succeeded, Clock.NowUtc);
             if (contract != null)
             {
                 if (outcome.Succeeded) Market.CompletePlayerContract(contract, Clock.NowUtc);

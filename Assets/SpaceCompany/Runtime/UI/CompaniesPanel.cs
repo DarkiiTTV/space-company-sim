@@ -240,6 +240,16 @@ namespace SpaceCompany.Runtime.UI
             money.Add(Ui.Label(MoodNote(books), "muted", "wrap", "co-note"));
             columns.Add(money);
 
+            // Who it buys from and sells to: engines, satellites and launches.
+            var trade = market.TradeLines(rival).ToList();
+            if (trade.Count > 0)
+            {
+                var trades = Ui.Element("co-detail-col");
+                trades.Add(Ui.Label("BUYS AND SELLS", "section"));
+                foreach (var line in trade) trades.Add(Ui.Label("\u2022  " + line, "wrap", "co-bring"));
+                columns.Add(trades);
+            }
+
             var brings = Ui.Element("co-detail-col");
             brings.Add(Ui.Label("BUYING IT BRINGS", "section"));
             foreach (var line in Brings(market, rival)) brings.Add(Ui.Label("\u2022  " + line, "wrap", "co-bring"));

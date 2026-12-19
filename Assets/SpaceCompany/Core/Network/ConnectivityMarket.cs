@@ -577,6 +577,29 @@ namespace SpaceCompany.Core.Network
             return rival.Shells.ToList();
         }
 
+        /// <summary>
+        /// A rival's new satellites reach orbit and join its network: added to a shell in the same orbit (each satellite's mass
+        /// averaged, so the capacity adds up), or as a new shell.
+        /// </summary>
+        public void AddRivalSatellites(string rivalId, Shell shell)
+        {
+            var rival = RivalNetwork(rivalId);
+            if (rival == null || shell.Count <= 0) return;
+            for (int i = 0; i < rival.Shells.Count; i++)
+            {
+                var s = rival.Shells[i];
+                if (s.IsGeostationary || shell.IsGeostationary) continue;
+                if (Math.Abs(s.AltitudeKm - shell.AltitudeKm) > 1 || Math.Abs(s.InclinationDeg - shell.InclinationDeg) > 0.1) continue;
+                int count = s.Count + shell.Count;
+                double mass = (s.MassKg * s.Count + shell.MassKg * shell.Count) / count;
+                rival.Shells[i] = new Shell(s.AltitudeKm, s.InclinationDeg, count, mass, s.LongitudeDeg, s.CapacityFactor, s.ElevationReliefDeg, s.LatencyBonus);
+                Version++;
+                return;
+            }
+            rival.Shells.Add(shell);
+            Version++;
+        }
+
         /// <summary>Subscription income and running costs a rival's network brings in each month right now (millions).</summary>
         public (double revenue, double costs) RivalRunRate(string rivalId)
         {

@@ -144,7 +144,8 @@ namespace SpaceCompany.Runtime.UI
             var company = Game.Company;
             bool hasEngines = company.AvailableEngines.Count > 0;
             string text = hasEngines
-                ? "No rocket designs yet. Start one here; it can fly once your company knows Telemetry and range safety."
+                ? "No rocket designs yet. Start one here with engines bought from Corvane Propulsion, or research your own; " +
+                  "it can fly once your company knows Telemetry and range safety."
                 : "Your company doesn't know how to build rocket engines yet. Hired rockets in the Launch window " +
                   "carry your satellites until then, or research Small kerosene engines to start building your own.";
             if (hasEngines && company.CanFlyOwnRockets) text = "No rocket designs yet. Start one here.";
@@ -331,7 +332,8 @@ namespace SpaceCompany.Runtime.UI
                 // The company's own engines plus the generic ones, and whatever this stage already uses.
                 _engines = available.ToList();
                 if (!_engines.Contains(Stage.Engine)) _engines.Add(Stage.Engine);
-                _engineChoices = _engines.Select(e => e.IsVacuumOnly ? e.Name + " (vacuum)" : e.Name).ToList();
+                _engineChoices = _engines.Select(e => (e.IsVacuumOnly ? e.Name + " (vacuum)" : e.Name) +
+                                                     (e.SoldToAll && !rocket.Tech.MakesOwnEngines(e.Maker) ? " (bought)" : "")).ToList();
                 Card = Ui.Element("stage-card");
 
                 var header = Ui.Element("header-row");
@@ -384,7 +386,10 @@ namespace SpaceCompany.Runtime.UI
                 var engine = Stage.Engine;
                 int engineIndex = EngineIndex(Stage.EngineId);
                 if (_engine.value != _engineChoices[engineIndex]) _engine.SetValueWithoutNotify(_engineChoices[engineIndex]);
-                Ui.SetText(_engineInfo, $"{engine.Description}  {EngineStats(engine)}");
+                string made = engine.SoldToAll && _rocket.Tech.MakesOwnEngines(engine.Maker)
+                    ? "  You own its maker, so you build it in-house at cost."
+                    : "";
+                Ui.SetText(_engineInfo, $"{engine.Description}{made}  {EngineStats(engine, _rocket.Tech)}");
                 Ui.SetText(_count, Stage.EngineCount.ToString());
                 Ui.SetText(_propellantValue, $"{Stage.PropellantTonnes:N1} t");
                 Ui.SetText(_masses,
@@ -400,10 +405,13 @@ namespace SpaceCompany.Runtime.UI
                 return 0;
             }
 
-            private static string EngineStats(EngineModel e) =>
-                e.IsVacuumOnly
-                    ? $"{e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspVacuumS:N0} s, {e.MassKg:N0} kg, {Format.Money(e.CostMillions)} each."
-                    : $"{e.ThrustSeaLevelN / 1000:N0} to {e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspSeaLevelS:N0} to {e.IspVacuumS:N0} s, {e.MassKg:N0} kg, {Format.Money(e.CostMillions)} each.";
+            private static string EngineStats(EngineModel e, RocketTech tech)
+            {
+                string cost = Format.Money(e.CostMillions * tech.EngineCostShare(e));
+                return e.IsVacuumOnly
+                    ? $"{e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspVacuumS:N0} s, {e.MassKg:N0} kg, {cost} each."
+                    : $"{e.ThrustSeaLevelN / 1000:N0} to {e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspSeaLevelS:N0} to {e.IspVacuumS:N0} s, {e.MassKg:N0} kg, {cost} each.";
+            }
         }
     }
 }

@@ -88,6 +88,35 @@ namespace SpaceCompany.Core.Market
         public int Count { get; }
     }
 
+    /// <summary>
+    /// Satellites a company buys for its own fleet or network: it orders them from satellite makers, then books a launch for
+    /// them once they're built, and pays for both from its own cash.
+    /// </summary>
+    public sealed class RivalOrderPlan
+    {
+        public PayloadKind Kind { get; set; }
+        /// <summary>Name of the programme, e.g. "Brightwater Gen-2"; each order adds a batch number.</summary>
+        public string Program { get; set; }
+        /// <summary>What the satellites are, e.g. "Earth imaging satellites".</summary>
+        public string PayloadType { get; set; }
+        public double MinKg { get; set; }
+        public double MaxKg { get; set; }
+        public int MinCount { get; set; } = 1;
+        public int MaxCount { get; set; } = 1;
+        public string OrbitName { get; set; }
+        public double AltitudeKm { get; set; }
+        /// <summary>0 for a sun-synchronous orbit (worked out from the altitude).</summary>
+        public double InclinationDeg { get; set; }
+        /// <summary>Orders a year on average, while it has the cash and nothing on order.</summary>
+        public double OrdersPerYear { get; set; }
+        /// <summary>It stops ordering once it has this many of these satellites.</summary>
+        public int MaxSatellites { get; set; }
+        /// <summary>The satellites join the company's connectivity network.</summary>
+        public bool ForNetwork { get; set; }
+        /// <summary>Income each new satellite brings in a month (imagery sold), in millions.</summary>
+        public double MonthlyRevenuePerSatellite { get; set; }
+    }
+
     /// <summary>Another company competing for the same contracts: it launches, builds satellites, or sells satellite services.</summary>
     public sealed class RivalCompany
     {
@@ -137,6 +166,21 @@ namespace SpaceCompany.Core.Market
 
         /// <summary>Makes the engines on its rockets (a real company's id), or null.</summary>
         public string EngineMaker { get; set; }
+
+        /// <summary>The engine maker it buys its engines from (a company id), or null if it makes its own.</summary>
+        public string EngineSupplier { get; set; }
+
+        /// <summary>Satellites it orders for itself from other companies, or null if it doesn't.</summary>
+        public RivalOrderPlan OrderPlan { get; set; }
+
+        /// <summary>Orders it has placed with other companies (satellites and launches for itself).</summary>
+        public int OrdersPlaced { get; internal set; }
+
+        /// <summary>Money it has paid other companies: satellites, launches and engines.</summary>
+        public double SpentWithSuppliersMillions { get; internal set; }
+
+        /// <summary>Money other companies (including the player) have paid it.</summary>
+        public double SalesToCompaniesMillions { get; internal set; }
 
         // ----- Books ------------------------------------------------------------------------------------
 
@@ -292,12 +336,16 @@ namespace SpaceCompany.Core.Market
         public int BacklogCount => Backlog.Count + Services.Count;
 
         /// <summary>Its cheapest rocket that can do the job, with the site it would use.</summary>
-        internal (RivalVehicle vehicle, LaunchSite site) CheapestFor(ClientContract contract)
+        internal (RivalVehicle vehicle, LaunchSite site) CheapestFor(ClientContract contract) =>
+            CheapestFor(contract.PayloadKg, contract.AltitudeKm, contract.InclinationDeg);
+
+        /// <summary>Its cheapest rocket that can lift this mass to a circular orbit, with the site it would use.</summary>
+        internal (RivalVehicle vehicle, LaunchSite site) CheapestFor(double payloadKg, double altitudeKm, double inclinationDeg)
         {
             foreach (var vehicle in Vehicles.OrderBy(v => v.PriceMillions))
             {
-                var option = LaunchCapability.Best(new[] { vehicle.Blueprint }, vehicle.Sites, contract.AltitudeKm, contract.InclinationDeg);
-                if (option.Exists && option.CapacityKg >= contract.PayloadKg) return (vehicle, option.Site);
+                var option = LaunchCapability.Best(new[] { vehicle.Blueprint }, vehicle.Sites, altitudeKm, inclinationDeg);
+                if (option.Exists && option.CapacityKg >= payloadKg) return (vehicle, option.Site);
             }
             return (null, null);
         }
@@ -379,7 +427,8 @@ namespace SpaceCompany.Core.Market
                 new[] { new RivalVehicle(Renamed(hired[0], "Kestrel"), 8.5, "saxavord") { HeritageFlights = 14 } })
             {
                 ContractLaunchesPerYear = 8, Reliability = 0.9, Reputation = 45, PriceFactor = 0.95,
-                About = "Small-launch start-up flying a light rocket from Shetland, with a young factory and a long order list.",
+                EngineSupplier = EngineCatalog.CorvaneId,
+                About = "Small-launch start-up flying a light rocket from Shetland, with a young factory and a long order list. It buys its engines from Corvane.",
                 StartingBooks = () => Books(cash: 140, premium: 300, listed: false, growth: 1.06,
                     revenue: ("Government and rideshare work", 1.5), costs: ("Staff, production and test sites", 4), research: 1.5,
                     contractRevenue: 0.6, contractCosts: 0.4, assets: new[] { Asset("Factory and test stand", AssetKind.Facility, 60, 20), Asset("Shetland launch pad", AssetKind.LaunchInfrastructure, 25, 20) }),
@@ -395,7 +444,8 @@ namespace SpaceCompany.Core.Market
                 new[] { new RivalVehicle(Renamed(hired[1], "Meridian M2"), 62, "kourou") { HeritageFlights = 45 } })
             {
                 ContractLaunchesPerYear = 10, OwnLaunchesPerYear = 1, Reliability = 0.95, Reputation = 70, PriceFactor = 1.0,
-                About = "Europe's established medium launcher, flying from Kourou with steady government work behind it.",
+                EngineSupplier = EngineCatalog.CorvaneId,
+                About = "Europe's established medium launcher, flying from Kourou with steady government work behind it. Its engines come from Corvane.",
                 StartingBooks = () => Books(cash: 900, premium: 600, listed: true, growth: 1.02,
                     revenue: ("European government launches", 40), costs: ("Production and launch operations", 21.5), research: 3.5,
                     contractRevenue: 8, contractCosts: 5.6,
@@ -497,7 +547,7 @@ namespace SpaceCompany.Core.Market
                 Kind = "Satellite operator",
                 About = "Sells connectivity to airlines, ships and governments from its own communications satellites.",
                 StartingBooks = () => Books(cash: 400, premium: 900, listed: true, growth: 1.03,
-                    revenue: ("Connectivity subscriptions", 59), costs: ("Network operations", 18), research: 3,
+                    revenue: ("Connectivity subscriptions", 64), costs: ("Network operations", 24), research: 3,
                     contractRevenue: 1, contractCosts: 0.3,
                     assets: new[] { Asset("Skyweave satellites", AssetKind.Satellite, 2_400, 10), Asset("Ground network", AssetKind.Equipment, 300, 15) },
                     debt: 1_000),
@@ -505,6 +555,13 @@ namespace SpaceCompany.Core.Market
             skyweave.Buildings[FacilityKind.MissionControl] = ModuleCatalog.StarterSet(FacilityKind.MissionControl, 2).ToList();
             skyweave.KnownTech.AddRange(new[] { Tech.CubeSats, Tech.SmallBus, Tech.MediumBus, Tech.GroundStations, Tech.Comms });
             skyweave.Fleet.Add(new RivalSatellites("Skyweave", PayloadKind.Communications, 2_500, 6));
+            // It is building a low-orbit network for internet-of-things devices, batch by batch.
+            skyweave.OrderPlan = new RivalOrderPlan
+            {
+                Kind = PayloadKind.Communications, Program = "Skyweave Low", PayloadType = "Internet-of-things satellites",
+                MinKg = 80, MaxKg = 120, MinCount = 8, MaxCount = 16, OrbitName = "Low Earth orbit", AltitudeKm = 550, InclinationDeg = 53,
+                OrdersPerYear = 1.4, MaxSatellites = 160, ForNetwork = true,
+            };
             list.Add(skyweave);
 
             var brightwater = new RivalCompany("brightwater", "Brightwater Earth Data", "Canada",
@@ -521,6 +578,13 @@ namespace SpaceCompany.Core.Market
             brightwater.Buildings[FacilityKind.MissionControl] = new List<string> { ModuleCatalog.Consoles };
             brightwater.KnownTech.AddRange(new[] { Tech.CubeSats, Tech.SmallBus, Tech.GroundStations, Tech.Imaging });
             brightwater.Fleet.Add(new RivalSatellites("Brightwater", PayloadKind.EarthImaging, 150, 14));
+            // It adds new imaging satellites a few at a time, bought from satellite makers and launched by whoever bids lowest.
+            brightwater.OrderPlan = new RivalOrderPlan
+            {
+                Kind = PayloadKind.EarthImaging, Program = "Brightwater Gen-2", PayloadType = "Earth imaging satellites",
+                MinKg = 150, MaxKg = 260, MinCount = 2, MaxCount = 4, OrbitName = "Sun-synchronous", AltitudeKm = 550,
+                OrdersPerYear = 1.6, MaxSatellites = 40, MonthlyRevenuePerSatellite = 0.3,
+            };
             list.Add(brightwater);
 
             // Companies that don't bid for contracts but can be bought for what they know and own.
@@ -528,8 +592,9 @@ namespace SpaceCompany.Core.Market
                 new LogoDesign(LogoShape.Diamond, LogoSymbol.Chevrons, palette[0], palette[10], true, "Corvane Propulsion"), null,
                 new RivalVehicle[0])
             {
-                Reputation = 55, Kind = "Engine maker",
-                About = "Designs and tests rocket engines for other companies; strong in hydrogen and methane engines.",
+                Reputation = 55, Kind = "Engine maker", EngineMaker = EngineCatalog.CorvaneId,
+                About = "Designs, builds and tests rocket engines for other companies, strong in hydrogen and methane. Any company can " +
+                        "buy its Kite, Osprey and Lantern engines; Kestrel and Meridian fly them.",
                 StartingBooks = () => Books(cash: 220, premium: 500, listed: false, growth: 1.05,
                     revenue: ("Engine sales and test services", 22), costs: ("Staff, production and test stands", 14), research: 4,
                     assets: new[] { Asset("Test stands and engine shop", AssetKind.Facility, 250, 20) }),

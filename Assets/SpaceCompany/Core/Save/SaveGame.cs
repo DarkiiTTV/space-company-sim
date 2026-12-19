@@ -351,6 +351,11 @@ namespace SpaceCompany.Core.Save
                 foreach (var c in r.Backlog) backlog.Add(Json.Of(c.Id));
                 var services = Json.Array();
                 foreach (var c in r.Services) services.Add(Json.Of(c.Id));
+                var fleet = Json.Array();
+                foreach (var f in r.Fleet)
+                {
+                    fleet.Add(Json.Object().Set("name", f.NamePrefix).Set("kind", f.Kind.ToString()).Set("kg", f.MassKg).Set("count", f.Count));
+                }
                 rivals.Add(Json.Object()
                     .Set("id", r.Id)
                     .Set("reputation", r.Reputation)
@@ -361,6 +366,10 @@ namespace SpaceCompany.Core.Save
                     .Set("revenue", r.ContractRevenueMillions)
                     .Set("backlog", backlog)
                     .Set("services", services)
+                    .Set("fleet", fleet)
+                    .Set("orders", r.OrdersPlaced)
+                    .Set("spentWithSuppliers", r.SpentWithSuppliersMillions)
+                    .Set("salesToCompanies", r.SalesToCompaniesMillions)
                     .Set("books", r.Books != null ? WriteFinances(r.Books) : Json.Null));
             }
             var bought = Json.Array();
@@ -400,6 +409,8 @@ namespace SpaceCompany.Core.Save
                 .Set("offers", offers)
                 .Set("rivals", rivals)
                 .Set("acquired", bought)
+                .Set("engineSales", market.PlayerEngineSalesMillions)
+                .Set("enginePurchases", market.PlayerEnginePurchasesMillions)
                 .Set("network", market.Network != null ? WriteNetwork(market.Network) : Json.Null);
         }
 
@@ -538,7 +549,10 @@ namespace SpaceCompany.Core.Save
                 .Set("bidCount", c.BidCount)
                 .Set("seriesId", c.SeriesId)
                 .Set("seriesIndex", c.SeriesIndex)
-                .Set("seriesCount", c.SeriesCount);
+                .Set("seriesCount", c.SeriesCount)
+                .Set("clientId", c.ClientId)
+                .Set("count", c.Count)
+                .Set("cargo", c.CargoValueMillions);
 
         private static Json WriteOrbits(IEnumerable<SatelliteInfo> orbits)
         {
@@ -908,6 +922,19 @@ namespace SpaceCompany.Core.Save
                 rival.Failures = saved["failures"].AsInt();
                 rival.ContractsWon = saved["won"].AsInt();
                 rival.ContractRevenueMillions = saved["revenue"].AsDouble();
+                rival.OrdersPlaced = saved["orders"].AsInt();
+                rival.SpentWithSuppliersMillions = saved["spentWithSuppliers"].AsDouble();
+                rival.SalesToCompaniesMillions = saved["salesToCompanies"].AsDouble();
+                if (saved.Has("fleet"))
+                {
+                    rival.Fleet.Clear();
+                    foreach (var f in saved["fleet"].Items)
+                    {
+                        int count = f["count"].AsInt();
+                        if (count > 0)
+                            rival.Fleet.Add(new RivalSatellites(f["name"].AsString("Satellites"), f["kind"].AsEnum(PayloadKind.Communications), f["kg"].AsDouble(), count));
+                    }
+                }
                 foreach (var id in saved["backlog"].Items)
                 {
                     if (byId.TryGetValue(id.AsInt(), out var c) && c.Status == ContractStatus.Awarded) rival.Backlog.Add(c);
@@ -930,10 +957,13 @@ namespace SpaceCompany.Core.Save
             }
 
             DateTime now = m["now"].AsDate();
-            return ContractMarket.Restore(company, seed, rivals, now, m["reputation"].AsDouble(RivalCatalog.StartingReputation(company.PresetId)),
+            var market = ContractMarket.Restore(company, seed, rivals, now, m["reputation"].AsDouble(RivalCatalog.StartingReputation(company.PresetId)),
                 m["won"].AsInt(), m["nextId"].AsInt(1), m["nextPost"].AsDate(now.AddDays(4)),
                 m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed, offers,
                 acquisitions, m.Has("network") ? ReadNetwork(m["network"], company.Name) : null);
+            market.PlayerEngineSalesMillions = m["engineSales"].AsDouble();
+            market.PlayerEnginePurchasesMillions = m["enginePurchases"].AsDouble();
+            return market;
         }
 
         private static ClientContract ReadContract(Json c)
@@ -971,6 +1001,9 @@ namespace SpaceCompany.Core.Save
             contract.SeriesId = c["seriesId"].AsInt();
             contract.SeriesIndex = c["seriesIndex"].AsInt();
             contract.SeriesCount = c["seriesCount"].AsInt();
+            contract.ClientId = c["clientId"].AsString();
+            contract.Count = System.Math.Max(1, c["count"].AsInt(1));
+            contract.CargoValueMillions = c["cargo"].AsDouble();
             return contract;
         }
 

@@ -11,6 +11,8 @@ namespace SpaceCompany.Core.Finance
         /// <summary>Subscribers to the company's own connectivity network.</summary>
         NetworkSubscriptions,
         ContractRevenue,
+        /// <summary>Engines sold to other companies.</summary>
+        EngineSales,
         ExistingBusinessRevenue,
 
         // Costs on the income statement
@@ -56,6 +58,7 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.SatelliteServices:
                 case LedgerCategory.NetworkSubscriptions:
                 case LedgerCategory.ContractRevenue:
+                case LedgerCategory.EngineSales:
                 case LedgerCategory.ExistingBusinessRevenue:
                     return LedgerKind.Revenue;
                 case LedgerCategory.CapitalSpending:
@@ -98,6 +101,7 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.SatelliteServices: return "Satellite services";
                 case LedgerCategory.NetworkSubscriptions: return "Network subscriptions";
                 case LedgerCategory.ContractRevenue: return "Contracts";
+                case LedgerCategory.EngineSales: return "Engine sales";
                 case LedgerCategory.ExistingBusinessRevenue: return "Other business";
                 case LedgerCategory.StaffAndFacilities: return "Staff and facilities";
                 case LedgerCategory.ExistingBusinessCosts: return "Other business costs";

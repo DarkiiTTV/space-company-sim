@@ -66,7 +66,7 @@ namespace SpaceCompany.Core.Market
                 serviceKind == PayloadKind.EarthImaging ? "Imagery service" : "Connectivity service", 0, "", 0, 0, monthlyBudgetMillions,
                 postedUtc, bidsCloseUtc, months, ContractType.Service, serviceKind, 0);
 
-        /// <summary>Any kind of contract, with every field given (loading a saved game).</summary>
+        /// <summary>Any kind of contract, with every field given (loading a saved game, or an order from a company in the market).</summary>
         internal static ClientContract Restore(int id, string clientName, string clientCountry, ClientKind clientKind, string payloadName,
             string payloadType, double payloadKg, string orbitName, double altitudeKm, double inclinationDeg,
             double budgetMillions, DateTime postedUtc, DateTime bidsCloseUtc, int launchWindowMonths, ContractType type,
@@ -172,6 +172,25 @@ namespace SpaceCompany.Core.Market
         public int SeriesIndex { get; internal set; }
         public int SeriesCount { get; internal set; }
         public bool IsSeries => SeriesId != 0;
+
+        /// <summary>
+        /// The company in the market that placed the order (a rival's id, or <see cref="ContractMarket.PlayerId"/> for an order the
+        /// player took over with a company it bought), or null for a client outside the market (an agency or a fictional firm).
+        /// A company client pays from its own books and gets the satellites.
+        /// </summary>
+        public string ClientId { get; internal set; }
+
+        /// <summary>True if a company in the market placed the order.</summary>
+        public bool FromCompany => ClientId != null;
+
+        /// <summary>Satellites in the order: a build of several identical ones, or a launch carrying several. 1 otherwise.</summary>
+        public int Count { get; internal set; } = 1;
+
+        /// <summary>For a launch of a company's own satellites: what the company paid to have them built.</summary>
+        public double CargoValueMillions { get; internal set; }
+
+        /// <summary>For a build of several satellites, the mass of each; otherwise the payload mass.</summary>
+        public double UnitKg => Type == ContractType.SatelliteBuild ? PayloadKg : PayloadKg / Math.Max(1, Count);
 
         public bool WonByPlayer => WinnerId == ContractMarket.PlayerId;
         public double AdvanceMillions => Type == ContractType.Service ? 0 : PriceMillions * AdvanceShare;

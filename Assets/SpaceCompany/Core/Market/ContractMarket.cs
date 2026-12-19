@@ -20,7 +20,7 @@ namespace SpaceCompany.Core.Market
     /// to fly or deliver it, or serves it month by month. Rivals also fly their own missions and build (or lose)
     /// a reputation as they go.
     /// </summary>
-    public sealed class ContractMarket
+    public sealed partial class ContractMarket
     {
         public const string PlayerId = "player";
 
@@ -59,6 +59,8 @@ namespace SpaceCompany.Core.Market
 
         private readonly Company _player;
         private readonly Random _random;
+        /// <summary>Luck for companies' own orders, kept apart so they don't shift the rest of the market's luck.</summary>
+        private readonly Random _orderRandom;
         private readonly List<RivalCompany> _rivals;
         private readonly List<ClientContract> _open = new List<ClientContract>();
         private readonly List<ClientContract> _closed = new List<ClientContract>();
@@ -78,6 +80,7 @@ namespace SpaceCompany.Core.Market
         {
             _player = player ?? throw new ArgumentNullException(nameof(player));
             _random = new Random(seed);
+            _orderRandom = new Random(seed ^ 0x2F6E2B1);
             _rivals = rivals.ToList();
             NowUtc = startUtc;
             PlayerReputation = playerReputation;
@@ -92,6 +95,7 @@ namespace SpaceCompany.Core.Market
                 // Start with a board that's already busy, closing at different times.
                 for (int i = 0; i < 6; i++) Post(startUtc.AddDays(-_random.Next(0, 18)));
                 Network = CreateNetwork(startUtc);
+                MoveEngineSalesOutOfBusinessLines();
             }
             _nextPostUtc = startUtc.AddDays(NextGapDays());
             Version++;
@@ -255,6 +259,12 @@ namespace SpaceCompany.Core.Market
             }
         }
 
+        /// <summary>What the player's factory spends building a client's order (several satellites cost less each).</summary>
+        public double PlayerBuildCostMillions(ClientContract contract) =>
+            contract.Count > 1
+                ? _player.SatelliteBatchCostMillions(contract.SatelliteKind, contract.PayloadKg, contract.Count)
+                : _player.SatelliteCostMillions(contract.SatelliteKind, contract.PayloadKg);
+
         /// <summary>Services of a kind the player runs or has bid on.</summary>
         private int ServiceLoad(PayloadKind kind, ClientContract except = null) =>
             PlayerActive.Count(c => c.Type == ContractType.Service && c.SatelliteKind == kind) +
@@ -296,6 +306,7 @@ namespace SpaceCompany.Core.Market
             contract.LaunchedUtc = launchUtc;
             _player.Earn(contract.PriceMillions - contract.AdvanceMillions, LedgerCategory.LaunchServices,
                 $"{contract.ClientName}: {contract.PayloadName}");
+            OrderLaunched(contract, true, launchUtc);
             PlayerReputation = Math.Min(99, PlayerReputation + ReputationForSuccess);
             // Finishing a whole long-term deal without a miss is worth a little extra.
             if (contract.IsSeries && NextOfSeries(contract.SeriesId) == null &&
@@ -316,6 +327,7 @@ namespace SpaceCompany.Core.Market
                 throw new InvalidOperationException("That contract isn't waiting for your launch.");
             contract.Status = ContractStatus.Failed;
             contract.LaunchedUtc = launchUtc;
+            OrderLaunched(contract, false, launchUtc);
             PlayerReputation = Math.Max(5, PlayerReputation - ReputationForFailure);
             Changed(board: true);
         }
@@ -648,6 +660,7 @@ namespace SpaceCompany.Core.Market
             rival.Backlog.Clear();
             rival.Services.Clear();
 
+            TakeOverOrders(rival);
             PlayerReputation = Math.Max(PlayerReputation, (PlayerReputation + rival.Reputation) / 2);
             _rivals.Remove(rival);
             rival.AttachBooks(null);
@@ -785,6 +798,7 @@ namespace SpaceCompany.Core.Market
             c.Status = ContractStatus.Completed;
             c.LaunchedUtc = c.BuildDoneUtc;
             _player.Earn(c.PriceMillions - c.AdvanceMillions, LedgerCategory.ContractRevenue, $"{c.ClientName}: {c.PayloadName} delivered");
+            OrderBuilt(c, c.BuildDoneUtc);
             PlayerReputation = Math.Min(99, PlayerReputation + ReputationForSuccess);
             Changed(board: true);
             PlayerCompleted?.Invoke(c);
@@ -835,6 +849,7 @@ namespace SpaceCompany.Core.Market
             }
 
             MaybeOfferSeries(monthUtc);
+            PlaceOrders(monthUtc);
 
             if (monthUtc.Month == 1)
             {
@@ -860,6 +875,7 @@ namespace SpaceCompany.Core.Market
                 {
                     r.LaunchesThisYear++;
                     r.LaunchesTotal++;
+                    PayEngineMaker(r, r.Vehicles.FirstOrDefault(), monthUtc);
                     if (_random.NextDouble() > r.Reliability)
                     {
                         r.Failures++;
@@ -909,12 +925,14 @@ namespace SpaceCompany.Core.Market
         {
             rideshare = false;
             vehicle = null;
+            if (rival.Id == contract.ClientId) return null; // a company doesn't bid on its own order
             switch (contract.Type)
             {
                 case ContractType.SatelliteBuild:
                 {
                     if (!rival.BuildsSatellites || contract.PayloadKg > rival.SatelliteMaxKg || rival.BuildBacklog >= rival.BuildsAtOnce) return null;
-                    double price = SatelliteEconomics.BuildCostMillions(contract.SatelliteKind, contract.PayloadKg) * 1.3 * rival.PriceFactor;
+                    double price = SatelliteEconomics.BuildCostMillions(contract.SatelliteKind, contract.PayloadKg) * contract.Count *
+                                   SatelliteEconomics.BatchFactor(contract.Count) * 1.3 * rival.PriceFactor;
                     if (price * 0.92 > contract.BudgetMillions) return null;
                     return Math.Min(contract.BudgetMillions, price);
                 }
@@ -967,6 +985,7 @@ namespace SpaceCompany.Core.Market
             {
                 contract.Status = ContractStatus.Expired;
                 Close(contract);
+                OrderUnfilled(contract, contract.BidsCloseUtc);
                 return;
             }
 
@@ -978,6 +997,8 @@ namespace SpaceCompany.Core.Market
             contract.AwardedUtc = contract.BidsCloseUtc;
             contract.LaunchByUtc = contract.BidsCloseUtc.AddMonths(contract.LaunchWindowMonths);
             Close(contract);
+            // A company that ordered it pays the advance from its own cash.
+            if (contract.Type != ContractType.Service) ClientPays(contract, contract.AdvanceMillions, contract.AwardedUtc, "Advance");
 
             if (winner.rival != null)
             {
@@ -1013,8 +1034,7 @@ namespace SpaceCompany.Core.Market
                 {
                     case ContractType.SatelliteBuild:
                         _player.Earn(contract.AdvanceMillions, LedgerCategory.ContractRevenue, $"Advance from {contract.ClientName}");
-                        _player.Finances.Spend(LedgerCategory.SatelliteBuilds,
-                            _player.SatelliteCostMillions(contract.SatelliteKind, contract.PayloadKg),
+                        _player.Finances.Spend(LedgerCategory.SatelliteBuilds, PlayerBuildCostMillions(contract),
                             $"Building {contract.PayloadName} for {contract.ClientName}");
                         contract.BuildDoneUtc = contract.AwardedUtc.AddMonths(contract.BuildMonths);
                         break;
@@ -1039,10 +1059,14 @@ namespace SpaceCompany.Core.Market
             }
             contract.LaunchedUtc = contract.ScheduledLaunchUtc;
             var books = rival.Books;
-            books.Advance(contract.ScheduledLaunchUtc);
+            DateTime when = contract.ScheduledLaunchUtc;
+            books.Advance(when);
             bool launch = contract.Type == ContractType.Launch;
-            books.Spend(launch ? LedgerCategory.LaunchCosts : LedgerCategory.SatelliteBuilds,
-                contract.PriceMillions * (launch ? RivalLaunchCostShare : RivalBuildCostShare), $"{contract.PayloadName} for {contract.ClientName}");
+            double cost = contract.PriceMillions * (launch ? RivalLaunchCostShare : RivalBuildCostShare);
+            // Part of a launch's cost is the engines, paid to the company that makes them.
+            if (launch) cost -= PayEngineMaker(rival, rival.CheapestFor(contract).vehicle ?? rival.Vehicles.FirstOrDefault(), when);
+            if (cost > 0)
+                books.Spend(launch ? LedgerCategory.LaunchCosts : LedgerCategory.SatelliteBuilds, cost, $"{contract.PayloadName} for {contract.ClientName}");
             if (_random.NextDouble() <= rival.Reliability)
             {
                 contract.Status = ContractStatus.Completed;
@@ -1051,6 +1075,8 @@ namespace SpaceCompany.Core.Market
                 books.Earn(launch ? LedgerCategory.LaunchServices : LedgerCategory.ContractRevenue, contract.PriceMillions - contract.AdvanceMillions,
                     $"{contract.ClientName}: {contract.PayloadName}");
                 books.MarketPremiumMillions += CompanyFinances.TrackRecordPerLaunchMillions * 0.2;
+                if (launch) OrderLaunched(contract, true, when);
+                else OrderBuilt(contract, when);
             }
             else
             {
@@ -1059,6 +1085,8 @@ namespace SpaceCompany.Core.Market
                 rival.ContractRevenueMillions += contract.AdvanceMillions;
                 rival.Reputation = Math.Max(5, rival.Reputation - 8);
                 books.MarketPremiumMillions *= 0.97;
+                if (launch) OrderLaunched(contract, false, when);
+                else ClientWritesOff(contract, contract.AdvanceMillions, when, $"{contract.PayloadName}: build failed at {rival.Name}");
             }
             Changed(board: false);
         }
@@ -1078,6 +1106,7 @@ namespace SpaceCompany.Core.Market
                     _player.Finances.Spend(LedgerCategory.LaunchCosts, contract.PenaltyMillions, $"Missed launch for {contract.ClientName}");
                     break;
             }
+            if (contract.Type != ContractType.Service) OrderMissed(contract, NowUtc);
             PlayerReputation = Math.Max(5, PlayerReputation - ReputationForFailure);
             Changed(board: true);
             PlayerMissedDeadline?.Invoke(contract);

@@ -370,8 +370,9 @@ namespace SpaceCompany.Tests
         public void RealEnginesBelongToTheirMakers()
         {
             var generic = EngineCatalog.AvailableTo(null);
-            Assert.That(generic.All(e => e.Maker == null), Is.True);
-            Assert.That(generic.Count, Is.EqualTo(7));
+            Assert.That(generic.All(e => e.Maker == null || e.SoldToAll), Is.True);
+            Assert.That(generic.Count(e => e.Maker == null), Is.EqualTo(7));
+            Assert.That(generic.Count(e => e.SoldToAll), Is.EqualTo(5), "Corvane sells to anyone");
             var spacex = EngineCatalog.AvailableTo("spacex");
             Assert.That(spacex.Any(e => e.Id == "merlin-1d"), Is.True);
             Assert.That(spacex.Any(e => e.Id == "be-4"), Is.False);

@@ -170,7 +170,8 @@ namespace SpaceCompany.Tests
             var company = new Company("Rocket Co", Cash(50));
             Assert.That(company.CanFlyOwnRockets, Is.True);
             Assert.That(company.MaxStages, Is.EqualTo(RocketBlueprint.MaxStages));
-            Assert.That(company.AvailableEngines.Select(e => e.Id), Is.EquivalentTo(new[] { "pip", "pip-v" }));
+            Assert.That(company.AvailableEngines.Where(e => !e.SoldToAll).Select(e => e.Id), Is.EquivalentTo(new[] { "pip", "pip-v" }));
+            Assert.That(company.AvailableEngines.Where(e => e.SoldToAll).All(e => e.Maker == EngineCatalog.CorvaneId), Is.True, "and engines it can buy");
             Assert.That(company.FocusInfo.CreateRockets(), Has.Count.EqualTo(1));
             Assert.That(company.RocketTech.LaunchOperationsMultiplier, Is.EqualTo(0.5));
         }
@@ -181,7 +182,7 @@ namespace SpaceCompany.Tests
             var maker = new Company("Sat Co", Cash(50), CompanyFocus.SatelliteManufacturer);
             var provider = new Company("Rocket Co", Cash(50));
             Assert.That(maker.CanFlyOwnRockets, Is.False);
-            Assert.That(maker.AvailableEngines, Is.Empty);
+            Assert.That(maker.AvailableEngines.All(e => e.SoldToAll), Is.True, "only engines it can buy");
             Assert.That(maker.FocusInfo.CreateRockets(), Is.Empty);
             Assert.That(maker.MaxSatelliteKg, Is.EqualTo(3_000));
             Assert.That(maker.SatelliteCostMillions(PayloadKind.Communications, 1_000),

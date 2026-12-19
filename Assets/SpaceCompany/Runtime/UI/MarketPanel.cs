@@ -252,14 +252,24 @@ namespace SpaceCompany.Runtime.UI
             switch (c.Type)
             {
                 case ContractType.SatelliteBuild:
-                    return $"Build: {c.PayloadType}  \u00b7  {Format.Tonnes(c.PayloadKg)}  \u00b7  takes about {c.BuildMonths} months  \u00b7  " +
-                           $"deliver within {c.LaunchWindowMonths} months of signing";
+                    return (c.Count > 1
+                               ? $"Build: {c.Count} {c.PayloadType.ToLowerInvariant()}  \u00b7  {Format.Tonnes(c.PayloadKg)} each"
+                               : $"Build: {c.PayloadType}  \u00b7  {Format.Tonnes(c.PayloadKg)}") +
+                           $"  \u00b7  takes about {c.BuildMonths} months  \u00b7  deliver within {c.LaunchWindowMonths} months of signing";
                 case ContractType.Service:
                     return $"Service: {c.PayloadName}  \u00b7  {c.PayloadType.ToLowerInvariant()} for {c.ServiceMonths} months, paid monthly";
                 default:
-                    return $"Launch: {c.PayloadName}  \u00b7  {c.PayloadType}  \u00b7  {Format.Tonnes(c.PayloadKg)}  \u00b7  {c.OrbitDescription}";
+                    return c.Count > 1
+                        ? $"Launch: {c.PayloadName}  \u00b7  {c.Count} {c.PayloadType.ToLowerInvariant()}  \u00b7  {Format.Tonnes(c.PayloadKg)} in all  \u00b7  {c.OrbitDescription}"
+                        : $"Launch: {c.PayloadName}  \u00b7  {c.PayloadType}  \u00b7  {Format.Tonnes(c.PayloadKg)}  \u00b7  {c.OrbitDescription}";
             }
         }
+
+        /// <summary>What happens with a company's own order: who pays, and where the satellites go.</summary>
+        private static string CompanyOrderNote(ClientContract c) =>
+            c.Type == ContractType.SatelliteBuild
+                ? $"{c.ClientName} pays from its own cash, and books a launch for them once they're built."
+                : $"These are {c.ClientName}'s own satellites: once in orbit they join its fleet and earn for it.";
 
         /// <summary>Whether the player can do the job, and how.</summary>
         private (bool ok, string text) Fit(ContractMarket market, ClientContract contract)
@@ -271,7 +281,7 @@ namespace SpaceCompany.Runtime.UI
             {
                 case ContractType.SatelliteBuild:
                 {
-                    double cost = company.SatelliteCostMillions(contract.SatelliteKind, contract.PayloadKg);
+                    double cost = market.PlayerBuildCostMillions(contract);
                     return (true, $"Your factory can build it for {Format.Money(cost)}, paid when you win; " +
                                   $"{Format.Money(contract.BudgetMillions - cost)} margin at the full budget.");
                 }
@@ -304,11 +314,13 @@ namespace SpaceCompany.Runtime.UI
             var head = Ui.Row("contract-head");
             head.Add(Ui.Label(contract.ClientName, "contract-client"));
             head.Add(Ui.Label(contract.ClientCountry, "muted", "contract-country"));
+            if (contract.FromCompany) head.Add(Ui.Label("company in the market", "contract-company"));
             head.Add(Ui.Element("spacer"));
             head.Add(Ui.Label("Budget " + Money(contract, contract.BudgetMillions), "contract-budget"));
             card.Add(head);
 
             card.Add(Ui.Label(WhatLine(contract), "contract-line"));
+            if (contract.FromCompany) card.Add(Ui.Label(CompanyOrderNote(contract), "muted", "wrap", "contract-line"));
             int rivals = market.InterestedRivals(contract).Count();
             int days = Math.Max(0, (int)Math.Ceiling((contract.BidsCloseUtc - market.NowUtc).TotalDays));
             string who = contract.Type == ContractType.Launch ? "fly it" : contract.Type == ContractType.SatelliteBuild ? "build it" : "serve it";

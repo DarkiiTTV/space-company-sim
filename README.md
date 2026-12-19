@@ -87,6 +87,16 @@ programs, all on a realistic 3D globe.
   buildings join yours (modules up to each module's limit), you learn what it knew and get its rockets (with
   their flight record and engines), its satellites in orbit and its contracts in hand (clients allow two extra
   months), and your reputation moves halfway to its own if that's higher
+- **Supply chain**: companies pay each other. Satellite operators order satellites for themselves: Brightwater
+  buys batches of 2 to 4 imaging satellites, Skyweave batches of 8 to 16 small satellites for a new low-orbit
+  IoT network. The order goes on the Market board (marked "company in the market"), satellite makers and you bid,
+  and the operator pays the advance and the rest from its own cash. Once built, it posts a launch for them, sized
+  to what launch companies charge (posted again with more money if nobody bids). In orbit they join its fleet or
+  network and its books. A launch you hire pays the company that flies it. Kestrel and Meridian buy their
+  engines from Corvane Propulsion on every flight, and any company can buy Corvane's Kite, Osprey and Lantern
+  engines without research, at list price, paying Corvane for each one flown. Buy Corvane and you build them for
+  60% of list, and Kestrel's and Meridian's engine payments come to you. A company's detail card shows who it
+  buys from and sells to
 - **Sky**: behind the globe, the 9,096 real stars you can see with the naked eye (plus a faint field of smaller
   ones), the Milky Way and the Magellanic Clouds, the Sun, the Moon with its real phase and the five bright
   planets where they really are on the game date. Hover a planet, the Moon or a bright star to see its name.
@@ -125,7 +135,7 @@ programs, all on a realistic 3D globe.
   inclination it can reach, and how much the starter rocket can carry to low orbit and sun-synchronous orbit
 - 4 demo satellites on real Keplerian orbits, with orbit lines and ground tracks
 - **Hangar**: design rockets from stages, choosing engines (7 original models across kerosene, methane and
-  hydrogen, plus your real company's own engines), engine counts and propellant; delta-v,
+  hydrogen that you research, 5 you can buy from Corvane, plus your real company's own engines), engine counts and propellant; delta-v,
   thrust-to-weight, cost and payload update live
 - **Launch planner**: pick a site, rocket, target orbit (altitude up to 20,000 km and inclination, with presets for
   lowest, 51.6°, polar and sun-synchronous, 400 to 8,000 km) and payload, and up to 60 satellites per flight
