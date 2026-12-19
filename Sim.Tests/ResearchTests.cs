@@ -198,11 +198,11 @@ namespace SpaceCompany.Tests
             var maker = new Company("Sat Co", Cash(50), CompanyFocus.SatelliteManufacturer);
             var op = new Company("Op Co", Cash(50), CompanyFocus.SatelliteOperator);
             var eo = new Company("Eye Co", Cash(50), CompanyFocus.EarthObservation);
-            double comms = SatelliteEconomics.MonthlyRevenueMillions(PayloadKind.Communications, 400);
             double imaging = SatelliteEconomics.MonthlyRevenueMillions(PayloadKind.EarthImaging, 400);
-            Assert.That(maker.SatelliteIncomeMillions(PayloadKind.Communications, 400),
-                Is.EqualTo(comms * SatelliteEconomics.RentedGroundShare).Within(1e-9));
-            Assert.That(op.SatelliteIncomeMillions(PayloadKind.Communications, 400), Is.EqualTo(comms * 1.25).Within(1e-9));
+            // Communications satellites earn through the network; strengths and ground stations scale what they earn there.
+            Assert.That(op.SatelliteIncomeMillions(PayloadKind.Communications, 400), Is.EqualTo(0));
+            Assert.That(maker.CommsIncomeMultiplier, Is.EqualTo(SatelliteEconomics.RentedGroundShare).Within(1e-9));
+            Assert.That(op.CommsIncomeMultiplier, Is.EqualTo(1.25).Within(1e-9));
             Assert.That(eo.SatelliteIncomeMillions(PayloadKind.EarthImaging, 400), Is.EqualTo(imaging * 1.25).Within(1e-9));
             Assert.That(op.SatelliteIncomeMillions(PayloadKind.TestMass, 400), Is.EqualTo(0));
         }

@@ -97,17 +97,18 @@ namespace SpaceCompany.Core.Market
             new BuildJob { Type = "Science satellite", Kind = PayloadKind.EarthImaging, MinKg = 100, MaxKg = 1_500, Clients = new[] { ClientKind.Science, ClientKind.Government } },
         };
 
+        // Monthly fees in millions. A client service ties up a satellite's capacity for a year or more, so it pays well.
         private static readonly (string name, PayloadKind kind, ClientKind[] clients, double minFee, double maxFee)[] ServiceJobs =
         {
-            ("Maritime broadband", PayloadKind.Communications, new[] { ClientKind.Company }, 0.15, 0.5),
-            ("Rural internet backhaul", PayloadKind.Communications, new[] { ClientKind.Company, ClientKind.Government }, 0.12, 0.45),
-            ("In-flight connectivity", PayloadKind.Communications, new[] { ClientKind.Company }, 0.2, 0.6),
-            ("Sensor data relay", PayloadKind.Communications, new[] { ClientKind.Company, ClientKind.Science }, 0.06, 0.2),
-            ("Emergency communications", PayloadKind.Communications, new[] { ClientKind.Government, ClientKind.Defence }, 0.12, 0.4),
-            ("Crop monitoring imagery", PayloadKind.EarthImaging, new[] { ClientKind.Company, ClientKind.Government }, 0.08, 0.3),
-            ("Disaster response imagery", PayloadKind.EarthImaging, new[] { ClientKind.Government }, 0.1, 0.35),
-            ("Forest and land survey", PayloadKind.EarthImaging, new[] { ClientKind.Government, ClientKind.Science }, 0.06, 0.25),
-            ("Port and shipping monitoring", PayloadKind.EarthImaging, new[] { ClientKind.Company, ClientKind.Defence }, 0.1, 0.35),
+            ("Maritime broadband", PayloadKind.Communications, new[] { ClientKind.Company }, 0.35, 1.1),
+            ("Rural internet backhaul", PayloadKind.Communications, new[] { ClientKind.Company, ClientKind.Government }, 0.3, 0.9),
+            ("In-flight connectivity", PayloadKind.Communications, new[] { ClientKind.Company }, 0.4, 1.3),
+            ("Sensor data relay", PayloadKind.Communications, new[] { ClientKind.Company, ClientKind.Science }, 0.15, 0.45),
+            ("Emergency communications", PayloadKind.Communications, new[] { ClientKind.Government, ClientKind.Defence }, 0.3, 0.9),
+            ("Crop monitoring imagery", PayloadKind.EarthImaging, new[] { ClientKind.Company, ClientKind.Government }, 0.2, 0.65),
+            ("Disaster response imagery", PayloadKind.EarthImaging, new[] { ClientKind.Government }, 0.25, 0.75),
+            ("Forest and land survey", PayloadKind.EarthImaging, new[] { ClientKind.Government, ClientKind.Science }, 0.15, 0.55),
+            ("Port and shipping monitoring", PayloadKind.EarthImaging, new[] { ClientKind.Company, ClientKind.Defence }, 0.25, 0.75),
         };
 
         /// <summary>A new contract of any type.</summary>

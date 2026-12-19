@@ -36,7 +36,7 @@ namespace SpaceCompany.Core.Finance
         public double UsefulLifeYears { get; }
 
         /// <summary>Service income while in use (satellites sell capacity). Zero for most assets.</summary>
-        public double MonthlyRevenueMillions { get; }
+        public double MonthlyRevenueMillions { get; internal set; }
 
         public double AccumulatedDepreciation { get; internal set; }
         public double BookValue => System.Math.Max(0, CostMillions - AccumulatedDepreciation);

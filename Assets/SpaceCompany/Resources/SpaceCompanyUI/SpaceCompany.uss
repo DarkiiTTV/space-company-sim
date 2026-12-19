@@ -1733,3 +1733,45 @@
 .sc-root Label.menu-music-label { font-size: 14px; color: rgb(200, 210, 228); }
 .menu-music--off .menu-music-icon { opacity: 0.45; }
 .menu-music--off Label.menu-music-label { color: rgb(140, 150, 168); }
+
+/* Network: your constellation, prices and regions, and the rival networks */
+.network { width: 1120px; }
+.network-content { max-height: 640px; }
+
+.net-shell {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 10px;
+    margin-bottom: 4px;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.035);
+}
+.sc-root Label.net-shell-count { min-width: 120px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.net-shell-orbit { min-width: 200px; color: rgb(220, 226, 236); }
+.sc-root Label.net-shell-note { flex-grow: 1; flex-shrink: 1; }
+.sc-root Label.net-shell-cap { -unity-text-align: middle-right; color: rgb(150, 161, 180); }
+
+.net-prices { flex-direction: row; align-items: center; margin-bottom: 4px; }
+.sc-root Label.net-price-name { -unity-font-style: bold; color: rgb(220, 226, 236); margin-right: 8px; }
+.sc-root Label.net-price-value { margin: 0 6px; color: rgb(200, 208, 222); }
+.unity-button.net-step { min-width: 26px; padding-left: 4px; padding-right: 4px; -unity-text-align: middle-center; }
+
+.net-table { margin-top: 2px; }
+.net-col-0 { flex-grow: 2.1; }
+.net-col-1 { flex-grow: 1.05; }
+.net-col-2 { flex-grow: 1; }
+.net-col-3 { flex-grow: 1; }
+.net-col-4 { flex-grow: 1; }
+.net-col-5 { flex-grow: 1.55; }
+.net-col-6 { flex-grow: 1.7; }
+.net-col-7 { flex-grow: 1.25; padding-right: 0; }
+.co-row--head Label.net-col-1, .co-row--head Label.net-col-2, .co-row--head Label.net-col-3,
+.co-row--head Label.net-col-4, .co-row--head Label.net-col-5 { -unity-text-align: middle-right; }
+.co-row--head Label.net-col-7 { -unity-text-align: middle-right; }
+
+.sc-root Label.net-sub { font-size: 11px; -unity-text-align: middle-right; }
+.net-price-cell { flex-direction: row; align-items: center; justify-content: flex-end; }
+.net-price-stack { margin: 0 4px; min-width: 56px; }
+.sc-root Label.net-rival-cell { font-size: 12px; color: rgb(200, 208, 222); white-space: normal; }
+.net-action { flex-direction: row; justify-content: flex-end; align-items: center; }
+.sc-root Label.net-rival { margin: 2px 0; }

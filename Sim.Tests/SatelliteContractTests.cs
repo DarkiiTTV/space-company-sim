@@ -42,7 +42,7 @@ namespace SpaceCompany.Tests
             foreach (var c in all.Where(c => c.Type == ContractType.Service))
             {
                 Assert.That(c.ServiceMonths, Is.InRange(12, 36));
-                Assert.That(c.BudgetMillions, Is.InRange(0.05, 0.7), "a monthly fee");
+                Assert.That(c.BudgetMillions, Is.InRange(0.1, 1.5), "a monthly fee");
             }
         }
 

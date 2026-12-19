@@ -216,21 +216,23 @@ namespace SpaceCompany.Tests
         {
             var books = new FinancialStart { CashMillions = 200 }.Create(Company.DefaultStartUtc);
             var company = new Company("Test Co", books, CompanyFocus.SatelliteOperator,
-                new[] { Tech.CubeSats, Tech.SmallBus, Tech.MediumBus, Tech.GroundStations, Tech.Comms }, ResearchTeam.None);
+                new[] { Tech.CubeSats, Tech.SmallBus, Tech.MediumBus, Tech.GroundStations, Tech.Imaging }, ResearchTeam.None);
             var bp = RocketBlueprint.Pathfinder();
             var site = LaunchSiteCatalog.All.First(s => s.Id == "cape-canaveral");
             var launchTime = new DateTime(2027, 1, 10, 0, 0, 0, DateTimeKind.Utc);
             var plan = LaunchPlanner.Plan(site, bp.ToDesign(), 2_000, new LaunchTarget("LEO", 400_000, 30), launchTime);
-            double total = company.LaunchTotalMillions(bp.CostMillions, PayloadKind.Communications, 2_000);
-            Assert.That(total, Is.EqualTo(bp.CostMillions + 2 + 18).Within(1e-9));
+            double total = company.LaunchTotalMillions(bp.CostMillions, PayloadKind.EarthImaging, 2_000);
+            Assert.That(total, Is.EqualTo(bp.CostMillions + 2.5 + 22).Within(1e-9));
 
-            var record = company.RecordLaunch(plan, bp.Name, "Sat-1", bp.CostMillions, PayloadKind.Communications);
+            var record = company.RecordLaunch(plan, bp.Name, "Sat-1", bp.CostMillions, PayloadKind.EarthImaging);
             Assert.That(record.CostMillions, Is.EqualTo(total).Within(1e-9));
             Assert.That(company.FundsMillions, Is.EqualTo(200 - total).Within(1e-9));
             var asset = company.Finances.Assets.Single();
             Assert.That(asset.Kind, Is.EqualTo(AssetKind.Satellite));
-            // 0.35 per tonne per month, +25% for an operator, full share with its own ground stations.
-            Assert.That(asset.MonthlyRevenueMillions, Is.EqualTo(0.7 * 1.25).Within(1e-9));
+            // 0.45 per tonne per month, full share with its own ground stations.
+            Assert.That(asset.MonthlyRevenueMillions, Is.EqualTo(0.9).Within(1e-9));
+            Assert.That(company.Satellites.Single().AltitudeKm, Is.EqualTo(400).Within(1e-9));
+            Assert.That(company.Satellites.Single().InclinationDeg, Is.EqualTo(30).Within(1e-9));
 
             double premium = company.Finances.MarketPremiumMillions;
             Assert.That(premium, Is.EqualTo(CompanyFinances.TrackRecordPerLaunchMillions));

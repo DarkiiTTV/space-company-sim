@@ -4,6 +4,7 @@ using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Market;
+using SpaceCompany.Core.Network;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.World;
 using UnityEngine;
@@ -19,7 +20,9 @@ namespace SpaceCompany.Runtime.UI
     public sealed class LaunchPanel : HudPart
     {
         private const float MinAltitudeKm = 200;
-        private const float MaxAltitudeKm = 2_000;
+        /// <summary>Medium orbits reach up to here; geostationary slots are not offered yet.</summary>
+        private const float MaxAltitudeKm = 20_000;
+        private const int MaxBatch = 60;
 
         private readonly Label _subtitle;
         private readonly VisualElement _noSite;
@@ -27,12 +30,13 @@ namespace SpaceCompany.Runtime.UI
         private readonly DropdownField _rocket;
         private readonly Label _rocketCost, _rocketHint;
         private readonly DropdownField _payloadKind;
-        private readonly Slider _altitude, _inclination, _mass;
-        private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload;
+        private readonly Slider _altitude, _inclination, _mass, _countSlider;
+        private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload, _countValue, _countHint, _orbitHint;
+        private readonly VisualElement _countRow;
         private readonly TextField _payloadName;
         private readonly Label _deltaV, _heading, _climb, _period, _satellite, _cost, _odds, _verdict;
         private readonly Button _launch;
-        private readonly VisualElement _presets;
+        private readonly VisualElement _presets, _altitudePresets;
         private readonly Label _contractNote;
 
         private static readonly PayloadKind[] Kinds = { PayloadKind.TestMass, PayloadKind.Communications, PayloadKind.EarthImaging };
@@ -43,6 +47,7 @@ namespace SpaceCompany.Runtime.UI
         private float _altitudeKm = 400;
         private float _inclinationDeg;
         private float _payloadTonnes = 1;
+        private int _count = 1;
         private int _payloadCounter = 1;
         private string _autoName = "";
         private LaunchSite _lastSite;
@@ -97,10 +102,22 @@ namespace SpaceCompany.Runtime.UI
             _form.Add(presets);
 
             var altitudeRow = Ui.Field(_form, "Altitude");
-            _altitude = Ui.Slider(MinAltitudeKm, MaxAltitudeKm, _altitudeKm, e => _altitudeKm = Mathf.Round(e.newValue / 10) * 10);
+            // A log scale: low orbits get most of the track, and medium orbits still fit.
+            _altitude = Ui.Slider(Mathf.Log10(MinAltitudeKm), Mathf.Log10(MaxAltitudeKm), Mathf.Log10(_altitudeKm),
+                e => _altitudeKm = NiceAltitude(Mathf.Pow(10, e.newValue)));
             altitudeRow.Add(_altitude);
             _altitudeValue = Ui.Label("", "value-label");
             altitudeRow.Add(_altitudeValue);
+
+            var altitudePresets = Ui.Row("presets");
+            _altitudePresets = altitudePresets;
+            altitudePresets.Add(Ui.Button("400 km", () => _altitudeKm = 400, "btn--small"));
+            altitudePresets.Add(Ui.Button("550 km", () => _altitudeKm = 550, "btn--small"));
+            altitudePresets.Add(Ui.Button("1,200 km", () => _altitudeKm = 1_200, "btn--small"));
+            altitudePresets.Add(Ui.Button("Medium 8,000 km", () => _altitudeKm = 8_000, "btn--small"));
+            _form.Add(altitudePresets);
+            _orbitHint = Ui.Label("", "muted", "hint");
+            _form.Add(_orbitHint);
 
             var inclinationRow = Ui.Field(_form, "Inclination");
             _inclination = Ui.Slider(0, 180, 0, e => _inclinationDeg = Mathf.Round(e.newValue * 10) / 10);
@@ -134,7 +151,15 @@ namespace SpaceCompany.Runtime.UI
             _payloadName = Ui.TextField(40);
             nameRow.Add(_payloadName);
 
-            var massRow = Ui.Field(_form, "Mass");
+            _countRow = Ui.Field(_form, "How many");
+            _countSlider = Ui.Slider(1, MaxBatch, _count, e => _count = Mathf.Clamp(Mathf.RoundToInt(e.newValue), 1, MaxBatch));
+            _countRow.Add(_countSlider);
+            _countValue = Ui.Label("", "value-label");
+            _countRow.Add(_countValue);
+            _countHint = Ui.Label("", "muted", "hint");
+            _form.Add(_countHint);
+
+            var massRow = Ui.Field(_form, "Mass each");
             _mass = Ui.Slider(0.01f, 10f, _payloadTonnes, e => _payloadTonnes = Mathf.Round(e.newValue * 100) / 100);
             massRow.Add(_mass);
             _massValue = Ui.Label("", "value-label");
@@ -147,7 +172,7 @@ namespace SpaceCompany.Runtime.UI
             _heading = Ui.Stat(summary, "Launch heading");
             _climb = Ui.Stat(summary, "Climb to orbit");
             _period = Ui.Stat(summary, "Orbit period");
-            _satellite = Ui.Stat(summary, "Satellite build / income");
+            _satellite = Ui.Stat(summary, "Satellites build / income");
             _cost = Ui.Stat(summary, "Total cost / cash after");
             _odds = Ui.Stat(summary, "Chance of reaching orbit");
             _verdict = Ui.Label("", "verdict");
@@ -162,6 +187,18 @@ namespace SpaceCompany.Runtime.UI
 
             Visible = false;
         }
+
+        /// <summary>Rounds a slider altitude to steps that read well: 10 km low down, 100 km in medium orbits.</summary>
+        private static float NiceAltitude(float km)
+        {
+            float step = km < 1_000 ? 10 : km < 5_000 ? 50 : 100;
+            return Mathf.Clamp(Mathf.Round(km / step) * step, MinAltitudeKm, MaxAltitudeKm);
+        }
+
+        /// <summary>Several satellites can share a flight; test masses and clients' satellites fly alone.</summary>
+        private bool BatchAllowed => _contract == null && (_kind == PayloadKind.Communications || _kind == PayloadKind.EarthImaging);
+
+        private int CountNow => BatchAllowed ? _count : 1;
 
         private float MinInclination => _lastSite == null ? 0 : Mathf.Ceil((float)_lastSite.MinimumInclinationDeg * 10) / 10;
 
@@ -277,6 +314,7 @@ namespace SpaceCompany.Runtime.UI
                 _inclination.SetEnabled(free);
                 _mass.SetEnabled(free);
                 _presets.SetEnabled(free);
+                _altitudePresets.SetEnabled(free);
                 _payloadName.SetEnabled(free);
             }
             if (_contract != null)
@@ -287,20 +325,30 @@ namespace SpaceCompany.Runtime.UI
             Ui.Show(_contractNote, _contract != null);
 
             if (free) _inclinationDeg = Mathf.Clamp(_inclinationDeg, MinInclination, 180);
-            _altitude.SetValueWithoutNotify(_altitudeKm);
+            _altitude.SetValueWithoutNotify(Mathf.Log10(Mathf.Clamp(_altitudeKm, MinAltitudeKm, MaxAltitudeKm)));
             _inclination.SetValueWithoutNotify(_inclinationDeg);
             Ui.SetText(_altitudeValue, $"{_altitudeKm:N0} km");
             Ui.SetText(_inclinationValue, $"{_inclinationDeg:F1}\u00b0");
+            RefreshOrbitHint();
+
+            bool batch = BatchAllowed;
+            Ui.Show(_countRow, batch);
+            Ui.Show(_countHint, batch);
+            int count = CountNow;
+            _countSlider.SetValueWithoutNotify(_count);
+            Ui.SetText(_countValue, count.ToString());
 
             Recalculate(site, bp);
 
-            float massMax = Mathf.Max(0.1f, (float)(_maxPayloadKg / 1000 * 1.25));
+            // The mass slider is for each satellite; together they must fit on the rocket.
+            float massMax = Mathf.Max(0.01f, (float)(_maxPayloadKg / 1000 * 1.25 / count));
             if (_contract != null) massMax = Mathf.Max(massMax, _payloadTonnes);
             if (!Mathf.Approximately(_mass.highValue, massMax)) _mass.highValue = massMax;
             if (_contract == null) _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
             _mass.SetValueWithoutNotify(_payloadTonnes);
-            Ui.SetText(_massValue, $"{_payloadTonnes:N2} t");
+            Ui.SetText(_massValue, count > 1 ? $"{_payloadTonnes:N2} t  ({_payloadTonnes * count:N1} t in all)" : $"{_payloadTonnes:N2} t");
             Ui.SetText(_maxPayload, $"This rocket can lift up to {Format.Tonnes(_maxPayloadKg)} to this orbit.");
+            if (batch) RefreshCountHint(count);
 
             RefreshSummary(bp);
         }
@@ -332,7 +380,7 @@ namespace SpaceCompany.Runtime.UI
         private void Recalculate(LaunchSite site, RocketBlueprint bp)
         {
             // Re-plan a few times a second: the orbit's orientation moves with the clock.
-            string key = $"{site.Id}|{Estimates.Signature(bp)}|{_altitudeKm}|{_inclinationDeg}|{_payloadTonnes}|{(int)(Time.unscaledTime * 4)}";
+            string key = $"{site.Id}|{Estimates.Signature(bp)}|{_altitudeKm}|{_inclinationDeg}|{_payloadTonnes}|{CountNow}|{(int)(Time.unscaledTime * 4)}";
             if (key == _planKey) return;
             _planKey = key;
 
@@ -351,7 +399,7 @@ namespace SpaceCompany.Runtime.UI
             }
 
             var target = new LaunchTarget("Target", _altitudeKm * 1000.0, _inclinationDeg);
-            _plan = Game.PlanLaunch(site, bp, _payloadTonnes * 1000.0, target);
+            _plan = Game.PlanLaunch(site, bp, _payloadTonnes * 1000.0 * CountNow, target);
             _maxPayloadKg = _plan.Ascent.Reachable ? PayloadCalculator.MaxPayloadKg(_plan.Rocket, _plan.Ascent.DeltaVMps) : 0;
         }
 
@@ -367,19 +415,22 @@ namespace SpaceCompany.Runtime.UI
         {
             var company = Game.Company;
             var kind = PayloadKindNow;
-            double payloadKg = _payloadTonnes * 1000.0;
-            double total = company.LaunchTotalMillions(bp.CostMillions, kind, payloadKg);
+            int count = CountNow;
+            double eachKg = _payloadTonnes * 1000.0;
+            double total = company.LaunchTotalMillions(bp.CostMillions, kind, eachKg * count, count);
             bool affordable = company.CanAfford(total);
-            string payloadProblem = company.PayloadProblem(kind, payloadKg);
-            double income = company.SatelliteIncomeMillions(kind, payloadKg);
+            string payloadProblem = company.PayloadProblem(kind, eachKg);
+            double income = company.SatelliteIncomeMillions(kind, eachKg) * count;
             if (_contract != null)
             {
                 Ui.SetText(_satellite, $"client's / {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} on arrival");
             }
             else
             {
-                Ui.SetText(_satellite, $"{Format.Money(company.SatelliteCostMillions(kind, payloadKg))} / " +
-                    (income > 0 ? $"{Format.Money(income)} a month" : "no income"));
+                string build = Format.Money(company.PayloadCostMillions(kind, eachKg * count, count));
+                string earns = kind == PayloadKind.Communications ? "sells through your Network"
+                    : income > 0 ? $"{Format.Money(income)} a month" : "no income";
+                Ui.SetText(_satellite, $"{build} / {earns}");
             }
             Ui.SetText(_cost, $"{Format.Money(total)} / {Format.Money(Game.Company.FundsMillions - total)}");
             Ui.SetClass(_cost, "warn", !affordable);
@@ -439,6 +490,35 @@ namespace SpaceCompany.Runtime.UI
             if (_launch.enabledSelf != canLaunch) _launch.SetEnabled(canLaunch);
         }
 
+        /// <summary>What the chosen altitude means for a network: how wide each satellite sees, and how fast it answers.</summary>
+        private void RefreshOrbitHint()
+        {
+            string hint = "";
+            if (_contract == null && _kind == PayloadKind.Communications)
+            {
+                double reach = Coverage.FootprintDeg(_altitudeKm, NetworkProduct.Broadband) * 111;
+                string orbit = _altitudeKm <= Coverage.LowOrbitMaxKm ? "Low orbit: fast answers, but each satellite sees a small patch"
+                    : "Medium orbit: each satellite sees far, answers a little slower";
+                hint = $"{orbit}, about {reach:N0} km around it. Higher orbits cost more \u0394v. " +
+                       $"Inclination sets how far north and south it reaches: up to {Mathf.Min(_inclinationDeg, 180 - _inclinationDeg):0}\u00b0 plus its reach.";
+            }
+            Ui.SetText(_orbitHint, hint);
+            Ui.Show(_orbitHint, hint.Length > 0);
+        }
+
+        private void RefreshCountHint(int count)
+        {
+            var company = Game.Company;
+            double eachKg = _payloadTonnes * 1000.0;
+            double single = company.SatelliteCostMillions(_kind, eachKg);
+            double batch = count > 1 ? company.PayloadCostMillions(_kind, eachKg * count, count) / count : single;
+            string saving = count > 1 ? $" Built together they cost {Format.Money(batch)} each instead of {Format.Money(single)}." : "";
+            string what = _kind == PayloadKind.Communications
+                ? "More satellites in a shell give better coverage and more capacity for your network."
+                : "Each imaging satellite sells pictures and data on its own.";
+            Ui.SetText(_countHint, what + saving);
+        }
+
         private void SetPlanStats(LaunchPlan plan)
         {
             if (plan == null || !plan.Ascent.Reachable)
@@ -461,16 +541,17 @@ namespace SpaceCompany.Runtime.UI
             var bp = CurrentRocket();
             var company = Game.Company;
             var kind = PayloadKindNow;
-            if (bp == null || company.PayloadProblem(kind, _plan.PayloadKg) != null) return;
+            int count = CountNow;
+            if (bp == null || company.PayloadProblem(kind, _plan.PayloadKg / count) != null) return;
             if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
             if (!bp.IsHired && OwnLaunchProblem(bp) != null) return;
             if (_contract != null && bp.IsHired) return;
-            if (!company.CanAfford(company.LaunchTotalMillions(bp.CostMillions, kind, _plan.PayloadKg))) return;
+            if (!company.CanAfford(company.LaunchTotalMillions(bp.CostMillions, kind, _plan.PayloadKg, count))) return;
             string name = _payloadName.value.Trim();
             if (name.Length == 0) return;
 
             var contract = _contract;
-            Game.Launch(_plan, bp, name, kind, contract);
+            Game.Launch(_plan, bp, name, kind, contract, count);
             if (contract == null) _payloadCounter++;
             _contract = null;
             _autoName = AutoName();

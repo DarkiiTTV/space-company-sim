@@ -237,15 +237,17 @@ namespace SpaceCompany.Runtime
 
         /// <summary>Pays for and starts a launch. The payload appears in orbit when the ascent finishes.</summary>
         /// <param name="contract">A won launch contract this flight carries, or null for the company's own payload.</param>
+        /// <param name="count">How many of the company's own satellites share the flight (the plan's payload is their total mass).</param>
         public AscentView Launch(LaunchPlan plan, RocketBlueprint blueprint, string payloadName, PayloadKind kind,
-            ClientContract contract = null)
+            ClientContract contract = null, int count = 1)
         {
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
             plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));
             if (contract != null) kind = PayloadKind.Customer;
+            if (kind == PayloadKind.TestMass || kind == PayloadKind.Customer || count < 1) count = 1;
             // The dice are rolled now; the rocket is lost on screen when it gets that far.
             var outcome = Company.RollLaunch(blueprint);
-            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired, outcome);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired, outcome, count);
             if (contract != null)
             {
                 if (outcome.Succeeded) Market.CompletePlayerContract(contract, Clock.NowUtc);
@@ -255,8 +257,11 @@ namespace SpaceCompany.Runtime
             {
                 Market?.RecordOwnLaunch(outcome.Succeeded);
             }
+            // New satellites change what the network can carry; the network panel shows it at once.
+            if (kind == PayloadKind.Communications && outcome.Succeeded) Market?.RecomputeNetwork();
             string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
-            var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot, outcome);
+            string shownName = count > 1 ? $"{payloadName} (×{count})" : payloadName;
+            var view = AscentView.Create(plan, flightName, shownName, _satellitesRoot, outcome);
             _ascents.Add(view);
             _ascentOwners[view] = contract != null ? contract.ClientName : Company.Name;
 

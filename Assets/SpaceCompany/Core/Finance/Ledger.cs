@@ -8,6 +8,8 @@ namespace SpaceCompany.Core.Finance
         // Revenue
         LaunchServices,
         SatelliteServices,
+        /// <summary>Subscribers to the company's own connectivity network.</summary>
+        NetworkSubscriptions,
         ContractRevenue,
         ExistingBusinessRevenue,
 
@@ -17,6 +19,8 @@ namespace SpaceCompany.Core.Finance
         LaunchCosts,
         /// <summary>Building satellites for clients.</summary>
         SatelliteBuilds,
+        /// <summary>Running the company's own network: licences, gateways, customer support and user terminals.</summary>
+        NetworkOperations,
         Research,
         Depreciation,
         Interest,
@@ -50,6 +54,7 @@ namespace SpaceCompany.Core.Finance
             {
                 case LedgerCategory.LaunchServices:
                 case LedgerCategory.SatelliteServices:
+                case LedgerCategory.NetworkSubscriptions:
                 case LedgerCategory.ContractRevenue:
                 case LedgerCategory.ExistingBusinessRevenue:
                     return LedgerKind.Revenue;
@@ -91,12 +96,14 @@ namespace SpaceCompany.Core.Finance
             {
                 case LedgerCategory.LaunchServices: return "Launch services";
                 case LedgerCategory.SatelliteServices: return "Satellite services";
+                case LedgerCategory.NetworkSubscriptions: return "Network subscriptions";
                 case LedgerCategory.ContractRevenue: return "Contracts";
                 case LedgerCategory.ExistingBusinessRevenue: return "Other business";
                 case LedgerCategory.StaffAndFacilities: return "Staff and facilities";
                 case LedgerCategory.ExistingBusinessCosts: return "Other business costs";
                 case LedgerCategory.LaunchCosts: return "Launch costs";
                 case LedgerCategory.SatelliteBuilds: return "Satellite builds";
+                case LedgerCategory.NetworkOperations: return "Network operations";
                 case LedgerCategory.Research: return "Research and development";
                 case LedgerCategory.Depreciation: return "Depreciation";
                 case LedgerCategory.Interest: return "Interest";

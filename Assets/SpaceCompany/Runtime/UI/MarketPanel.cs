@@ -104,7 +104,7 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_slotsValue, $"{used} of {slots}");
             _slotsFill.style.width = Length.Percent(slots <= 0 ? 0 : Math.Min(100f, 100f * used / slots));
             Ui.SetClass(_slotsFill, "standing-fill--full", used >= slots);
-            Ui.SetText(_slotsNote, used >= slots ? "Full: add consoles to mission control." : "Bids count too; a long-term deal counts once.");
+            Ui.SetText(_slotsNote, used >= slots ? "Full: add consoles to mission control." : "Bids count, services don't; a long-term deal counts once.");
 
             var launches = Game.Company.Launches;
             int failures = launches.Count(l => !l.Success);

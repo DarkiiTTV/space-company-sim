@@ -67,7 +67,20 @@ namespace SpaceCompany.Tests
             Assert.That(ascent.Reachable, Is.True);
             Assert.That(ascent.LaunchAzimuthDeg, Is.EqualTo(90).Within(1e-9));
             Assert.That(ascent.RotationBonusMps, Is.EqualTo(465.1).Within(0.2));
-            Assert.That(ascent.DeltaVMps, Is.EqualTo(Earth.CircularSpeed(300_000) - 465.1).Within(0.2));
+            // Up to the 250 km parking orbit with the Earth's help, then two burns up to 300 km.
+            Assert.That(ascent.DeltaVMps, Is.EqualTo(Earth.CircularSpeed(250_000) - 465.1 + LaunchBudget.HohmannDeltaV(250_000, 300_000)).Within(0.2));
+        }
+
+        [Test]
+        public void HigherOrbitsCostMoreDeltaV()
+        {
+            double low = LaunchBudget.ToCircularOrbit(28.5, 400_000, 53).DeltaVMps;
+            double mid = LaunchBudget.ToCircularOrbit(28.5, 1_200_000, 53).DeltaVMps;
+            double meo = LaunchBudget.ToCircularOrbit(28.5, 8_000_000, 53).DeltaVMps;
+            Assert.That(mid, Is.GreaterThan(low + 300));
+            Assert.That(meo, Is.GreaterThan(mid + 1_000));
+            // A Hohmann transfer from 250 km to geostationary altitude is about 3.9 km/s.
+            Assert.That(LaunchBudget.HohmannDeltaV(250_000, 35_786_000), Is.EqualTo(3_900).Within(80));
         }
 
         [Test]

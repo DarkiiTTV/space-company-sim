@@ -5,6 +5,7 @@ using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
+using SpaceCompany.Core.Network;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
 using SpaceCompany.Core.World;
@@ -37,6 +38,12 @@ namespace SpaceCompany.Core.Market
 
         /// <summary>Reputation from which clients start offering long-term deals.</summary>
         public const double SeriesMinReputation = 60;
+
+        /// <summary>Each satellite service the player runs adds this much reputation a month, up to <see cref="ServiceReputationCap"/>.</summary>
+        public const double ReputationPerServiceMonth = 0.25, ServiceReputationCap = 1;
+
+        /// <summary>Closing a region with customers in it costs this much reputation.</summary>
+        public const double ReputationForAbandonedRegion = 3;
 
         /// <summary>Most long-term offers waiting for an answer at once.</summary>
         public const int MaxOffers = 2;
@@ -84,6 +91,7 @@ namespace SpaceCompany.Core.Market
             {
                 // Start with a board that's already busy, closing at different times.
                 for (int i = 0; i < 6; i++) Post(startUtc.AddDays(-_random.Next(0, 18)));
+                Network = CreateNetwork(startUtc);
             }
             _nextPostUtc = startUtc.AddDays(NextGapDays());
             Version++;
@@ -93,7 +101,7 @@ namespace SpaceCompany.Core.Market
         internal static ContractMarket Restore(Company player, int seed, IEnumerable<RivalCompany> rivals, DateTime nowUtc,
             double playerReputation, int playerContractsWon, int nextId, DateTime nextPostUtc, DateTime nextMonthUtc,
             IEnumerable<ClientContract> open, IEnumerable<ClientContract> closed, IEnumerable<SeriesOffer> offers = null,
-            IEnumerable<Acquisition> acquisitions = null)
+            IEnumerable<Acquisition> acquisitions = null, ConnectivityMarket network = null)
         {
             var market = new ContractMarket(player, nowUtc, seed, rivals, playerReputation, postStartingContracts: false)
             {
@@ -116,6 +124,8 @@ namespace SpaceCompany.Core.Market
             {
                 if (o.Id >= market._nextId) market._nextId = o.Id + 1;
             }
+            // A game saved before networks existed starts them now.
+            market.Network = network ?? market.CreateNetwork(nowUtc);
             market.Changed(board: true);
             return market;
         }
@@ -165,6 +175,9 @@ namespace SpaceCompany.Core.Market
         public double PlayerReputation { get; private set; }
         public int PlayerContractsWon { get; private set; }
 
+        /// <summary>Satellite connectivity, region by region: the player's own network and the rivals'.</summary>
+        public ConnectivityMarket Network { get; private set; }
+
         /// <summary>Goes up whenever anything changes.</summary>
         public int Version { get; private set; }
 
@@ -184,6 +197,9 @@ namespace SpaceCompany.Core.Market
         /// <summary>The player bought a company.</summary>
         public event Action<Acquisition> Acquired;
 
+        /// <summary>A month of the player's network has been booked.</summary>
+        public event Action<NetworkMonth> NetworkMonthClosed;
+
         // ----- Player actions ---------------------------------------------------------------------
 
         /// <summary>Why the player can't bid this price, or null.</summary>
@@ -194,7 +210,7 @@ namespace SpaceCompany.Core.Market
             if (priceMillions > contract.BudgetMillions + 1e-9) return "The client won't pay more than its budget.";
             string capability = CapabilityProblem(contract);
             if (capability != null) return capability;
-            if (contract.PlayerBidMillions == null && PlayerCommitments >= PlayerContractSlots)
+            if (contract.Type != ContractType.Service && contract.PlayerBidMillions == null && PlayerCommitments >= PlayerContractSlots)
             {
                 return $"Mission control can handle {PlayerContractSlots} contract{(PlayerContractSlots == 1 ? "" : "s")} at a time, " +
                        "counting bids. Upgrade it in Facilities, or withdraw a bid.";
@@ -244,10 +260,14 @@ namespace SpaceCompany.Core.Market
             PlayerActive.Count(c => c.Type == ContractType.Service && c.SatelliteKind == kind) +
             _open.Count(c => c != except && c.Type == ContractType.Service && c.SatelliteKind == kind && c.PlayerBidMillions != null);
 
-        /// <summary>Contracts the player has won and not finished (a long-term deal counts once), plus open bids.</summary>
+        /// <summary>
+        /// Launches and builds the player has won and not finished (a long-term deal counts once), plus open bids on them.
+        /// Satellite services don't count: the satellites' capacity limits those.
+        /// </summary>
         public int PlayerCommitments =>
-            PlayerActive.Count(c => !c.IsSeries) + PlayerActive.Where(c => c.IsSeries).Select(c => c.SeriesId).Distinct().Count() +
-            _open.Count(c => c.PlayerBidMillions != null);
+            PlayerActive.Count(c => !c.IsSeries && c.Type != ContractType.Service) +
+            PlayerActive.Where(c => c.IsSeries).Select(c => c.SeriesId).Distinct().Count() +
+            _open.Count(c => c.PlayerBidMillions != null && c.Type != ContractType.Service);
 
         /// <summary>How many contracts mission control can handle at once.</summary>
         public int PlayerContractSlots => _player.Facilities.ContractSlots;
@@ -363,6 +383,114 @@ namespace SpaceCompany.Core.Market
             if (_offers.Remove(offer)) Changed(board: true);
         }
 
+        // ----- The player's network ---------------------------------------------------------------------
+
+        /// <summary>Why the player can't start selling in a region now, or null.</summary>
+        public string NetworkRegionProblem(string regionId)
+        {
+            var region = NetworkRegions.Get(regionId);
+            if (region == null) return "There is no such region.";
+            if (Network.Player.Offer(regionId).Open) return null;
+            if (!_player.Research.Knows(Tech.Comms)) return "Research Communications payloads to sell connectivity.";
+            if (_player.Facilities.WorkingLevel(FacilityKind.MissionControl) <= 0)
+                return "A network needs a working mission control. Build or repair it in Facilities.";
+            if (!_player.CanAfford(region.LicenceMillions))
+                return $"The licence costs {Money(region.LicenceMillions)} and you have {Money(_player.FundsMillions)}.";
+            return null;
+        }
+
+        /// <summary>Buys the licence for a region and starts selling there at its usual price.</summary>
+        public void OpenNetworkRegion(string regionId)
+        {
+            string problem = NetworkRegionProblem(regionId);
+            if (problem != null) throw new InvalidOperationException(problem);
+            var region = NetworkRegions.Get(regionId);
+            if (Network.Player.Offer(regionId).Open) return;
+            _player.Spend(region.LicenceMillions, LedgerCategory.NetworkOperations, $"Network licence: {region.Name}");
+            Network.OpenRegion(regionId, NowUtc);
+            RecomputeNetwork();
+            Changed(board: false);
+        }
+
+        /// <summary>Stops selling in a region. Its customers are lost, and walking out on them costs reputation.</summary>
+        public void CloseNetworkRegion(string regionId)
+        {
+            double lost = Network.CloseRegion(regionId);
+            if (lost >= 1) PlayerReputation = Math.Max(5, PlayerReputation - ReputationForAbandonedRegion);
+            RecomputeNetwork();
+            Changed(board: false);
+        }
+
+        public void SetNetworkPrice(string regionId, double priceUsd)
+        {
+            Network.SetPrice(regionId, priceUsd);
+            RecomputeNetwork();
+            Changed(board: false);
+        }
+
+        public void ChangeAllNetworkPrices(double share)
+        {
+            Network.ChangeAllPrices(share);
+            RecomputeNetwork();
+            Changed(board: false);
+        }
+
+        public void SetIotPrice(double priceUsd)
+        {
+            Network.SetIotPrice(priceUsd);
+            RecomputeNetwork();
+            Changed(board: false);
+        }
+
+        /// <summary>Works out the network's coverage, capacity and demand again (after a launch, a price change or a takeover).</summary>
+        public void RecomputeNetwork() => Network.Recompute(_player.NetworkSetup(NowUtc), PlayerReputation, RivalReputation);
+
+        private double RivalReputation(string id) => _rivals.FirstOrDefault(r => r.Id == id)?.Reputation ?? 60;
+
+        private void BookNetworkMonth(NetworkMonth month)
+        {
+            var books = _player.Finances;
+            var player = Network.Player;
+            if (month.BroadbandRevenueMillions > 0)
+                books.Earn(LedgerCategory.NetworkSubscriptions, month.BroadbandRevenueMillions, $"Broadband: {player.Subscribers:N0} subscribers");
+            if (month.IotRevenueMillions > 0)
+                books.Earn(LedgerCategory.NetworkSubscriptions, month.IotRevenueMillions, $"IoT: {player.IotDevices:N0} devices");
+            if (month.WholesaleRevenueMillions > 0)
+                books.Earn(LedgerCategory.SatelliteServices, month.WholesaleRevenueMillions, "Spare satellite capacity sold wholesale");
+            if (month.SupportMillions > 0) books.Spend(LedgerCategory.NetworkOperations, month.SupportMillions, "Customer support and billing");
+            if (month.TerminalsMillions > 0) books.Spend(LedgerCategory.NetworkOperations, month.TerminalsMillions, "User terminals for new customers");
+            if (month.GatewaysMillions > 0) books.Spend(LedgerCategory.NetworkOperations, month.GatewaysMillions, "Gateways and local offices");
+            PlayerReputation = Math.Max(5, Math.Min(99, PlayerReputation + month.ReputationChange));
+            NetworkMonthClosed?.Invoke(month);
+        }
+
+        /// <summary>
+        /// Starts the networks of the rivals in the game. Their books already count their networks as part of their business,
+        /// so that part moves out of their other business lines and is booked by the network from now on.
+        /// </summary>
+        private ConnectivityMarket CreateNetwork(DateTime startUtc)
+        {
+            var network = ConnectivityMarket.Create(_player.Name, _rivals.Select(r => (r.Id, r.Name)), startUtc);
+            foreach (var op in network.Rivals)
+            {
+                var books = _rivals.FirstOrDefault(r => r.Id == op.Id)?.Books;
+                if (books == null) continue;
+                var (revenue, costs) = network.RivalRunRate(op.Id);
+                Shrink(books, LedgerCategory.ExistingBusinessRevenue, revenue);
+                Shrink(books, LedgerCategory.ExistingBusinessCosts, costs);
+            }
+            return network;
+        }
+
+        private static void Shrink(CompanyFinances books, LedgerCategory category, double amount)
+        {
+            var items = books.Recurring.Where(r => r.Category == category && r.MonthlyMillions > 0).ToList();
+            double total = items.Sum(i => i.MonthlyMillions);
+            if (total <= 0 || amount <= 0) return;
+            double keep = Math.Max(0.1, 1 - amount / total);
+            foreach (var item in items) item.MonthlyMillions *= keep;
+        }
+
         // ----- Buying companies -----------------------------------------------------------------------
 
         /// <summary>What the player would pay for a company, in cash: its market value plus the takeover premium.</summary>
@@ -466,9 +594,23 @@ namespace SpaceCompany.Core.Market
                 deal.Rockets.Add(rocket);
             }
 
-            // Satellites in orbit, of every age; the oldest retire first.
+            // Satellites in orbit, of every age; the oldest retire first. A network's constellation comes with its customers.
+            bool hasNetwork = Network.RivalNetwork(rival.Id) != null;
+            foreach (var shell in Network.TakeOver(rival.Id, NowUtc))
+            {
+                for (int part = 0; part < 3; part++)
+                {
+                    int n = shell.Count / 3 + (part < shell.Count % 3 ? 1 : 0);
+                    if (n <= 0) continue;
+                    double ageYears = SatelliteEconomics.LifeYears * 0.7 * (part + 0.5) / 3;
+                    _player.RestoreSatellite(new OwnedSatellite($"{rival.Name} {shell.Describe()}", PayloadKind.Communications, shell.MassKg,
+                        NowUtc.AddDays(-ageYears * 365.25), n, shell.AltitudeKm, shell.InclinationDeg, shell.LongitudeDeg));
+                    deal.Satellites += n;
+                }
+            }
             foreach (var group in rival.Fleet)
             {
+                if (hasNetwork && group.Kind == PayloadKind.Communications) continue;
                 for (int i = 0; i < group.Count; i++)
                 {
                     double ageYears = SatelliteEconomics.LifeYears * 0.7 * (i + 0.5) / group.Count;
@@ -672,6 +814,15 @@ namespace SpaceCompany.Core.Market
                 }
             }
 
+            // Running client services builds the company's name.
+            int services = PlayerActive.Count(c => c.Type == ContractType.Service);
+            if (services > 0) PlayerReputation = Math.Min(99, PlayerReputation + Math.Min(ServiceReputationCap, services * ReputationPerServiceMonth));
+
+            // Every network runs a month: rivals launch and set prices, customers sign up or leave.
+            var networkMoney = new Dictionary<string, (double revenue, double costs)>();
+            var networkMonth = Network.Step(monthUtc, _player.NetworkSetup(monthUtc), PlayerReputation, RivalReputation, networkMoney);
+            BookNetworkMonth(networkMonth);
+
             // Satellites that reached the end of their life can't keep serving clients: drop the newest services first.
             foreach (var kind in new[] { PayloadKind.Communications, PayloadKind.EarthImaging })
             {
@@ -689,8 +840,13 @@ namespace SpaceCompany.Core.Market
             }
             foreach (var r in _rivals)
             {
-                // Close the month in its books, then bill this month's service clients.
+                // Close the month in its books, then bill this month's service clients and network subscribers.
                 r.Books.Advance(monthUtc);
+                if (networkMoney.TryGetValue(r.Id, out var network))
+                {
+                    if (network.revenue > 0) r.Books.Earn(LedgerCategory.NetworkSubscriptions, network.revenue, "Network subscribers");
+                    if (network.costs > 0) r.Books.Spend(LedgerCategory.NetworkOperations, network.costs, "Network operations");
+                }
                 foreach (var c in r.Services)
                 {
                     r.Books.Earn(LedgerCategory.SatelliteServices, c.PriceMillions, $"{c.PayloadName} for {c.ClientName}");

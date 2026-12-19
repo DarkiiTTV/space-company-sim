@@ -103,7 +103,7 @@ namespace SpaceCompany.Core.Buildings
                 case FacilityKind.RocketFactory: return "Builds your own rockets. Add lines and bays to build them for less, and a quality lab so they fail less.";
                 case FacilityKind.SatelliteFactory: return "Builds satellites, for yourself and for clients. Clean rooms let you work on more at once.";
                 case FacilityKind.ResearchLab: return "Where your research team works. Add computing for more science, project wings to run research side by side, and test labs to finish a field sooner.";
-                default: return "Runs your missions and client work. More consoles handle more contracts at once.";
+                default: return "Runs your missions, client work and network. More consoles handle more contracts at once; satellite services don't need a console.";
             }
         }
 
@@ -152,7 +152,7 @@ namespace SpaceCompany.Core.Buildings
                 case FacilityKind.RocketFactory: return built ? "Builds rockets at standard cost." : "Can't build rockets.";
                 case FacilityKind.SatelliteFactory: return built ? "Builds satellites at list price; 1 client build at a time." : "Satellites bought in at list price; no client builds.";
                 case FacilityKind.ResearchLab: return built ? "Science at 100%; one research project at a time." : "Science at 75% (the team works from offices); one project at a time.";
-                default: return built ? "2 contracts at a time." : "1 contract at a time.";
+                default: return built ? "3 contracts at a time." : "1 contract at a time.";
             }
         }
     }
@@ -208,6 +208,8 @@ namespace SpaceCompany.Core.Buildings
         public double PadTurnaround { get; internal set; } = 1;
         public double DealChance { get; internal set; } = 1;
         public double BidScore { get; internal set; } = 1;
+        public double NetworkQuality { get; internal set; }
+        public double SupportCost { get; internal set; } = 1;
     }
 
     /// <summary>Every module, by building.</summary>
@@ -243,6 +245,7 @@ namespace SpaceCompany.Core.Buildings
         public const string LaunchControl = "launch-control";
         public const string FlightDynamics = "flight-dynamics";
         public const string SalesOffice = "sales-office";
+        public const string NetworkCentre = "network-centre";
 
         private static List<ModuleSpec> Build()
         {
@@ -284,12 +287,17 @@ namespace SpaceCompany.Core.Buildings
             Add(SimulationCentre, L, "Simulation centre", "Guidance and operations research finishes 25% sooner.", 18, 3, 0.08).FasterBranch = TechBranch.Guidance;
             Add(PayloadLab, L, "Payload lab", "Satellite research finishes 25% sooner.", 18, 3, 0.08).FasterBranch = TechBranch.Satellites;
 
-            Add(Consoles, M, "Console row", "Two more contracts at a time.", 10, 2, 0.05, 4).ContractSlots = 2;
+            Add(Consoles, M, "Console row", "Three more contracts at a time.", 10, 2, 0.05, 4).ContractSlots = 3;
             Add(LaunchControl, M, "Launch control suite", "Pads are ready again 25% sooner after a launch.", 30, 4, 0.15).PadTurnaround = 0.75;
             Add(FlightDynamics, M, "Flight dynamics team", "Your rockets fail 15% less often.", 22, 3, 0.18).LaunchFailure = 0.85;
             var sales = Add(SalesOffice, M, "Sales office", "Your bids score 5% better, and long-term deals are offered 50% more often.", 15, 2, 0.1);
             sales.BidScore = 1.05;
             sales.DealChance = 1.5;
+            var noc = Add(NetworkCentre, M, "Network operations centre",
+                "Your network's customers rate it 8% better, and customer support costs 30% less.", 20, 3, 0.12);
+            noc.NetworkQuality = 0.08;
+            noc.SupportCost = 0.7;
+            noc.RequiresTech = Tech.Comms;
             return list;
         }
 
@@ -600,7 +608,21 @@ namespace SpaceCompany.Core.Buildings
         }
 
         /// <summary>Contracts (won or bid on) mission control can handle at once.</summary>
-        public int ContractSlots => Works(FacilityKind.MissionControl) ? 2 + Slots(FacilityKind.MissionControl, m => m.ContractSlots) : 1;
+        public int ContractSlots => Works(FacilityKind.MissionControl) ? 3 + Slots(FacilityKind.MissionControl, m => m.ContractSlots) : 1;
+
+        /// <summary>How much better customers rate the company's network (a network operations centre).</summary>
+        public double NetworkQualityBonus
+        {
+            get
+            {
+                double bonus = 0;
+                foreach (var (spec, strength) in Working(FacilityKind.MissionControl)) bonus += spec.NetworkQuality * strength;
+                return bonus;
+            }
+        }
+
+        /// <summary>Share of the network's customer support costs left after a network operations centre's savings.</summary>
+        public double NetworkSupportMultiplier => Product(FacilityKind.MissionControl, m => m.SupportCost);
 
         public double PadTurnaroundMultiplier => Product(FacilityKind.MissionControl, m => m.PadTurnaround);
 

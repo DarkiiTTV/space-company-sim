@@ -22,6 +22,7 @@ namespace SpaceCompany.Core.Graphics
         Save,
         Companies,
         Music,
+        Network,
     }
 
     /// <summary>
@@ -104,6 +105,8 @@ namespace SpaceCompany.Core.Graphics
                     return Stocks(p);
                 case UiIcon.Music:
                     return Notes(p);
+                case UiIcon.Network:
+                    return Antenna(p);
                 default:
                     return 1;
             }
@@ -122,6 +125,32 @@ namespace SpaceCompany.Core.Graphics
             double head = Polygon(p, new V2(0.82, 0.64), new V2(0.36, 0.5), new V2(0.7, 0.16)) - 0.03;
             double axis = Box(p, new V2(0, -0.8), 0.9, 0.065, 0.04);
             return Math.Min(Math.Min(line, head), axis);
+        }
+
+        private static double Antenna(V2 p)
+        {
+            // A mast with a beacon on top, sending radio waves out to both sides.
+            var top = new V2(0, 0.2);
+            double beacon = Circle(p - top, 0.14);
+            double mast = Polygon(p, new V2(-0.26, -0.86), new V2(0.26, -0.86), new V2(0.045, 0.1), new V2(-0.045, 0.1)) - 0.01;
+            double waves = 1;
+            foreach (double r in new[] { 0.38, 0.64 })
+            {
+                waves = Math.Min(waves, Arc(p, top, r, 0.62, 0.06, 0));
+                waves = Math.Min(waves, Arc(p, top, r, 0.62, 0.06, Math.PI));
+            }
+            return Math.Min(Math.Min(beacon, mast), waves);
+        }
+
+        /// <summary>A thick arc of a circle round <paramref name="centre"/>, spanning ±<paramref name="halfAngle"/> about <paramref name="direction"/>.</summary>
+        private static double Arc(V2 p, V2 centre, double radius, double halfAngle, double thickness, double direction)
+        {
+            var q = Rotate(p - centre, -direction);
+            double angle = Math.Atan2(q.Y, q.X);
+            if (Math.Abs(angle) <= halfAngle) return Math.Abs(q.Length - radius) - thickness;
+            var end1 = new V2(radius * Math.Cos(halfAngle), radius * Math.Sin(halfAngle));
+            var end2 = new V2(radius * Math.Cos(halfAngle), -radius * Math.Sin(halfAngle));
+            return Math.Min((q - end1).Length, (q - end2).Length) - thickness;
         }
 
         private static double Notes(V2 p)

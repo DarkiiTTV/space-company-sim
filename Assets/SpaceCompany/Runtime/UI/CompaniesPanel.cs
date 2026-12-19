@@ -321,7 +321,15 @@ namespace SpaceCompany.Runtime.UI
             }
             int contracts = rival.BacklogCount;
             if (contracts > 0) yield return $"{contracts} contract{(contracts == 1 ? "" : "s")} in hand (clients give you {ContractMarket.TakeoverGraceMonths} extra months).";
-            int satellites = rival.Fleet.Sum(f => f.Count);
+            // A rival with its own connectivity network hands over its constellation and customers; its other satellites come as they are.
+            var network = market.Network?.RivalNetwork(rival.Id);
+            if (network != null && network.Satellites > 0)
+            {
+                string iot = network.IotDevices >= 1 ? $" and {Format.Count(network.IotDevices)} IoT devices" : "";
+                yield return $"Its connectivity network: {network.Satellites:N0} satellites, {Format.Count(network.Subscribers)} subscribers{iot} " +
+                             $"in {network.OpenRegions} regions. The customers and licences become yours.";
+            }
+            int satellites = rival.Fleet.Where(f => network == null || f.Kind != PayloadKind.Communications).Sum(f => f.Count);
             if (satellites > 0) yield return $"{satellites} satellite{(satellites == 1 ? "" : "s")} in orbit.";
             double research = books.ResearchRunRate / 12;
             if (research > 0) yield return $"Its R&D programmes ({Format.Money(research)} a month), added to your budget.";

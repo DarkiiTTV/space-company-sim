@@ -7,6 +7,7 @@ using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Market;
+using SpaceCompany.Core.Network;
 using SpaceCompany.Core.Orbits;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
@@ -57,7 +58,7 @@ namespace SpaceCompany.Core.Save
     /// </summary>
     public static class SaveGame
     {
-        public const int FormatVersion = 1;
+        public const int FormatVersion = 2;
 
         // ----- Writing ---------------------------------------------------------------------------------
 
@@ -140,7 +141,11 @@ namespace SpaceCompany.Core.Save
                     .Set("name", s.Name)
                     .Set("kind", s.Kind.ToString())
                     .Set("kg", s.MassKg)
-                    .Set("launched", s.LaunchUtc));
+                    .Set("launched", s.LaunchUtc)
+                    .Set("count", s.Count)
+                    .Set("altitudeKm", s.AltitudeKm)
+                    .Set("inclination", s.InclinationDeg)
+                    .Set("longitude", s.LongitudeDeg));
             }
 
             var heritage = Json.Array();
@@ -377,7 +382,105 @@ namespace SpaceCompany.Core.Save
                 .Set("closed", closed)
                 .Set("offers", offers)
                 .Set("rivals", rivals)
-                .Set("acquired", bought);
+                .Set("acquired", bought)
+                .Set("network", market.Network != null ? WriteNetwork(market.Network) : Json.Null);
+        }
+
+        private static Json WriteNetwork(ConnectivityMarket network)
+        {
+            var potential = Json.Array();
+            foreach (var r in NetworkRegions.All)
+            {
+                potential.Add(Json.Object().Set("id", r.Id).Set("broadband", network.BroadbandPotential(r.Id)).Set("iot", network.IotPotential(r.Id)));
+            }
+            var rivals = Json.Array();
+            foreach (var op in network.Rivals) rivals.Add(WriteNetworkOperator(op));
+            return Json.Object()
+                .Set("potential", potential)
+                .Set("milestones", Strings(network.MilestonesReached.OrderBy(m => m, StringComparer.Ordinal)))
+                .Set("player", WriteNetworkOperator(network.Player))
+                .Set("rivals", rivals);
+        }
+
+        private static Json WriteNetworkOperator(NetworkOperator op)
+        {
+            var shells = Json.Array();
+            foreach (var sh in op.Shells)
+            {
+                shells.Add(Json.Object().Set("alt", sh.AltitudeKm).Set("inc", sh.InclinationDeg).Set("count", sh.Count).Set("kg", sh.MassKg)
+                    .Set("lon", sh.LongitudeDeg));
+            }
+            var offers = Json.Array();
+            foreach (var o in op.Offers)
+            {
+                if (!o.Open && o.OpensUtc == null && o.Subscribers <= 0 && o.IotDevices <= 0 && System.Math.Abs(o.PriceUsd - o.Region.ReferencePriceUsd) < 0.5) continue;
+                offers.Add(Json.Object()
+                    .Set("id", o.RegionId)
+                    .Set("open", o.Open)
+                    .Set("opened", o.OpenedUtc)
+                    .Set("opens", o.OpensUtc)
+                    .Set("price", o.PriceUsd)
+                    .Set("startPrice", o.StartPriceUsd)
+                    .Set("subscribers", o.Subscribers)
+                    .Set("iot", o.IotDevices)
+                    .Set("quarterAgo", o.SubscribersQuarterAgo));
+            }
+            return Json.Object()
+                .Set("id", op.Id)
+                .Set("name", op.Name)
+                .Set("sellsIot", op.SellsIot)
+                .Set("iotPrice", op.IotPriceUsd)
+                .Set("growth", op.GrowthPerMonth)
+                .Set("target", op.TargetSatellites)
+                .Set("growthShell", op.GrowthShell)
+                .Set("shells", op.IsPlayer ? Json.Array() : shells)
+                .Set("offers", offers);
+        }
+
+        private static ConnectivityMarket ReadNetwork(Json n, string playerName)
+        {
+            var network = new ConnectivityMarket(playerName);
+            foreach (var p in n["potential"].Items)
+            {
+                string id = p["id"].AsString();
+                if (NetworkRegions.Get(id) != null) network.SetPotential(id, p["broadband"].AsDouble(), p["iot"].AsDouble());
+            }
+            foreach (var m in n["milestones"].Items) network.MilestonesReached.Add(m.AsString());
+            ReadNetworkOperator(n["player"], network.Player);
+            foreach (var r in n["rivals"].Items)
+            {
+                var op = new NetworkOperator(r["id"].AsString("rival"), r["name"].AsString("Rival"), isPlayer: false);
+                ReadNetworkOperator(r, op);
+                foreach (var sh in r["shells"].Items)
+                {
+                    int count = sh["count"].AsInt();
+                    if (count > 0) op.Shells.Add(new Shell(sh["alt"].AsDouble(550), sh["inc"].AsDouble(), count, sh["kg"].AsDouble(500), sh["lon"].AsDouble()));
+                }
+                network.AddRestoredRival(op);
+            }
+            return network;
+        }
+
+        private static void ReadNetworkOperator(Json o, NetworkOperator op)
+        {
+            op.SellsIot = o["sellsIot"].AsBool(true);
+            op.IotPriceUsd = o["iotPrice"].AsDouble(NetworkRegions.IotBasePriceUsd);
+            op.GrowthPerMonth = o["growth"].AsInt();
+            op.TargetSatellites = o["target"].AsInt();
+            op.GrowthShell = o["growthShell"].AsInt();
+            foreach (var saved in o["offers"].Items)
+            {
+                var offer = op.Offer(saved["id"].AsString());
+                if (offer == null) continue;
+                offer.Open = saved["open"].AsBool();
+                offer.OpenedUtc = saved["opened"].AsDate();
+                offer.OpensUtc = saved["opens"].AsNullableDate();
+                offer.PriceUsd = saved["price"].AsDouble(offer.Region.ReferencePriceUsd);
+                offer.StartPriceUsd = saved["startPrice"].AsDouble(offer.PriceUsd);
+                offer.Subscribers = saved["subscribers"].AsDouble();
+                offer.IotDevices = saved["iot"].AsDouble();
+                offer.SubscribersQuarterAgo = saved["quarterAgo"].AsDouble(offer.Subscribers);
+            }
         }
 
         private static Json WriteContract(ClientContract c) =>
@@ -470,7 +573,20 @@ namespace SpaceCompany.Core.Save
             data.SpeedIndex = clock["speed"].AsInt(1);
 
             var books = ReadFinances(root["finances"], data.NowUtc);
-            var company = ReadCompany(root["company"], root["finances"]["recurring"], books);
+            var orbits = new Dictionary<string, (double, double)>();
+            foreach (var orbit in ReadOrbits(root["orbits"]))
+            {
+                if (orbit.Name != null) orbits[orbit.Name] = (orbit.Orbit.SemiMajorAxisM / 1000 - Orbits.Earth.RadiusM / 1000, orbit.Orbit.InclinationDeg);
+            }
+            var company = ReadCompany(root["company"], root["finances"]["recurring"], books, orbits);
+            if (root["format"].AsInt() < 2)
+            {
+                // Communications satellites used to earn a flat income; they now earn through the company's network.
+                foreach (var satellite in company.Satellites.Where(x => x.Kind == PayloadKind.Communications))
+                {
+                    foreach (var asset in books.Assets.Where(a => a.Kind == AssetKind.Satellite && a.Name == satellite.Name)) asset.MonthlyRevenueMillions = 0;
+                }
+            }
             // Saved before investors' mood counted: measure it from here, so the company's value carries on unchanged.
             if (!root["finances"].Has("sentimentBase")) books.CalibrateSentiment();
             data.Company = company;
@@ -586,7 +702,8 @@ namespace SpaceCompany.Core.Save
             return report;
         }
 
-        private static Company ReadCompany(Json c, Json recurring, CompanyFinances books)
+        private static Company ReadCompany(Json c, Json recurring, CompanyFinances books,
+            Dictionary<string, (double, double)> orbits = null)
         {
             var focus = c["focus"].AsEnum(CompanyFocus.LaunchProvider);
             var r = c["research"];
@@ -646,8 +763,13 @@ namespace SpaceCompany.Core.Save
             }
             foreach (var s in c["satellites"].Items)
             {
-                company.RestoreSatellite(new OwnedSatellite(s["name"].AsString("Satellite"), s["kind"].AsEnum(PayloadKind.Communications),
-                    s["kg"].AsDouble(), s["launched"].AsDate()));
+                string name = s["name"].AsString("Satellite");
+                // Saved before orbits were recorded: take it from the satellite's orbit on the globe, if it's there.
+                var known = orbits != null && orbits.TryGetValue(name, out var o) ? o
+                    : (OwnedSatellite.DefaultAltitudeKm, OwnedSatellite.DefaultInclinationDeg);
+                company.RestoreSatellite(new OwnedSatellite(name, s["kind"].AsEnum(PayloadKind.Communications),
+                    s["kg"].AsDouble(), s["launched"].AsDate(), System.Math.Max(1, s["count"].AsInt(1)),
+                    s["altitudeKm"].AsDouble(known.Item1), s["inclination"].AsDouble(known.Item2), s["longitude"].AsDouble()));
             }
             foreach (var maker in c["engineMakers"].Items) company.AddEngineMaker(maker.AsString());
             foreach (var h in c["heritage"].Items) company.AddHeritage(h["rocket"].AsString(), h["flights"].AsInt());
@@ -771,7 +893,7 @@ namespace SpaceCompany.Core.Save
             return ContractMarket.Restore(company, seed, rivals, now, m["reputation"].AsDouble(RivalCatalog.StartingReputation(company.PresetId)),
                 m["won"].AsInt(), m["nextId"].AsInt(1), m["nextPost"].AsDate(now.AddDays(4)),
                 m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed, offers,
-                acquisitions);
+                acquisitions, m.Has("network") ? ReadNetwork(m["network"], company.Name) : null);
         }
 
         private static ClientContract ReadContract(Json c)

@@ -43,15 +43,29 @@ programs, all on a realistic 3D globe.
   the right know-how builds the client's satellite (paying the build cost up front) and is paid on delivery;
   a factory out of service delays production. **Services**: an operator sells connectivity or imagery from its
   own satellites in orbit for 12 to 36 months, paid monthly (each satellite serves one client plus three per
-  tonne). **Launches**: launch contracts with a payload, target orbit, budget and deadline. You and the rival
+  tonne). Each running service adds a little reputation every month, and services don't use mission control
+  slots. **Launches**: launch contracts with a payload, target orbit, budget and deadline. You and the rival
   launch companies bid; clients pick on price and reputation. The winner gets 20% on signing and the rest
   after launch, and pays a 30% penalty for missing the deadline. Fly a won contract from the Launch planner
   (the client's satellite goes up on your rocket; you pay only for the rocket). The Rivals tab shows each
   company's offer, launches this year, contracts won, contracts in hand and reputation. Rivals are the real
   companies you didn't pick plus fictional launchers, satellite builders and operators; their prices and rates
-  are game estimates. Mission control limits how many contracts you take on at once. Your reputation shows
+  are game estimates. Mission control limits how many contracts you take on at once (3, plus 3 for each console row). Your reputation shows
   in the top bar, next to this quarter's net earnings (green or red); from 60, clients also offer long-term deals (3 to 12 launches, one every few months) that you
   accept or decline without bidding. A deal takes one mission control slot
+- **Network**: run your own connectivity business from your communications satellites. Twelve regions (North
+  America, Europe, Africa, South Asia, the Arctic, ships and aircraft on the oceans and more) each have their own
+  number of possible customers, usual price, growth, licence and gateway costs. Buy a region's licence, set your
+  broadband price per region and one IoT price, and customers choose between you, rival networks and doing
+  without, by coverage, congestion, delay, price and reputation. Coverage comes from your orbits: the
+  inclination decides how far north and south a shell reaches, more satellites fill the gaps, low orbits answer
+  fast but see a small patch, medium orbits (up to 20,000 km) see far but are slower. Capacity grows with
+  satellite mass and number and is shared over the regions a shell passes. Customers need a dish (a cost to you)
+  and support each month; capacity nobody uses is sold wholesale. A good network builds reputation each month and
+  at 10,000, 100,000, a million and ten million customers; a patchy or congested one costs it, and closing a
+  region with customers costs more. Rivals: SpaceX (a huge low-orbit network that keeps growing) and Skyweave
+  (geostationary, sells IoT); their prices react each quarter. Buying a rival with a network takes its
+  satellites, customers and licences. Customer numbers and prices are game estimates
 - **Companies**: every company in the game (the rivals, two more that don't bid for contracts: an engine maker
   and a ground-station network, and you) with its market value, revenue and earnings over the last year, P/E,
   R&D as a share of revenue and revenue growth. Each company keeps real books: its business lines, the contracts
@@ -104,12 +118,13 @@ programs, all on a realistic 3D globe.
 - **Hangar**: design rockets from stages, choosing engines (7 original models across kerosene, methane and
   hydrogen, plus your real company's own engines), engine counts and propellant; delta-v,
   thrust-to-weight, cost and payload update live
-- **Launch planner**: pick a site, rocket, target orbit (altitude and inclination, with presets for
-  lowest, 51.6°, polar and sun-synchronous) and payload; see whether it reaches orbit, then pay and launch.
+- **Launch planner**: pick a site, rocket, target orbit (altitude up to 20,000 km and inclination, with presets for
+  lowest, 51.6°, polar and sun-synchronous, 400 to 8,000 km) and payload, and up to 60 satellites per flight
+  (built together, each costs less); higher orbits need more delta-v (a climb to 250 km, then a transfer); see whether it reaches orbit, then pay and launch.
   The climb is animated and the payload joins your satellites in the right orbit over the launch site
 - Every launch pays for the rocket and the payload it carries (test mass, communications or Earth
-  imaging satellite); satellites then earn a monthly service income (placeholder numbers until contracts
-  arrive, 60% without your own ground stations) and lose book value over 10 years
+  imaging satellite). Imaging satellites earn a monthly income (60% without your own ground stations);
+  communications satellites earn through your Network. Satellites lose book value over 10 years
 - Interface built with UI Toolkit: sharp text at any resolution, a top bar with your logo, the date, a
   game speed control, cash and icon buttons for every panel (with a count of contracts to fly on Market and
   research progress under Research), cards that only appear for what you select, and lists you open when

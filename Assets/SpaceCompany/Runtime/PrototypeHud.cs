@@ -37,6 +37,7 @@ namespace SpaceCompany.Runtime
         public ResearchPanel Research { get; private set; }
         public MarketPanel Market { get; private set; }
         public CompaniesPanel Companies { get; private set; }
+        public NetworkPanel Network { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
         public SavePanel Saves { get; private set; }
         public MusicPanel Music { get; private set; }
@@ -106,6 +107,7 @@ namespace SpaceCompany.Runtime
             Research = Add(new ResearchPanel(this));
             Market = Add(new MarketPanel(this));
             Companies = Add(new CompaniesPanel(this));
+            Network = Add(new NetworkPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
             Saves = Add(new SavePanel(this));
             Music = Add(new MusicPanel(this));
@@ -151,6 +153,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the list of companies. Only one big panel is open at a time.</summary>
         public void ShowCompanies(bool open) => ShowCenterPanel(Companies, open);
 
+        /// <summary>Opens or closes your connectivity network. Only one big panel is open at a time.</summary>
+        public void ShowNetwork(bool open) => ShowCenterPanel(Network, open);
+
         /// <summary>Opens or closes the buildings. Only one big panel is open at a time.</summary>
         public void ShowFacilities(bool open) => ShowCenterPanel(Facilities, open);
 
@@ -158,7 +163,7 @@ namespace SpaceCompany.Runtime
         public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
 
         private bool AnyCenterPanel => Hangar.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
-                                       Companies.Visible || Facilities.Visible || Saves.Visible;
+                                       Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
@@ -168,6 +173,7 @@ namespace SpaceCompany.Runtime
             Research.Visible = false;
             Market.Visible = false;
             Companies.Visible = false;
+            Network.Visible = false;
             Facilities.Visible = false;
             Saves.Visible = false;
         }
@@ -305,6 +311,7 @@ namespace SpaceCompany.Runtime
                 _watchedMarket.PlayerMissedDeadline -= OnContractMissed;
                 _watchedMarket.PlayerCompleted -= OnContractCompleted;
                 _watchedMarket.OfferReceived -= OnOfferReceived;
+                _watchedMarket.NetworkMonthClosed -= OnNetworkMonth;
             }
             _watchedMarket = market;
             if (market == null) return;
@@ -313,6 +320,12 @@ namespace SpaceCompany.Runtime
             market.PlayerMissedDeadline += OnContractMissed;
             market.PlayerCompleted += OnContractCompleted;
             market.OfferReceived += OnOfferReceived;
+            market.NetworkMonthClosed += OnNetworkMonth;
+        }
+
+        private void OnNetworkMonth(Core.Network.NetworkMonth month)
+        {
+            if (month?.Milestone != null) Status.Toast($"Your network passed {month.Milestone}. Your reputation grows.", 8f);
         }
 
         private void OnOfferReceived(Core.Market.SeriesOffer offer) =>

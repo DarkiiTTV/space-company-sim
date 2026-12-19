@@ -14,8 +14,8 @@ namespace SpaceCompany.Core.Finance
     }
 
     /// <summary>
-    /// Placeholder numbers for the company's own satellites until contracts and real services arrive:
-    /// what one costs to build and what it earns selling capacity.
+    /// What the company's own satellites cost to build, and what an imaging satellite earns selling pictures.
+    /// Communications satellites earn through the company's network.
     /// </summary>
     public static class SatelliteEconomics
     {
@@ -53,6 +53,12 @@ namespace SpaceCompany.Core.Finance
                 default: return 0.35 * tonnes;
             }
         }
+
+        /// <summary>
+        /// Share of the single-satellite price each satellite costs when several identical ones are built together:
+        /// the line is set up once and parts are bought in bulk. 20 cost about half each.
+        /// </summary>
+        public static double BatchFactor(int count) => count <= 1 ? 1 : System.Math.Max(0.35, System.Math.Pow(count, -0.25));
 
         public static string Label(PayloadKind kind)
         {

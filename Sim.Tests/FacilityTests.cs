@@ -220,7 +220,7 @@ namespace SpaceCompany.Tests
             var company = NewProvider(500);
             var market = new ContractMarket(company, Start, 7, RivalCatalog.Create(null), 30);
             int slots = market.PlayerContractSlots;
-            Assert.That(slots, Is.EqualTo(2));
+            Assert.That(slots, Is.EqualTo(3));
             var open = market.Open.Where(c => c.Type == ContractType.Launch).ToList();
             for (int day = 1; open.Count <= slots && day < 90; day++)
             {

@@ -41,5 +41,19 @@ namespace SpaceCompany.Runtime.UI
         }
 
         public static string Km(double metres) => $"{metres / 1000:N0} km";
+
+        /// <summary>A count of people or things: 830, 45k, 1.2M.</summary>
+        public static string Count(double n)
+        {
+            n = System.Math.Max(0, System.Math.Round(n));
+            if (n >= 10_000_000) return $"{n / 1_000_000:0.#}M";
+            if (n >= 1_000_000) return $"{n / 1_000_000:0.##}M";
+            if (n >= 100_000) return $"{n / 1000:0}k";
+            if (n >= 10_000) return $"{n / 1000:0.#}k";
+            return n.ToString("N0");
+        }
+
+        /// <summary>Dollars, for prices customers pay: $110, $2.40.</summary>
+        public static string Usd(double dollars) => dollars >= 100 || dollars == System.Math.Round(dollars) ? $"${dollars:N0}" : $"${dollars:0.00}";
     }
 }
