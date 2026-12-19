@@ -620,6 +620,29 @@ namespace SpaceCompany.Core.Market
             aurelis.Buildings[FacilityKind.MissionControl] = ModuleCatalog.StarterSet(FacilityKind.MissionControl, 2).ToList();
             aurelis.KnownTech.AddRange(new[] { Tech.GroundStations, Tech.CubeSats, Tech.Telemetry });
             list.Add(aurelis);
+
+            // Know-how for the big programmes (stations, the Gateway, the Moon base): it decides who can bid on which lots.
+            void AddProgrammeTech(string id, params string[] tech)
+            {
+                var rival = list.FirstOrDefault(r => r.Id == id);
+                if (rival == null) return;
+                foreach (var t in tech)
+                {
+                    if (!rival.KnownTech.Contains(t)) rival.KnownTech.Add(t);
+                }
+            }
+            AddProgrammeTech("spacex", Tech.AutonomousDocking, Tech.CargoSpacecraft, Tech.CrewCapsule, Tech.LifeSupport, Tech.DeepSpaceNavigation,
+                Tech.LunarLander);
+            AddProgrammeTech("blueorigin", Tech.AutonomousDocking, Tech.LifeSupport, Tech.StationModules, Tech.DeepSpaceNavigation, Tech.LunarLander,
+                Tech.InSituResources);
+            AddProgrammeTech("rocketlab", Tech.DeepSpaceNavigation, Tech.LunarRelay);
+            AddProgrammeTech("firefly", Tech.DeepSpaceNavigation, Tech.LunarLander);
+            AddProgrammeTech("meridian", Tech.AutonomousDocking, Tech.CargoSpacecraft);
+            AddProgrammeTech("atlasridge", Tech.AutonomousDocking, Tech.CargoSpacecraft);
+            AddProgrammeTech("kettleby", Tech.ScienceRacks, Tech.LifeSupport, Tech.HighEfficiencyPower);
+            AddProgrammeTech("novaform", Tech.ScienceRacks, Tech.LifeSupport, Tech.HighEfficiencyPower, Tech.StationModules, Tech.ElectricPropulsion,
+                Tech.IonEngines, Tech.DeepSpaceNavigation, Tech.LaserLinks, Tech.LunarRelay, Tech.SurfaceHabitats);
+            AddProgrammeTech("lindqvist", Tech.ScienceRacks);
             return list;
         }
 

@@ -13,6 +13,8 @@ namespace SpaceCompany.Core.Finance
         ContractRevenue,
         /// <summary>Engines sold to other companies.</summary>
         EngineSales,
+        /// <summary>Development work for the big programmes (stations, the Moon).</summary>
+        ProgrammeRevenue,
         ExistingBusinessRevenue,
 
         // Costs on the income statement
@@ -21,6 +23,8 @@ namespace SpaceCompany.Core.Finance
         LaunchCosts,
         /// <summary>Building satellites for clients.</summary>
         SatelliteBuilds,
+        /// <summary>Engineering work on the big programmes.</summary>
+        ProgrammeWork,
         /// <summary>Running the company's own network: licences, gateways, customer support and user terminals.</summary>
         NetworkOperations,
         Research,
@@ -59,6 +63,7 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.NetworkSubscriptions:
                 case LedgerCategory.ContractRevenue:
                 case LedgerCategory.EngineSales:
+                case LedgerCategory.ProgrammeRevenue:
                 case LedgerCategory.ExistingBusinessRevenue:
                     return LedgerKind.Revenue;
                 case LedgerCategory.CapitalSpending:
@@ -102,6 +107,8 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.NetworkSubscriptions: return "Network subscriptions";
                 case LedgerCategory.ContractRevenue: return "Contracts";
                 case LedgerCategory.EngineSales: return "Engine sales";
+                case LedgerCategory.ProgrammeRevenue: return "Programme contracts";
+                case LedgerCategory.ProgrammeWork: return "Programme work";
                 case LedgerCategory.ExistingBusinessRevenue: return "Other business";
                 case LedgerCategory.StaffAndFacilities: return "Staff and facilities";
                 case LedgerCategory.ExistingBusinessCosts: return "Other business costs";

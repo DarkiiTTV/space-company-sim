@@ -146,6 +146,8 @@ namespace SpaceCompany.Core.Network
         public double GatewayCostMultiplier;
         /// <summary>The company type's and factory's strengths on comms income, and rented ground time.</summary>
         public double WholesaleMultiplier;
+        /// <summary>Share of the usual price the company pays for each new customer's dish (0 means the usual price).</summary>
+        public double TerminalCostMultiplier;
 
         public static PlayerNetworkSetup Default(IReadOnlyList<Shell> shells) => new PlayerNetworkSetup
         {
@@ -459,7 +461,8 @@ namespace SpaceCompany.Core.Network
                     month.LostSubscribers = lost;
                     double support = op.Offers.Sum(o => o.Subscribers * SupportUsdPerSubscriber + o.IotDevices * SupportUsdPerDevice) / 1e6;
                     month.SupportMillions = support * (player.SupportCostMultiplier <= 0 ? 1 : player.SupportCostMultiplier);
-                    month.TerminalsMillions = (adds * TerminalUsd + iotAdds * IotTerminalUsd) / 1e6;
+                    month.TerminalsMillions = (adds * TerminalUsd * (player.TerminalCostMultiplier <= 0 ? 1 : player.TerminalCostMultiplier) +
+                                               iotAdds * IotTerminalUsd) / 1e6;
                     month.GatewaysMillions = gateways * (player.GatewayCostMultiplier <= 0 ? 1 : player.GatewayCostMultiplier);
                     month.WholesaleRevenueMillions = WholesaleMillions(player);
                 }

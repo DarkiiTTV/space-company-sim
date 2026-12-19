@@ -122,6 +122,9 @@ namespace SpaceCompany.Core.Business
         /// <summary>One-off science for the company's first payload in orbit.</summary>
         public const double FirstOrbitScience = 40;
 
+        /// <summary>Extra experience (in months) each launch gives the technologies it uses.</summary>
+        public const double PracticePerLaunchMonths = 0.5;
+
         private readonly List<LaunchRecord> _launches = new List<LaunchRecord>();
         private readonly List<OwnedSatellite> _satellites = new List<OwnedSatellite>();
         private readonly HashSet<string> _startingTech;
@@ -166,9 +169,14 @@ namespace SpaceCompany.Core.Business
                 _programmes = new RecurringItem(CompanyFinances.ResearchProgrammesName, LedgerCategory.Research, 0);
                 Finances.AddRecurring(_programmes);
             }
-            Finances.MonthClosed += _ => Research.AddScience(
-                (ResearchTeamInfo.SciencePerMonth(Research.Team) + ResearchTeamInfo.ScienceFromBudget(_programmes.MonthlyMillions)) *
-                Facilities.ScienceMultiplier);
+            Finances.MonthClosed += _ =>
+            {
+                Research.AddScience(
+                    (ResearchTeamInfo.SciencePerMonth(Research.Team) + ResearchTeamInfo.ScienceFromBudget(_programmes.MonthlyMillions)) *
+                    Facilities.ScienceMultiplier);
+                // Every month of use makes the company a little better at what it knows.
+                Research.GainExperience();
+            };
             _startingTech = new HashSet<string>(Research.Known);
 
             Facilities = new Facilities(Finances) { Knows = Research.Knows };
@@ -210,7 +218,18 @@ namespace SpaceCompany.Core.Business
         /// knowledge they start with (and their company-type strengths) must not improve them again.
         /// Only research done in the game does.
         /// </summary>
-        public bool RealRocketsPricedIn { get; set; }
+        public bool RealRocketsPricedIn
+        {
+            get => _realRocketsPricedIn;
+            set
+            {
+                _realRocketsPricedIn = value;
+                // A real company has years of practice with what it knows: fully mastered from day one.
+                if (value) Research.SetExperience(_startingTech, ResearchState.MonthsToMaster);
+            }
+        }
+
+        private bool _realRocketsPricedIn;
 
         public string Name { get; set; }
 
@@ -272,11 +291,13 @@ namespace SpaceCompany.Core.Business
         public PlayerNetworkSetup NetworkSetup(DateTime nowUtc) => new PlayerNetworkSetup
         {
             Shells = NetworkShells(nowUtc),
-            CapacityMultiplier = 1,
             QualityBonus = Facilities.NetworkQualityBonus,
-            SupportCostMultiplier = Facilities.NetworkSupportMultiplier,
-            GatewayCostMultiplier = Research.Knows(Tech.GroundStations) ? 1 : 1.5,
+            // Without its own ground stations the company rents gateways for half as much again; its own get cheaper with practice.
+            GatewayCostMultiplier = 1.5 * Research.Effect(Tech.GroundStations, 2.0 / 3),
             WholesaleMultiplier = CommsIncomeMultiplier,
+            CapacityMultiplier = Research.Effect(Tech.FrequencyReuse, 1.1),
+            SupportCostMultiplier = Facilities.NetworkSupportMultiplier * Research.Effect(Tech.NetworkSoftware, 0.75),
+            TerminalCostMultiplier = Research.Effect(Tech.UserTerminals, 0.6),
         };
 
         /// <summary>The company type's and the factory's boost to communications income, less a cut for rented ground time.</summary>
@@ -370,7 +391,8 @@ namespace SpaceCompany.Core.Business
 
         /// <summary>Delta-v lost to gravity and drag on the way up, in m/s.</summary>
         public double AscentLossesMps =>
-            LaunchBudget.DefaultAscentLossesMps - (Research.Knows(Tech.AscentProfiles) ? 100 : 0) - (Research.Knows(Tech.ThrottleRestart) ? 50 : 0);
+            LaunchBudget.DefaultAscentLossesMps - Research.Amount(Tech.AscentProfiles, 100) - Research.Amount(Tech.ThrottleRestart, 50) -
+            Research.Amount(Tech.ClosedLoopGuidance, 50);
 
         /// <summary>Engines the company can put on a stage: generic ones it has researched, its own real engines, and engines it can buy.</summary>
         public IReadOnlyList<EngineModel> AvailableEngines
@@ -400,8 +422,10 @@ namespace SpaceCompany.Core.Business
                 _rocketTechFacilities = Facilities.Version;
                 var info = FocusInfo;
                 _rocketTechVersion = Research.Version;
-                System.Func<string, bool> now = Research.Knows;
-                System.Func<string, bool> start = _startingTech.Contains;
+                // A technology's effect now (with the company's expertise), and on day one (fully mastered) for real companies.
+                System.Func<string, double, double> now = Research.Effect;
+                System.Func<string, double, double> start = (id, factor) =>
+                    _startingTech.Contains(id) ? 1 + (factor - 1) * (1 + ResearchState.MaxExpertiseBonus) : 1;
                 bool priced = RealRocketsPricedIn;
                 // The factory's lines and bays; real companies' rockets are already priced for the factory they start with.
                 var factory = Facilities.Factory;
@@ -410,19 +434,32 @@ namespace SpaceCompany.Core.Business
                 {
                     TankMassMultiplier = TankMass(now) * factory.TankMass / (priced ? TankMass(start) * startFactory.TankMass : 1),
                     TankCostMultiplier = TankCost(now) * factory.TankCost / (priced ? TankCost(start) * startFactory.TankCost : 1),
-                    EngineCostMultiplier = (priced ? 1 : info.EngineCostMultiplier) * factory.EngineCost / startFactory.EngineCost,
-                    LaunchOperationsMultiplier = priced ? 1 : info.LaunchOperationsMultiplier,
-                    ProductionCostMultiplier = factory.Production / startFactory.Production,
+                    EngineCostMultiplier = (priced ? 1 : info.EngineCostMultiplier) * factory.EngineCost / startFactory.EngineCost *
+                                           EngineCost(now) / (priced ? EngineCost(start) : 1),
+                    LaunchOperationsMultiplier = (priced ? 1 : info.LaunchOperationsMultiplier) *
+                                                 now(Tech.RangeAutomation, 0.75) / (priced ? start(Tech.RangeAutomation, 0.75) : 1),
+                    ProductionCostMultiplier = factory.Production / startFactory.Production *
+                                               now(Tech.AutomatedProduction, 0.88) / (priced ? start(Tech.AutomatedProduction, 0.88) : 1),
+                    StructureMassMultiplier = now(Tech.CompositeStructures, 0.7) / (priced ? start(Tech.CompositeStructures, 0.7) : 1),
+                    IspMultiplier = Isp(now) / (priced ? Isp(start) : 1),
                     OwnEngineMakers = _engineMakers.Count > 0 ? _engineMakers.ToList() : null,
                 };
                 return _rocketTech;
             }
         }
 
-        private static double TankMass(System.Func<string, bool> knows) =>
-            knows(Tech.CompositeTanks) ? 0.75 : knows(Tech.AlLiTanks) ? 0.85 : 1;
+        // Each takes a technology's effect: (id, factor when new) -> factor with expertise, 1 when not known.
+        private static double TankMass(System.Func<string, double, double> effect) =>
+            System.Math.Min(effect(Tech.CompositeTanks, 0.75), effect(Tech.AlLiTanks, 0.85)) * effect(Tech.DensifiedPropellants, 0.95);
 
-        private static double TankCost(System.Func<string, bool> knows) => knows(Tech.SteelTanks) ? 0.7 : 1;
+        private static double TankCost(System.Func<string, double, double> effect) =>
+            effect(Tech.SteelTanks, 0.7) * effect(Tech.FrictionStirWelding, 0.85);
+
+        private static double EngineCost(System.Func<string, double, double> effect) =>
+            effect(Tech.TurbopumpRefinements, 0.9) * effect(Tech.PrintedEngines, 0.8);
+
+        private static double Isp(System.Func<string, double, double> effect) =>
+            effect(Tech.StagedCombustion, 1.03) * effect(Tech.FullFlow, 1.04);
 
         /// <summary>Heaviest satellite the company can build, from its satellite bus knowledge.</summary>
         public double MaxSatelliteKg =>
@@ -451,7 +488,7 @@ namespace SpaceCompany.Core.Business
 
         public double SatelliteCostMillions(PayloadKind kind, double massKg) =>
             SatelliteEconomics.BuildCostMillions(kind, massKg) * (kind == PayloadKind.TestMass ? 1 : FocusInfo.SatelliteCostMultiplier *
-                Facilities.SatelliteCostMultiplier);
+                Facilities.SatelliteCostMultiplier * Research.Effect(Tech.SatelliteProductionLine, 0.85));
 
         /// <summary>Building several identical satellites at once: each costs less the more there are.</summary>
         public double SatelliteBatchCostMillions(PayloadKind kind, double massEachKg, int count) =>
@@ -481,7 +518,7 @@ namespace SpaceCompany.Core.Business
             if (kind != PayloadKind.EarthImaging) return 0;
             double income = SatelliteEconomics.MonthlyRevenueMillions(kind, massKg);
             if (income <= 0) return 0;
-            income *= FocusInfo.ImagingIncomeMultiplier;
+            income *= FocusInfo.ImagingIncomeMultiplier * Research.Effect(Tech.ImageryAnalytics, 1.2);
             if (!Research.Knows(Tech.GroundStations)) income *= SatelliteEconomics.RentedGroundShare;
             return income;
         }
@@ -503,7 +540,8 @@ namespace SpaceCompany.Core.Business
 
         /// <summary>The company's quality work and know-how: the failure chance of its own rockets is multiplied by this.</summary>
         public double FailureMultiplier =>
-            Facilities.LaunchFailureMultiplier * (Research.Knows(Tech.AscentProfiles) ? 0.9 : 1) * (Research.Knows(Tech.ThrottleRestart) ? 0.8 : 1);
+            Facilities.LaunchFailureMultiplier * Research.Effect(Tech.AscentProfiles, 0.9) * Research.Effect(Tech.ThrottleRestart, 0.8) *
+            Research.Effect(Tech.FaultTolerantAvionics, 0.85);
 
         /// <summary>Chance the rocket's next launch fails.</summary>
         public double FailureChance(RocketBlueprint rocket) =>
@@ -573,9 +611,20 @@ namespace SpaceCompany.Core.Business
             return null;
         }
 
+        /// <summary>
+        /// How satellites of a design would do if built now at this altitude: the parts, made better by the company's expertise
+        /// with each part's technology, and its longer-life technologies.
+        /// </summary>
+        public SatellitePerformance DesignPerformance(SatelliteDesign design, double altitudeKm)
+        {
+            var p = design.Performance(altitudeKm, Research.ExpertiseOf);
+            double life = Research.Effect(Tech.CollisionAvoidance, 1.1) * Research.Effect(Tech.OrbitalServicing, 1.2);
+            return life == 1 ? p : p.WithLife(p.LifeYears * life);
+        }
+
         /// <summary>One satellite of a design, built alone.</summary>
         public double DesignUnitCostMillions(SatelliteDesign design, double massKg = -1) =>
-            SatelliteCostMillions(design.Kind, massKg >= 0 ? massKg : design.MassKg) * design.Performance(OwnedSatellite.DefaultAltitudeKm).CostFactor;
+            SatelliteCostMillions(design.Kind, massKg >= 0 ? massKg : design.MassKg) * DesignPerformance(design, OwnedSatellite.DefaultAltitudeKm).CostFactor;
 
         /// <summary><paramref name="count"/> satellites of a design built together.</summary>
         public double DesignCostMillions(SatelliteDesign design, int count, double massKg = -1) =>
@@ -583,7 +632,7 @@ namespace SpaceCompany.Core.Business
 
         /// <summary>Monthly income of one imaging satellite of a design (communications satellites earn through the network).</summary>
         public double DesignIncomeMillions(SatelliteDesign design) =>
-            SatelliteIncomeMillions(design.Kind, design.MassKg) * design.Performance(OwnedSatellite.DefaultAltitudeKm).IncomeFactor;
+            SatelliteIncomeMillions(design.Kind, design.MassKg) * DesignPerformance(design, OwnedSatellite.DefaultAltitudeKm).IncomeFactor;
 
         /// <summary>Rocket plus building the payload it carries (<paramref name="count"/> identical satellites sharing the mass).</summary>
         public double LaunchTotalMillions(double rocketCostMillions, PayloadKind kind, double payloadKg, int count = 1) =>
@@ -621,7 +670,7 @@ namespace SpaceCompany.Core.Business
             }
             string problem = design != null ? DesignProblem(design, eachKg) : PayloadProblem(kind, eachKg);
             if (problem != null) throw new InvalidOperationException(problem);
-            var performance = design?.Performance(plan.Target.AltitudeM / 1000) ?? SatellitePerformance.Standard;
+            var performance = design != null ? DesignPerformance(design, plan.Target.AltitudeM / 1000) : SatellitePerformance.Standard;
             double total = rocketCostMillions + (design != null ? DesignCostMillions(design, count, eachKg) : PayloadCostMillions(kind, plan.PayloadKg, count));
             if (!CanAfford(total)) throw new InvalidOperationException("Not enough funds.");
 
@@ -644,6 +693,18 @@ namespace SpaceCompany.Core.Business
             else
             {
                 Finances.Spend(LedgerCategory.LaunchCosts, total, $"{rocketName}: {payloadName}");
+            }
+            // Flying teaches: the rocket techs get a little practice from every own launch, the satellite techs from every satellite.
+            if (ownRocket)
+            {
+                Research.Practise(TechBranch.Propulsion, PracticePerLaunchMonths);
+                Research.Practise(TechBranch.Structures, PracticePerLaunchMonths);
+                Research.Practise(TechBranch.Guidance, PracticePerLaunchMonths);
+            }
+            if (kind == PayloadKind.Communications || kind == PayloadKind.EarthImaging)
+            {
+                Research.Practise(TechBranch.Satellites, PracticePerLaunchMonths);
+                Research.Practise(TechBranch.Payloads, PracticePerLaunchMonths);
             }
             if (outcome.Succeeded)
             {

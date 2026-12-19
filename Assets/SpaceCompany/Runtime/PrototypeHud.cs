@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SpaceCompany.Runtime.UI;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -37,6 +38,7 @@ namespace SpaceCompany.Runtime
         public FinancePanel Finance { get; private set; }
         public ResearchPanel Research { get; private set; }
         public MarketPanel Market { get; private set; }
+        public ProgrammesPanel Programmes { get; private set; }
         public CompaniesPanel Companies { get; private set; }
         public NetworkPanel Network { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
@@ -108,6 +110,7 @@ namespace SpaceCompany.Runtime
             Finance = Add(new FinancePanel(this));
             Research = Add(new ResearchPanel(this));
             Market = Add(new MarketPanel(this));
+            Programmes = Add(new ProgrammesPanel(this));
             Companies = Add(new CompaniesPanel(this));
             Network = Add(new NetworkPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
@@ -155,6 +158,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the launch market. Only one big panel is open at a time.</summary>
         public void ShowMarket(bool open) => ShowCenterPanel(Market, open);
 
+        /// <summary>Opens or closes the big programmes. Only one big panel is open at a time.</summary>
+        public void ShowProgrammes(bool open) => ShowCenterPanel(Programmes, open);
+
         /// <summary>Opens or closes the list of companies. Only one big panel is open at a time.</summary>
         public void ShowCompanies(bool open) => ShowCenterPanel(Companies, open);
 
@@ -168,7 +174,7 @@ namespace SpaceCompany.Runtime
         public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
 
         private bool AnyCenterPanel => Hangar.Visible || SatelliteDesigner.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
-                                       Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
+                                       Programmes.Visible || Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
@@ -178,6 +184,7 @@ namespace SpaceCompany.Runtime
             Finance.Visible = false;
             Research.Visible = false;
             Market.Visible = false;
+            Programmes.Visible = false;
             Companies.Visible = false;
             Network.Visible = false;
             Facilities.Visible = false;
@@ -318,6 +325,10 @@ namespace SpaceCompany.Runtime
                 _watchedMarket.PlayerCompleted -= OnContractCompleted;
                 _watchedMarket.OfferReceived -= OnOfferReceived;
                 _watchedMarket.NetworkMonthClosed -= OnNetworkMonth;
+                _watchedMarket.ProgrammeAnnounced -= OnProgrammeAnnounced;
+                _watchedMarket.PlayerWonLot -= OnLotWon;
+                _watchedMarket.PlayerLostLot -= OnLotLost;
+                _watchedMarket.PlayerFinishedLot -= OnLotFinished;
             }
             _watchedMarket = market;
             if (market == null) return;
@@ -327,7 +338,34 @@ namespace SpaceCompany.Runtime
             market.PlayerCompleted += OnContractCompleted;
             market.OfferReceived += OnOfferReceived;
             market.NetworkMonthClosed += OnNetworkMonth;
+            market.ProgrammeAnnounced += OnProgrammeAnnounced;
+            market.PlayerWonLot += OnLotWon;
+            market.PlayerLostLot += OnLotLost;
+            market.PlayerFinishedLot += OnLotFinished;
         }
+
+        private void OnProgrammeAnnounced(Core.Market.Programme p)
+        {
+            // The game's first programme is there from day one: no need to announce it.
+            if (p.AnnouncedUtc <= Game.Market.ProgrammeEpochUtc) return;
+            Status.Toast($"{p.Agency} announced {p.Name}: {p.Lots.Count} lots, bids close {p.Lots.Min(l => l.BidsCloseUtc):d MMM yyyy}. See Programmes.", 10f);
+        }
+
+        private void OnLotWon(Core.Market.ProgrammeLot lot)
+        {
+            var award = lot.PlayerAward;
+            Status.Toast(lot.Kind == Core.Market.LotKind.Development
+                ? $"You won {lot.Name} for {lot.Programme.Name}: {Format.Money(award.PriceMillions)} a year for {lot.Years} years."
+                : $"You won {lot.Name} for {lot.Programme.Name}: {lot.Flights} flights at {Format.Money(award.PriceMillions)} each. " +
+                  "They are in your Market contracts.", 10f);
+        }
+
+        private void OnLotLost(Core.Market.ProgrammeLot lot) =>
+            Status.Toast($"You didn't win {lot.Name} for {lot.Programme.Name}: it went to " +
+                         $"{string.Join(" and ", lot.Awards.Select(a => a.CompanyName))}.", 8f);
+
+        private void OnLotFinished(Core.Market.ProgrammeLot lot) =>
+            Status.Toast($"Your {lot.Name} work for {lot.Programme.Name} is done. Your reputation grows.", 8f);
 
         private void OnNetworkMonth(Core.Network.NetworkMonth month)
         {

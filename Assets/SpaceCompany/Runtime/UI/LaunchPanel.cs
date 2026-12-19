@@ -515,7 +515,7 @@ namespace SpaceCompany.Runtime.UI
             string hint = "";
             if (_contract == null && _design != null && _design.Kind == PayloadKind.Communications)
             {
-                double relief = _design.Performance(_altitudeKm).ElevationReliefDeg;
+                double relief = Game.Company.DesignPerformance(_design, _altitudeKm).ElevationReliefDeg;
                 double reach = Coverage.FootprintDeg(_altitudeKm, NetworkProduct.Broadband, relief) * 111;
                 string orbit = _altitudeKm <= Coverage.LowOrbitMaxKm ? "Low orbit: fast answers, but each satellite sees a small patch"
                     : "Medium orbit: each satellite sees far, answers a little slower";
@@ -546,7 +546,7 @@ namespace SpaceCompany.Runtime.UI
             if (key == _coverageKey) return;
             _coverageKey = key;
 
-            var perf = _design.Performance(_altitudeKm);
+            var perf = Game.Company.DesignPerformance(_design, _altitudeKm);
             var before = company.NetworkShells(now).ToList();
             var after = new List<Shell>(before)
             {

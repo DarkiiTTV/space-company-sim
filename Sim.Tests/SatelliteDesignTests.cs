@@ -123,8 +123,9 @@ namespace SpaceCompany.Tests
             var plan = LaunchPlanner.Plan(site, hired.ToDesign(), 300 * 10, new LaunchTarget("LEO", 1_200_000, 53), Start.AddDays(1));
             Assume.That(plan.CanReachOrbit, plan.Problem);
             double cash = op.FundsMillions;
+            double satellites = op.DesignCostMillions(design, 10);
             op.RecordLaunch(plan, hired.Name, "Array 1", hired.CostMillions, PayloadKind.TestMass, count: 10, design: design);
-            Assert.That(op.FundsMillions, Is.EqualTo(cash - hired.CostMillions - op.DesignCostMillions(design, 10)).Within(1e-6));
+            Assert.That(op.FundsMillions, Is.EqualTo(cash - hired.CostMillions - satellites).Within(1e-6));
 
             var sats = op.Satellites.Single();
             Assert.That(sats.Kind, Is.EqualTo(PayloadKind.Communications), "the design decides the kind");

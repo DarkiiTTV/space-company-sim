@@ -84,6 +84,13 @@ namespace SpaceCompany.Core.Research
     {
         private readonly HashSet<string> _known = new HashSet<string>();
         private readonly List<ResearchProject> _projects = new List<ResearchProject>();
+        private readonly Dictionary<string, double> _experience = new Dictionary<string, double>();
+
+        /// <summary>Months of use before a technology is fully mastered.</summary>
+        public const double MonthsToMaster = 36;
+
+        /// <summary>A fully mastered technology does this much more than when it is new (0.25: a quarter more).</summary>
+        public const double MaxExpertiseBonus = 0.25;
 
         public ResearchState(IEnumerable<string> known = null, double science = 0)
         {
@@ -140,6 +147,73 @@ namespace SpaceCompany.Core.Research
         {
             if (!TechTree.Exists(id)) throw new ArgumentException("Unknown tech: " + id, nameof(id));
             if (_known.Add(id)) Version++;
+        }
+
+        // ----- Expertise -------------------------------------------------------------------------------
+
+        /// <summary>Months the company has worked with a technology (capped at <see cref="MonthsToMaster"/>).</summary>
+        public double ExperienceMonths(string id) => _experience.TryGetValue(id, out double months) ? months : 0;
+
+        /// <summary>How well the company has mastered a technology it knows: 0 when new, 1 when mastered.</summary>
+        public double ExpertiseOf(string id) => Knows(id) ? System.Math.Min(1, ExperienceMonths(id) / MonthsToMaster) : 0;
+
+        /// <summary>How much stronger the technology's effect is with the company's expertise: 1 when new, up to 1.25.</summary>
+        public double Boost(string id) => 1 + MaxExpertiseBonus * ExpertiseOf(id);
+
+        /// <summary>
+        /// A technology's multiplier as the company uses it: <paramref name="factor"/> is what it does when new (0.75 for
+        /// "25% less", 1.35 for "35% more"); expertise makes the change up to a quarter bigger. 1 if the company doesn't know it.
+        /// </summary>
+        public double Effect(string id, double factor) => Knows(id) ? 1 + (factor - 1) * Boost(id) : 1;
+
+        /// <summary>An amount a technology adds (such as metres per second saved), with expertise. 0 if not known.</summary>
+        public double Amount(string id, double amount) => Knows(id) ? amount * Boost(id) : 0;
+
+        /// <summary>A month goes by: the company gets a month better at everything it knows.</summary>
+        public void GainExperience(double months = 1)
+        {
+            bool changed = false;
+            foreach (var id in _known) changed |= AddExperience(id, months);
+            if (changed) Version++;
+        }
+
+        /// <summary>Hands-on work with one technology (a launch, a build, programme work) teaches a little extra.</summary>
+        public void Practise(string id, double months)
+        {
+            if (Knows(id) && AddExperience(id, months)) Version++;
+        }
+
+        /// <summary>Hands-on work with a whole field: every known technology of the branch gets a little better.</summary>
+        public void Practise(TechBranch branch, double months)
+        {
+            bool changed = false;
+            foreach (var id in _known)
+            {
+                if (TechTree.Get(id).Branch == branch) changed |= AddExperience(id, months);
+            }
+            if (changed) Version++;
+        }
+
+        /// <summary>Sets the experience of each of these technologies (starting knowledge, a company bought, a loaded game).</summary>
+        public void SetExperience(IEnumerable<string> ids, double months)
+        {
+            foreach (var id in ids)
+            {
+                if (TechTree.Exists(id)) _experience[id] = System.Math.Max(0, System.Math.Min(MonthsToMaster, months));
+            }
+            Version++;
+        }
+
+        /// <summary>Every technology's experience, for saving.</summary>
+        public IReadOnlyDictionary<string, double> Experience => _experience;
+
+        private bool AddExperience(string id, double months)
+        {
+            double before = ExperienceMonths(id);
+            double after = System.Math.Min(MonthsToMaster, before + months);
+            if (after <= before) return false;
+            _experience[id] = after;
+            return true;
         }
 
         public void AddScience(double amount)
@@ -216,6 +290,7 @@ namespace SpaceCompany.Core.Research
                 if (TechTree.Exists(id)) _known.Add(id);
             }
             Science = science;
+            _experience.Clear();
             _projects.Clear();
             foreach (var (node, start, end) in projects)
             {

@@ -32,7 +32,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _cash;
         private readonly Label _netCaption, _net;
         private readonly Label _reputation;
-        private readonly NavButton _finance, _research, _market, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
+        private readonly NavButton _finance, _research, _market, _programmes, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -101,6 +101,7 @@ namespace SpaceCompany.Runtime.UI
             _finance = Nav(nav, UiIcon.Finances, "Finances", () => Hud.ShowFinance(!Hud.Finance.Visible));
             _research = Nav(nav, UiIcon.Research, "Research", () => Hud.ShowResearch(!Hud.Research.Visible));
             _market = Nav(nav, UiIcon.Market, "Market", () => Hud.ShowMarket(!Hud.Market.Visible));
+            _programmes = Nav(nav, UiIcon.Programmes, "Programmes", () => Hud.ShowProgrammes(!Hud.Programmes.Visible));
             _network = Nav(nav, UiIcon.Network, "Network", () => Hud.ShowNetwork(!Hud.Network.Visible));
             _companies = Nav(nav, UiIcon.Companies, "Companies", () => Hud.ShowCompanies(!Hud.Companies.Visible));
             nav.Add(Ui.Element("nav-divider"));
@@ -186,6 +187,8 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_finance, Hud.Finance.Visible);
             SetActive(_research, Hud.Research.Visible);
             SetActive(_market, Hud.Market.Visible);
+            SetActive(_programmes, Hud.Programmes.Visible);
+            RefreshProgrammes();
             SetActive(_network, Hud.Network.Visible);
             SetActive(_companies, Hud.Companies.Visible);
             SetActive(_facilities, Hud.Facilities.Visible);
@@ -283,6 +286,27 @@ namespace SpaceCompany.Runtime.UI
             Ui.Show(_market.Badge, shown > 0);
             Ui.SetText(_market.Badge, shown > 9 ? "9+" : shown.ToString());
             Ui.SetClass(_market.Badge, "nav-badge--quiet", toFly == 0);
+        }
+
+        private float _programmesCheckedAt = float.NegativeInfinity;
+        private bool _programmesReady;
+
+        /// <summary>A dot on Programmes while a lot is taking bids that the company could do and hasn't bid on.</summary>
+        private void RefreshProgrammes()
+        {
+            var market = Game.Market;
+            if (market == null)
+            {
+                Ui.Show(_programmes.Dot, false);
+                return;
+            }
+            if (UnityEngine.Time.unscaledTime - _programmesCheckedAt > 1f)
+            {
+                _programmesCheckedAt = UnityEngine.Time.unscaledTime;
+                _programmesReady = market.Programmes.SelectMany(p => p.Lots)
+                    .Any(l => l.IsOpen && l.PlayerBidMillions == null && market.LotCapabilityProblem(l) == null);
+            }
+            Ui.Show(_programmes.Dot, _programmesReady);
         }
 
         /// <summary>A dot on Facilities when a building is worn or out of service.</summary>

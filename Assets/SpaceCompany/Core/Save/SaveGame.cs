@@ -115,6 +115,11 @@ namespace SpaceCompany.Core.Save
             {
                 startModules.Add(Json.Object().Set("kind", pair.Key.ToString()).Set("modules", Strings(pair.Value)));
             }
+            var experience = Json.Array();
+            foreach (var pair in research.Experience.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                if (pair.Value > 0) experience.Add(Json.Object().Set("id", pair.Key).Set("months", pair.Value));
+            }
             var projects = Json.Array();
             foreach (var project in research.Projects)
             {
@@ -181,6 +186,7 @@ namespace SpaceCompany.Core.Save
                     .Set("science", research.Science)
                     .Set("team", research.Team.ToString())
                     .Set("homeBranch", research.HomeBranch?.ToString())
+                    .Set("experience", experience)
                     .Set("projects", projects))
                 .Set("facilities", Json.Object().Set("buildings", buildings).Set("startModules", startModules))
                 .Set("launches", launches)
@@ -411,7 +417,80 @@ namespace SpaceCompany.Core.Save
                 .Set("acquired", bought)
                 .Set("engineSales", market.PlayerEngineSalesMillions)
                 .Set("enginePurchases", market.PlayerEnginePurchasesMillions)
+                .Set("programmes", WriteProgrammes(market))
                 .Set("network", market.Network != null ? WriteNetwork(market.Network) : Json.Null);
+        }
+
+        private static Json WriteProgrammes(ContractMarket market)
+        {
+            var list = Json.Array();
+            foreach (var p in market.Programmes.Reverse())
+            {
+                var lots = Json.Array();
+                foreach (var lot in p.Lots)
+                {
+                    var awards = Json.Array();
+                    foreach (var a in lot.Awards)
+                    {
+                        awards.Add(Json.Object()
+                            .Set("company", a.CompanyId)
+                            .Set("name", a.CompanyName)
+                            .Set("price", a.PriceMillions)
+                            .Set("start", a.StartUtc)
+                            .Set("end", a.EndUtc)
+                            .Set("paid", a.MonthsPaid)
+                            .Set("paused", a.MonthsPaused)
+                            .Set("series", a.SeriesId)
+                            .Set("finished", a.Finished));
+                    }
+                    lots.Add(Json.Object()
+                        .Set("id", lot.Id)
+                        .Set("close", lot.BidsCloseUtc)
+                        .Set("retries", lot.Retries)
+                        .Set("abandoned", lot.Abandoned)
+                        .Set("playerBid", lot.PlayerBidMillions.HasValue ? Json.Of(lot.PlayerBidMillions.Value) : Json.Null)
+                        .Set("bids", lot.BidCount)
+                        .Set("awards", awards));
+                }
+                list.Add(Json.Object().Set("id", p.Id).Set("announced", p.AnnouncedUtc).Set("lots", lots));
+            }
+            return Json.Object().Set("epoch", market.ProgrammeEpochUtc).Set("list", list);
+        }
+
+        private static void ReadProgrammes(Json m, ContractMarket market)
+        {
+            if (!m.Has("programmes")) return;
+            var root = m["programmes"];
+            var programmes = new List<Programme>();
+            foreach (var item in root["list"].Items)
+            {
+                var programme = ProgrammeCatalog.Create(item["id"].AsString(), item["announced"].AsDate());
+                if (programme == null) continue;
+                foreach (var l in item["lots"].Items)
+                {
+                    var lot = programme.Lot(l["id"].AsString());
+                    if (lot == null) continue;
+                    lot.BidsCloseUtc = l["close"].AsDate(lot.BidsCloseUtc);
+                    lot.Retries = l["retries"].AsInt();
+                    lot.Abandoned = l["abandoned"].AsBool();
+                    lot.PlayerBidMillions = l["playerBid"].IsNull ? (double?)null : l["playerBid"].AsDouble();
+                    lot.BidCount = l["bids"].AsInt();
+                    foreach (var a in l["awards"].Items)
+                    {
+                        string company = a["company"].AsString();
+                        if (company == null) continue;
+                        lot.Awards.Add(new LotAward(company, a["name"].AsString(company), a["price"].AsDouble(), a["start"].AsDate(), a["end"].AsDate())
+                        {
+                            MonthsPaid = a["paid"].AsInt(),
+                            MonthsPaused = a["paused"].AsInt(),
+                            SeriesId = a["series"].AsInt(),
+                            Finished = a["finished"].AsBool(),
+                        });
+                    }
+                }
+                programmes.Add(programme);
+            }
+            market.RestoreProgrammes(root["epoch"].AsDate(market.ProgrammeEpochUtc), programmes);
         }
 
         private static Json WriteNetwork(ConnectivityMarket network)
@@ -763,6 +842,19 @@ namespace SpaceCompany.Core.Save
             if (activeId != null && TechTree.Exists(activeId)) projects.Add((TechTree.Get(activeId), r["activeStart"].AsDate(), r["activeEnd"].AsDate()));
             company.Research.Restore(r["known"].Items.Select(i => i.AsString()).Where(id => id != null), r["science"].AsDouble(), projects);
             company.Research.HomeBranch = r.Has("homeBranch") ? r["homeBranch"].AsEnum(TechBranch.Structures) : (TechBranch?)null;
+            // Expertise; a game saved before expertise starts from scratch, except a real company's day-one know-how.
+            if (r.Has("experience"))
+            {
+                foreach (var e in r["experience"].Items)
+                {
+                    string id = e["id"].AsString();
+                    if (id != null) company.Research.SetExperience(new[] { id }, e["months"].AsDouble());
+                }
+            }
+            else if (company.RealRocketsPricedIn)
+            {
+                company.Research.SetExperience(company.StartingTech, ResearchState.MonthsToMaster);
+            }
 
             var facilities = c["facilities"];
             foreach (var b in facilities["buildings"].Items)
@@ -963,6 +1055,7 @@ namespace SpaceCompany.Core.Save
                 acquisitions, m.Has("network") ? ReadNetwork(m["network"], company.Name) : null);
             market.PlayerEngineSalesMillions = m["engineSales"].AsDouble();
             market.PlayerEnginePurchasesMillions = m["enginePurchases"].AsDouble();
+            ReadProgrammes(m, market);
             return market;
         }
 

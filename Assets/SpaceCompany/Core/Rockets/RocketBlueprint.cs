@@ -48,7 +48,7 @@ namespace SpaceCompany.Core.Rockets
         public double DryMass(RocketTech tech) =>
             Engine.MassKg * EngineCount
             + PropellantKg * EngineCatalog.TankMassFraction(Engine.Propellant) * tech.TankMassMultiplier
-            + StructureKg;
+            + StructureKg * tech.StructureMassMultiplier;
 
         /// <summary>Avionics, interstage and plumbing: 500 kg for big stages, scaled down for small ones.</summary>
         public double StructureKg => System.Math.Min(FixedStructureKg, 100 + 0.04 * PropellantKg);
@@ -69,7 +69,7 @@ namespace SpaceCompany.Core.Rockets
         {
             var e = Engine;
             return new StageDesign(name, DryMass(tech), PropellantKg, EngineCount,
-                e.ThrustVacuumN, e.ThrustSeaLevelN, e.IspVacuumS, e.IspSeaLevelS);
+                e.ThrustVacuumN, e.ThrustSeaLevelN, e.IspVacuumS * tech.IspMultiplier, e.IspSeaLevelS * tech.IspMultiplier);
         }
     }
 

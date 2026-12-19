@@ -408,9 +408,10 @@ namespace SpaceCompany.Runtime.UI
             private static string EngineStats(EngineModel e, RocketTech tech)
             {
                 string cost = Format.Money(e.CostMillions * tech.EngineCostShare(e));
+                double isp = tech.IspMultiplier;
                 return e.IsVacuumOnly
-                    ? $"{e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspVacuumS:N0} s, {e.MassKg:N0} kg, {cost} each."
-                    : $"{e.ThrustSeaLevelN / 1000:N0} to {e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspSeaLevelS:N0} to {e.IspVacuumS:N0} s, {e.MassKg:N0} kg, {cost} each.";
+                    ? $"{e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspVacuumS * isp:N0} s, {e.MassKg:N0} kg, {cost} each."
+                    : $"{e.ThrustSeaLevelN / 1000:N0} to {e.ThrustVacuumN / 1000:N0} kN, Isp {e.IspSeaLevelS * isp:N0} to {e.IspVacuumS * isp:N0} s, {e.MassKg:N0} kg, {cost} each.";
             }
         }
     }

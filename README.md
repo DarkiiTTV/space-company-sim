@@ -20,13 +20,33 @@ programs, all on a realistic 3D globe.
   plus the name in your choice of lettering (geometric, bold, light, slanted, wide, outline), letter
   spacing, accent (underline, swoosh, orbit) and colour, laid out beside or under the badge, or name only.
   The lettering is a stroke font drawn for this game
-- **Research**: a science tree with 6 branches (propulsion, structures and reuse, guidance and
+- **Research**: a science tree of 65 technologies in 6 branches (propulsion, structures and reuse, guidance and
   operations, satellites, payloads, human flight) over 3 eras. Science comes from your research team each month
   and from every launch; a project costs science up front and takes months. The team runs one project at a
   time; project wings in the research lab let it run more side by side, and test labs shorten a field's
   projects. What you know decides which engines you can use, how many stages you can stack, tank mass and
-  cost, satellite sizes and types, satellite income and how often rockets fail. Deep-space nodes are
-  placeholders for later systems
+  cost, engine cost and efficiency (staged combustion, full-flow), structure mass, assembly and launch
+  operations cost, ascent losses, how often rockets fail, satellite sizes, types, cost and lifespan, imaging
+  income, network capacity, support and dish costs, and which programme work you can bid for. Only six nodes
+  (reuse, landing, nuclear, tourism) are placeholders for later systems. The screen shows branch colours, an
+  expertise bar on every known node, a side panel with what a node needs, what it leads to and the programme
+  work it opens, and filters for "ready to research" and "known"
+- **Expertise**: what you know gets better with use. Each technology's effect grows from what its card says to a
+  quarter more over three years (tanks 30% cheaper become 37.5% cheaper, a phased array's 35% more capacity
+  becomes 44%, and its extra cost shrinks). Every month counts; your own launches, the satellites you fly and
+  programme work count extra for the technologies they use. Real companies start with their know-how mastered.
+  Satellites keep the performance they were built with
+- **Programmes**: big multi-year work from space agencies, on a schedule: International Space Station services
+  (day one: cargo launches, cargo ships, crew transport, science racks), the Lunar Gateway (year 2), a commercial
+  space station (year 2), more rounds of station services every three years, and an Artemis Moon base (year 4:
+  cargo landers, a surface habitat, a lunar relay, an oxygen plant, heavy launches). Each programme is split
+  into lots that need certain technologies; bids stay open five months, and the agency picks one to three
+  companies per lot on price and reputation, each getting the whole lot at its own price. Development lots pay
+  monthly for years (the work costs about two thirds of the budget, less as you master it, and stops while you
+  have no working factory); launch lots become a run of launch contracts with the advances paid on signing. A
+  lot nobody can do is asked for again a year later. Rivals bid with their own know-how (SpaceX, Blue Origin,
+  Firefly, Novaform and others), and buying a company brings its programme work. Budgets are rough game
+  estimates
 - **Launch reliability**: every launch can fail. A new design fails about one time in ten; each flight of it
   makes the next safer, down to a tenth of that after about twelve flights. More stages and engines add risk;
   a quality assurance lab, a flight dynamics team and some research cut it. Real companies' rockets start
@@ -187,7 +207,7 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 | --- | --- |
 | `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, buildings, contracts and rival companies, save files, logo rendering and lettering, interface icons, launch sites, star catalogue and planet positions, sky pictures, generated music |
 | `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light, sky and atmosphere glow, music player |
-| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Companies, Facilities, Save and load, Music, marker labels |
+| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Programmes, Companies, Facilities, Save and load, Music, marker labels |
 | `Assets/SpaceCompany/Resources/SpaceCompanyUI` | Interface style sheet (`SpaceCompany.uss`) and runtime theme |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |

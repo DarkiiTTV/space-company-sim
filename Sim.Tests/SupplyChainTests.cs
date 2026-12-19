@@ -115,6 +115,8 @@ namespace SpaceCompany.Tests
         {
             var player = Player();
             var market = Market(player, seed: 21);
+            // Builds and launches always work here, so the test doesn't hang on the market's luck.
+            foreach (var r in market.Rivals) r.Reliability = 1;
             var brightwater = Rival(market, "brightwater");
             int fleet = brightwater.Fleet.Sum(f => f.Count);
             double cash = brightwater.Books.Cash;

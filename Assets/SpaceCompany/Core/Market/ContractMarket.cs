@@ -81,6 +81,7 @@ namespace SpaceCompany.Core.Market
             _player = player ?? throw new ArgumentNullException(nameof(player));
             _random = new Random(seed);
             _orderRandom = new Random(seed ^ 0x2F6E2B1);
+            StartProgrammes(startUtc, seed);
             _rivals = rivals.ToList();
             NowUtc = startUtc;
             PlayerReputation = playerReputation;
@@ -96,6 +97,7 @@ namespace SpaceCompany.Core.Market
                 for (int i = 0; i < 6; i++) Post(startUtc.AddDays(-_random.Next(0, 18)));
                 Network = CreateNetwork(startUtc);
                 MoveEngineSalesOutOfBusinessLines();
+                AnnounceProgrammes(startUtc);
             }
             _nextPostUtc = startUtc.AddDays(NextGapDays());
             Version++;
@@ -277,7 +279,8 @@ namespace SpaceCompany.Core.Market
         public int PlayerCommitments =>
             PlayerActive.Count(c => !c.IsSeries && c.Type != ContractType.Service) +
             PlayerActive.Where(c => c.IsSeries).Select(c => c.SeriesId).Distinct().Count() +
-            _open.Count(c => c.PlayerBidMillions != null && c.Type != ContractType.Service);
+            _open.Count(c => c.PlayerBidMillions != null && c.Type != ContractType.Service) +
+            PlayerProgrammeCommitments;
 
         /// <summary>How many contracts mission control can handle at once.</summary>
         public int PlayerContractSlots => _player.Facilities.ContractSlots;
@@ -661,6 +664,7 @@ namespace SpaceCompany.Core.Market
             rival.Services.Clear();
 
             TakeOverOrders(rival);
+            deal.Contracts += TakeOverProgrammeWork(rival);
             PlayerReputation = Math.Max(PlayerReputation, (PlayerReputation + rival.Reputation) / 2);
             _rivals.Remove(rival);
             rival.AttachBooks(null);
@@ -884,6 +888,7 @@ namespace SpaceCompany.Core.Market
                     }
                 }
             }
+            ProgrammeMonth(monthUtc);
             Changed(board: false);
         }
 
@@ -1120,7 +1125,8 @@ namespace SpaceCompany.Core.Market
                 // Keep the history bounded, but never drop work still to be flown.
                 for (int i = _closed.Count - 1; i >= 0 && _closed.Count > 400; i--)
                 {
-                    if (_closed[i].Status != ContractStatus.Awarded) _closed.RemoveAt(i);
+                    // Programme flights stay, so the programme can show how its launches went.
+                    if (_closed[i].Status != ContractStatus.Awarded && !IsProgrammeFlight(_closed[i])) _closed.RemoveAt(i);
                 }
             }
             Changed(board: true);

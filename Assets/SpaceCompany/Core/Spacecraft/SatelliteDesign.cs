@@ -217,20 +217,28 @@ namespace SpaceCompany.Core.Spacecraft
         public SatellitePart MissingPart(ResearchState research) =>
             Parts.FirstOrDefault(p => p.Requires != null && !research.Knows(p.Requires));
 
-        /// <summary>How a satellite of this design performs at this altitude.</summary>
-        public SatellitePerformance Performance(double altitudeKm)
+        /// <summary>
+        /// How a satellite of this design performs at this altitude. <paramref name="expertise"/> gives the builder's mastery
+        /// (0 to 1) of a part's technology: a mastered part does up to a quarter more than when new, and its extra cost
+        /// shrinks by up to a quarter. Basic parts need no research and don't change.
+        /// </summary>
+        public SatellitePerformance Performance(double altitudeKm, Func<string, double> expertise = null)
         {
-            double cost = 1, capacity = 1, income = 1, relief = 0, latency = 0, life = SatellitePartCatalog.Get("cold-gas").LifeYears, lifeFactor = 1;
+            double baseLife = SatellitePartCatalog.Get("cold-gas").LifeYears;
+            double cost = 1, capacity = 1, income = 1, relief = 0, latency = 0, life = baseLife, lifeFactor = 1;
             bool medium = altitudeKm > Coverage.LowOrbitMaxKm && altitudeKm < Coverage.GeostationaryAltitudeKm - 500;
             foreach (var p in Parts)
             {
-                cost *= p.CostFactor;
-                capacity *= p.CapacityFactor;
-                income *= p.IncomeFactor;
-                relief += p.ElevationReliefDeg;
-                latency += p.LatencyBonus;
-                if (p.Slot == SatelliteSlot.Propulsion) life = p.LifeYears;
-                lifeFactor *= medium ? p.MediumOrbitLifeFactor : p.LifeFactor;
+                double e = p.Requires != null && expertise != null ? Math.Max(0, Math.Min(1, expertise(p.Requires))) : 0;
+                double boost = 1 + ResearchState.MaxExpertiseBonus * e;
+                cost *= 1 + (p.CostFactor - 1) * (p.CostFactor > 1 ? 1 - ResearchState.MaxExpertiseBonus * e : 1);
+                capacity *= 1 + (p.CapacityFactor - 1) * boost;
+                income *= 1 + (p.IncomeFactor - 1) * boost;
+                relief += p.ElevationReliefDeg * boost;
+                latency += p.LatencyBonus * boost;
+                if (p.Slot == SatelliteSlot.Propulsion) life = p.LifeYears > baseLife ? baseLife + (p.LifeYears - baseLife) * boost : p.LifeYears;
+                double f = medium ? p.MediumOrbitLifeFactor : p.LifeFactor;
+                lifeFactor *= f > 1 ? 1 + (f - 1) * boost : f;
             }
             return new SatellitePerformance(capacity, relief, latency, life * lifeFactor, income, cost);
         }
@@ -269,5 +277,9 @@ namespace SpaceCompany.Core.Spacecraft
 
         /// <summary>Build cost relative to a basic satellite of the same mass.</summary>
         public double CostFactor { get; }
+
+        /// <summary>The same satellite with a different lifespan.</summary>
+        public SatellitePerformance WithLife(double lifeYears) =>
+            new SatellitePerformance(CapacityFactor, ElevationReliefDeg, LatencyBonus, lifeYears, IncomeFactor, CostFactor);
     }
 }

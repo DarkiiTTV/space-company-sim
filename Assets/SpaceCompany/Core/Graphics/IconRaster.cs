@@ -23,6 +23,7 @@ namespace SpaceCompany.Core.Graphics
         Companies,
         Music,
         Network,
+        Programmes,
     }
 
     /// <summary>
@@ -107,6 +108,8 @@ namespace SpaceCompany.Core.Graphics
                     return Notes(p);
                 case UiIcon.Network:
                     return Antenna(p);
+                case UiIcon.Programmes:
+                    return Station(p);
                 default:
                     return 1;
             }
@@ -125,6 +128,21 @@ namespace SpaceCompany.Core.Graphics
             double head = Polygon(p, new V2(0.82, 0.64), new V2(0.36, 0.5), new V2(0.7, 0.16)) - 0.03;
             double axis = Box(p, new V2(0, -0.8), 0.9, 0.065, 0.04);
             return Math.Min(Math.Min(line, head), axis);
+        }
+
+        private static double Station(V2 p)
+        {
+            // A space station: a long truss with a pressurised module in the middle and two pairs of solar wings.
+            double truss = Box(p, new V2(0, 0), 0.9, 0.05, 0.02);
+            double module = Box(p, new V2(0, 0), 0.17, 0.3, 0.1);
+            double node = Box(p, new V2(0, -0.42), 0.09, 0.14, 0.04);
+            double wings = 1;
+            foreach (double x in new[] { -0.6, 0.6 })
+            {
+                wings = Math.Min(wings, Box(p, new V2(x, 0.43), 0.2, 0.3, 0.03));
+                wings = Math.Min(wings, Box(p, new V2(x, -0.43), 0.2, 0.3, 0.03));
+            }
+            return Math.Min(Math.Min(truss, Math.Min(module, node)), wings);
         }
 
         private static double Antenna(V2 p)

@@ -295,8 +295,8 @@ namespace SpaceCompany.Runtime.UI
         private void BuildStats(Core.Business.Company company, SatelliteDesign design)
         {
             _stats.Clear();
-            var low = design.Performance(LowKm);
-            var medium = design.Performance(MediumKm);
+            var low = company.DesignPerformance(design, LowKm);
+            var medium = company.DesignPerformance(design, MediumKm);
             double one = company.DesignUnitCostMillions(design);
             double batch = company.DesignCostMillions(design, BatchExample) / BatchExample;
             Ui.SetText(Ui.Stat(_stats, "Build cost"), $"{Format.Money(one)} alone, {Format.Money(batch)} each in a batch of {BatchExample}");
