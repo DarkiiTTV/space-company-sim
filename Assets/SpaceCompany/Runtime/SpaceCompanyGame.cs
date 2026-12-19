@@ -143,6 +143,9 @@ namespace SpaceCompany.Runtime
 
         /// <summary>Raised when a payload reaches orbit.</summary>
         public event Action<SatelliteInfo> SatelliteDeployed;
+
+        /// <summary>A rocket was lost on the way up: flight name, payload, the client it flew for (null for your own), what went wrong.</summary>
+        public event Action<string, string, string, string> LaunchFailed;
         public LaunchSite SelectedSite { get; private set; }
         public OrbitView SelectedSatellite { get; private set; }
         public IReadOnlyList<GlobeMarker> SiteMarkers => _siteMarkers;
@@ -218,10 +221,20 @@ namespace SpaceCompany.Runtime
             // Re-plan for this exact moment: the orbit's orientation depends on launch time.
             plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));
             if (contract != null) kind = PayloadKind.Customer;
-            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired);
-            if (contract != null) Market.CompletePlayerContract(contract, Clock.NowUtc);
+            // The dice are rolled now; the rocket is lost on screen when it gets that far.
+            var outcome = Company.RollLaunch(blueprint);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired, outcome);
+            if (contract != null)
+            {
+                if (outcome.Succeeded) Market.CompletePlayerContract(contract, Clock.NowUtc);
+                else Market.FailPlayerContract(contract, Clock.NowUtc);
+            }
+            else
+            {
+                Market?.RecordOwnLaunch(outcome.Succeeded);
+            }
             string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
-            var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot);
+            var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot, outcome);
             _ascents.Add(view);
             _ascentOwners[view] = contract != null ? contract.ClientName : Company.Name;
 
@@ -392,9 +405,10 @@ namespace SpaceCompany.Runtime
             {
                 if (!_demoViews.Contains(view)) data.Orbits.Add(view.Satellite);
             }
-            // Rockets still climbing are saved with their payload already in orbit.
+            // Rockets still climbing are saved with their payload already in orbit (or lost, if this flight fails).
             foreach (var ascent in _ascents)
             {
+                if (!ascent.Outcome.Succeeded) continue;
                 string owner = _ascentOwners.TryGetValue(ascent, out var o) ? o : Company.Name;
                 data.Orbits.Add(new SatelliteInfo(ascent.PayloadName, owner, ascent.Plan.Orbit));
             }
@@ -662,6 +676,13 @@ namespace SpaceCompany.Runtime
 
                 string owner = _ascentOwners.TryGetValue(ascent, out var o) ? o : Company.Name;
                 _ascentOwners.Remove(ascent);
+                if (ascent.Failed)
+                {
+                    _ascents.RemoveAt(i);
+                    Destroy(ascent.gameObject);
+                    LaunchFailed?.Invoke(ascent.FlightName, ascent.PayloadName, owner == Company.Name ? null : owner, ascent.Outcome.Cause);
+                    continue;
+                }
                 var satellite = new SatelliteInfo(ascent.PayloadName, owner, ascent.Plan.Orbit);
                 var view = AddSatellite(satellite, owner == Company.Name ? CompanySatelliteColor : ClientSatelliteColor);
                 _ascents.RemoveAt(i);

@@ -24,7 +24,14 @@ namespace SpaceCompany.Runtime
         public GlobeMarker Marker { get; private set; }
         public bool Finished { get; private set; }
 
-        public static AscentView Create(LaunchPlan plan, string flightName, string payloadName, Transform parent)
+        /// <summary>How the flight goes; a failed one stops where it was lost.</summary>
+        public Core.Rockets.LaunchOutcome Outcome { get; private set; } = Core.Rockets.LaunchOutcome.Success;
+
+        /// <summary>True once a failing rocket has got as far as it was going to.</summary>
+        public bool Failed { get; private set; }
+
+        public static AscentView Create(LaunchPlan plan, string flightName, string payloadName, Transform parent,
+            Core.Rockets.LaunchOutcome outcome = null)
         {
             var go = new GameObject("Ascent: " + flightName);
             go.transform.SetParent(parent, false);
@@ -32,6 +39,7 @@ namespace SpaceCompany.Runtime
             view.Plan = plan;
             view.FlightName = flightName;
             view.PayloadName = payloadName;
+            view.Outcome = outcome ?? Core.Rockets.LaunchOutcome.Success;
 
             var siteEcef = Wgs84.ToEcef(plan.Site.Position);
             view._siteRadius = siteEcef.Magnitude;
@@ -65,6 +73,11 @@ namespace SpaceCompany.Runtime
             if (globe == null || globe.Georeference == null) return;
 
             double s = Progress(nowUtc);
+            if (!Outcome.Succeeded && s >= Outcome.FailedAtFraction)
+            {
+                s = Outcome.FailedAtFraction;
+                Failed = true;
+            }
             for (int i = 0; i < TrailSamples; i++)
             {
                 _points[i] = globe.EcefToWorld(PathPoint(s * i / (TrailSamples - 1)));
@@ -75,7 +88,7 @@ namespace SpaceCompany.Runtime
                 _trail.widthMultiplier = Vector3.Distance(cam.transform.position, globe.EarthCentreWorld) * 0.002f;
             }
             Marker.EcefPosition = PathPoint(s);
-            Finished = s >= 1;
+            Finished = s >= 1 || Failed;
         }
 
         /// <summary>Point along the ascent: climbs steeply first, then turns towards horizontal flight.</summary>

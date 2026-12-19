@@ -21,10 +21,11 @@
 /* Panels */
 
 .panel {
-    background-color: rgba(12, 16, 26, 0.88);
+    background-color: rgba(12, 16, 26, 0.9);
     border-radius: 12px;
     border-width: 1px;
     border-color: rgba(255, 255, 255, 0.07);
+    border-top-color: rgba(255, 255, 255, 0.14);
     padding: 14px 16px;
 }
 
@@ -71,6 +72,25 @@
     align-items: center;
 }
 
+.header-title { flex-shrink: 1; }
+
+/* The panel's icon from the top bar, on a soft orange badge */
+.header-icon-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    margin-right: 10px;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(240, 150, 50, 0.16);
+}
+
+.header-icon {
+    width: 16px;
+    height: 16px;
+    -unity-background-image-tint-color: rgb(255, 196, 120);
+}
+
 .row {
     flex-direction: row;
     align-items: center;
@@ -79,9 +99,13 @@
 .stat-row {
     flex-direction: row;
     justify-content: space-between;
-    margin-top: 3px;
-    margin-bottom: 3px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    border-bottom-width: 1px;
+    border-color: rgba(255, 255, 255, 0.04);
 }
+
+.sc-root Label.stat-note { font-size: 12px; color: rgb(140, 151, 170); white-space: normal; margin: 2px 0 4px 0; }
 
 .sc-root Label.stat-name { color: rgb(140, 151, 170); }
 .sc-root Label.stat-value { -unity-text-align: middle-right; -unity-font-style: bold; }
@@ -1136,6 +1160,15 @@
 }
 
 .sc-root Label.research-active-text { -unity-font-style: bold; }
+.sc-root Label.research-active-text--caption { font-size: 10px; letter-spacing: 1px; color: rgb(120, 132, 152); }
+
+.research-project { flex-direction: row; align-items: center; margin-top: 4px; }
+.research-project-text { flex-grow: 1; margin-right: 10px; }
+.sc-root Label.research-project-name { font-size: 13px; -unity-font-style: bold; color: rgb(255, 214, 160); }
+.research-project .progress { margin-top: 3px; }
+.sc-root Label.research-project-when { font-size: 12px; color: rgb(170, 180, 196); min-width: 120px; -unity-text-align: middle-right; }
+.unity-button.research-project-cancel { margin-left: 6px; }
+.sc-root Label.research-hint { font-size: 12px; margin-top: 4px; }
 
 .progress {
     height: 6px;
@@ -1344,19 +1377,125 @@
 
 /* Facilities */
 
-.facilities { width: 980px; }
-.facilities-content { max-height: 780px; }
+.facilities { width: 1000px; }
 
-.facility-grid { flex-direction: row; flex-wrap: wrap; margin-right: -8px; }
+/* Buildings on the left, the picked one on the right */
+.fac-layout { align-items: flex-start; }
+
+.fac-nav {
+    width: 250px;
+    flex-shrink: 0;
+    margin-right: 14px;
+    padding-right: 14px;
+    border-right-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+}
+
+.sc-root Label.fac-nav-section { margin-top: 4px; }
+
+.fac-nav-item {
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0);
+    background-color: rgba(255, 255, 255, 0.025);
+}
+
+.fac-nav-item:hover { background-color: rgba(255, 255, 255, 0.07); }
+.fac-nav-item--active { background-color: rgba(240, 150, 50, 0.14); border-color: rgba(240, 150, 50, 0.35); }
+.fac-nav-item--active:hover { background-color: rgba(240, 150, 50, 0.2); }
+.fac-nav-top { flex-direction: row; align-items: center; }
+.sc-root Label.fac-nav-title { font-size: 14px; -unity-font-style: bold; color: rgb(240, 243, 248); }
+.sc-root Label.fac-nav-meta { font-size: 12px; color: rgb(140, 151, 170); margin-top: 1px; }
+.fac-nav-condition { flex-direction: row; margin-top: 6px; }
+.fac-nav-condition .condition-track { height: 3px; margin-right: 0; }
+.fac-nav-condition .condition-fill { height: 3px; }
+
+.status-dot { width: 8px; height: 8px; border-radius: 4px; background-color: rgba(255, 255, 255, 0.18); }
+.status-dot--good { background-color: rgb(0, 168, 136); }
+.status-dot--worn { background-color: rgb(210, 142, 5); }
+.status-dot--out { background-color: rgb(231, 102, 36); }
+.status-dot--building { background-color: rgb(51, 140, 237); }
+
+.fac-detail { flex-grow: 1; max-height: 740px; }
+.fac-detail-head { flex-direction: row; align-items: center; }
+.sc-root Label.fac-detail-title { font-size: 20px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.fac-purpose { margin: 4px 0 10px 0; }
+
+.fac-now {
+    padding: 8px 12px;
+    border-radius: 9px;
+    background-color: rgba(0, 168, 136, 0.08);
+    border-left-width: 3px;
+    border-color: rgb(0, 168, 136);
+    margin-bottom: 10px;
+}
+
+.sc-root Label.fac-now-caption { font-size: 10px; -unity-font-style: bold; letter-spacing: 1px; color: rgb(120, 132, 152); }
+.sc-root Label.fac-now-text { font-size: 14px; white-space: normal; margin-top: 2px; color: rgb(226, 236, 240); }
+
+.fac-condition-block { margin-bottom: 4px; }
+.fac-condition-head { flex-direction: row; align-items: center; margin-bottom: 4px; }
+
+.fac-construction {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background-color: rgba(51, 140, 237, 0.1);
+    margin: 6px 0 2px 0;
+}
+
+.sc-root Label.fac-construction-text { font-size: 13px; color: rgb(180, 210, 250); }
+
+.fac-build-box {
+    padding: 12px;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.035);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    margin-bottom: 4px;
+}
+
+.sc-root Label.fac-build-text { white-space: normal; }
+.sc-root Label.fac-build-note { font-size: 12px; margin-top: 6px; }
+.fac-build-box .btn--primary { align-self: flex-start; margin-left: 0; }
+
+/* Modules: two to a row */
+.module-grid { flex-direction: row; flex-wrap: wrap; margin-right: -8px; }
+
+.module-tile {
+    width: 324px;
+    padding: 10px 12px;
+    margin: 0 8px 8px 0;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    background-color: rgba(255, 255, 255, 0.03);
+}
+
+.module-tile--owned { border-color: rgba(0, 168, 136, 0.3); background-color: rgba(0, 168, 136, 0.05); }
+.module-tile--adding { border-color: rgba(51, 140, 237, 0.45); background-color: rgba(51, 140, 237, 0.07); }
+.module-top { flex-direction: row; align-items: center; }
+.sc-root Label.module-name { font-size: 14px; -unity-font-style: bold; color: rgb(240, 243, 248); }
+.module-pips { flex-direction: row; }
+.module-pip { width: 12px; margin-right: 0; margin-left: 3px; }
+.sc-root Label.module-effect { font-size: 13px; white-space: normal; margin: 4px 0 6px 0; color: rgb(200, 208, 220); }
+.module-bottom { flex-direction: row; align-items: center; }
+.sc-root Label.module-meta { font-size: 12px; color: rgb(140, 151, 170); }
+.unity-button.module-add { margin-right: 0; }
+.sc-root Label.module-why { font-size: 12px; color: rgb(255, 170, 90); white-space: normal; margin-top: 4px; }
+
+.sc-root Label.empty-note { color: rgb(140, 151, 170); -unity-font-style: italic; margin: 6px 0; }
 
 .facility-card {
-    width: 469px;
     background-color: rgba(255, 255, 255, 0.035);
     border-radius: 10px;
     border-width: 1px;
     border-color: rgba(255, 255, 255, 0.06);
     padding: 10px 12px;
-    margin: 0 8px 8px 0;
+    margin: 0 0 8px 0;
 }
 
 .facility-head { flex-direction: row; align-items: center; }
@@ -1446,9 +1585,41 @@
 /* Reputation in the top bar */
 
 .topbar-rep { min-width: 96px; margin: 0 6px 0 10px; }
+
+/* This quarter's net earnings: green up, red down */
+.topbar-net { min-width: 92px; margin: 0 4px 0 8px; padding: 2px 6px; border-radius: 8px; }
+.topbar-net:hover { background-color: rgba(255, 255, 255, 0.06); }
+.sc-root Label.net-value { font-size: 15px; -unity-font-style: bold; color: rgb(206, 213, 226); }
+.sc-root Label.net-value--up { color: rgb(92, 214, 124); }
+.sc-root Label.net-value--down { color: rgb(240, 98, 92); }
 .sc-root Label.reputation-value { font-size: 15px; -unity-font-style: bold; color: rgb(214, 220, 232); }
 .sc-root Label.reputation-value--deals { color: rgb(120, 220, 190); }
 
 /* Long-term deals offered to you */
 
 .contract-card--offer { border-left-color: rgb(120, 170, 255); background-color: rgba(80, 140, 255, 0.07); }
+
+/* Market: your standing, three tiles over the tabs */
+.standing-strip { flex-direction: row; margin: 6px 0 6px 0; }
+
+.standing-tile {
+    flex-grow: 1;
+    flex-basis: 0;
+    padding: 8px 12px 9px 12px;
+    margin-right: 8px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.06);
+    background-color: rgba(255, 255, 255, 0.035);
+}
+
+.standing-tile--deals { border-color: rgba(0, 168, 136, 0.35); }
+.sc-root Label.standing-caption { font-size: 10px; -unity-font-style: bold; letter-spacing: 1px; color: rgb(120, 132, 152); }
+.sc-root Label.standing-value { font-size: 18px; -unity-font-style: bold; color: rgb(246, 248, 252); margin-top: 1px; }
+.standing-track { height: 4px; border-radius: 2px; background-color: rgba(255, 255, 255, 0.08); margin: 5px 0 4px 0; }
+.standing-fill { height: 4px; border-radius: 2px; background-color: rgb(51, 140, 237); }
+.standing-tile--deals .standing-fill { background-color: rgb(0, 168, 136); }
+.standing-fill--full { background-color: rgb(231, 102, 36); }
+.standing-marker { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; background-color: rgba(246, 248, 252, 0.7); }
+.sc-root Label.standing-note { font-size: 12px; color: rgb(150, 160, 178); white-space: normal; }
+.sc-root Label.market-terms { margin-bottom: 6px; }

@@ -30,6 +30,9 @@ namespace SpaceCompany.Core.Market
         public const double ReputationForSuccess = 4;
         public const double ReputationForFailure = 12;
 
+        /// <summary>A launch of the player's own payload that reaches orbit.</summary>
+        public const double ReputationForOwnSuccess = 1;
+
         /// <summary>Reputation from which clients start offering long-term deals.</summary>
         public const double SeriesMinReputation = 60;
 
@@ -187,11 +190,11 @@ namespace SpaceCompany.Core.Market
                     }
                     string problem = _player.PayloadProblem(contract.SatelliteKind, contract.PayloadKg);
                     if (problem != null) return problem;
-                    int slots = FacilityCatalog.SatelliteBuildSlots(factory.WorkingLevel);
+                    int slots = _player.Facilities.SatelliteBuildSlots;
                     int used = PlayerActive.Count(c => c.Type == ContractType.SatelliteBuild) +
                                _open.Count(c => c != contract && c.Type == ContractType.SatelliteBuild && c.PlayerBidMillions != null);
                     if (used >= slots)
-                        return $"Your satellite factory can work on {slots} client build{(slots == 1 ? "" : "s")} at a time, counting bids. Upgrade it in Facilities.";
+                        return $"Your satellite factory can work on {slots} client build{(slots == 1 ? "" : "s")} at a time, counting bids. Add a clean room in Facilities.";
                     return null;
                 }
                 case ContractType.Service:
@@ -219,8 +222,7 @@ namespace SpaceCompany.Core.Market
             _open.Count(c => c.PlayerBidMillions != null);
 
         /// <summary>How many contracts mission control can handle at once.</summary>
-        public int PlayerContractSlots =>
-            Buildings.FacilityCatalog.ContractSlots(_player.Facilities.WorkingLevel(Buildings.FacilityKind.MissionControl));
+        public int PlayerContractSlots => _player.Facilities.ContractSlots;
 
         public void PlaceBid(ClientContract contract, double priceMillions)
         {
@@ -254,6 +256,29 @@ namespace SpaceCompany.Core.Market
                 PlayerReputation = Math.Min(99, PlayerReputation + ReputationForSuccess);
             }
             Changed(board: true);
+        }
+
+        /// <summary>
+        /// The player's rocket was lost with a client's payload: the client pays nothing more (the advance is kept) and
+        /// the company's reputation takes the hit of a failure.
+        /// </summary>
+        public void FailPlayerContract(ClientContract contract, DateTime launchUtc)
+        {
+            if (!contract.WonByPlayer || contract.Status != ContractStatus.Awarded || contract.Type != ContractType.Launch)
+                throw new InvalidOperationException("That contract isn't waiting for your launch.");
+            contract.Status = ContractStatus.Failed;
+            contract.LaunchedUtc = launchUtc;
+            PlayerReputation = Math.Max(5, PlayerReputation - ReputationForFailure);
+            Changed(board: true);
+        }
+
+        /// <summary>A launch with the player's own payload: clients notice successes a little, and failures a lot.</summary>
+        public void RecordOwnLaunch(bool success)
+        {
+            PlayerReputation = success
+                ? Math.Min(99, PlayerReputation + ReputationForOwnSuccess)
+                : Math.Max(5, PlayerReputation - ReputationForFailure / 2);
+            Changed(board: false);
         }
 
         // ----- Long-term deals ----------------------------------------------------------------------
@@ -314,7 +339,7 @@ namespace SpaceCompany.Core.Market
         {
             if (PlayerReputation < SeriesMinReputation || _offers.Count >= MaxOffers || !_player.CanFlyOwnRockets) return;
             // About one offer a year at 60, one every four months at 85 and above.
-            double chance = 0.08 + (Math.Min(PlayerReputation, 85) - SeriesMinReputation) / 25 * 0.17;
+            double chance = (0.08 + (Math.Min(PlayerReputation, 85) - SeriesMinReputation) / 25 * 0.17) * _player.Facilities.DealChanceMultiplier;
             if (_random.NextDouble() > chance) return;
             var offer = ContractGenerator.CreateSeries(_nextId++, nowUtc, _random, PlayerReputation, PlayerLiftKg ?? FlownLiftKg);
             if (offer == null) return;
@@ -580,7 +605,7 @@ namespace SpaceCompany.Core.Market
             }
             if (contract.PlayerBidMillions is double mine)
             {
-                bids.Add((PlayerId, _player.Name, mine, Score(mine, contract.BudgetMillions, PlayerReputation), null));
+                bids.Add((PlayerId, _player.Name, mine, Score(mine, contract.BudgetMillions, PlayerReputation) * _player.Facilities.BidScoreMultiplier, null));
             }
             contract.BidCount = bids.Count;
 

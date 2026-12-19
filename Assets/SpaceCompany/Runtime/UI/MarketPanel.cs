@@ -39,8 +39,18 @@ namespace SpaceCompany.Runtime.UI
 
         public MarketPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "market"))
         {
-            Ui.Header(Root, "Market", () => Visible = false);
-            _subtitle = Ui.Label("", "subtitle");
+            Ui.Header(Root, "Market", () => Visible = false, Core.Graphics.UiIcon.Market);
+            // Your standing: reputation, how much work mission control can take on, and your record.
+            var standing = Ui.Row("standing-strip");
+            _repTile = StandingTile(standing, "REPUTATION", out _repValue, out _repNote, out _repFill);
+            var marker = Ui.Element("standing-marker");
+            marker.style.left = Length.Percent((float)ContractMarket.SeriesMinReputation);
+            _repFill.parent.Add(marker);
+            StandingTile(standing, "CONTRACTS IN HAND", out _slotsValue, out _slotsNote, out _slotsFill);
+            StandingTile(standing, "TRACK RECORD", out _recordValue, out _recordNote, out _);
+            Root.Add(standing);
+
+            _subtitle = Ui.Label("", "subtitle", "market-terms");
             Root.Add(_subtitle);
 
             var tabs = Ui.Element("tabs");
@@ -59,6 +69,50 @@ namespace SpaceCompany.Runtime.UI
             Visible = false;
         }
 
+        private readonly VisualElement _repTile;
+        private readonly Label _repValue, _repNote, _slotsValue, _slotsNote, _recordValue, _recordNote;
+        private readonly VisualElement _repFill, _slotsFill;
+
+        private static VisualElement StandingTile(VisualElement parent, string caption, out Label value, out Label note, out VisualElement fill)
+        {
+            var tile = Ui.Element("standing-tile");
+            tile.Add(Ui.Label(caption, "standing-caption"));
+            value = Ui.Label("", "standing-value");
+            tile.Add(value);
+            var track = Ui.Element("standing-track");
+            fill = Ui.Element("standing-fill");
+            track.Add(fill);
+            tile.Add(track);
+            note = Ui.Label("", "standing-note");
+            tile.Add(note);
+            parent.Add(tile);
+            return tile;
+        }
+
+        private void RefreshStanding(ContractMarket market)
+        {
+            double reputation = market.PlayerReputation;
+            Ui.SetText(_repValue, $"{reputation:0}  {ReputationInfo.Label(reputation)}");
+            _repFill.style.width = Length.Percent((float)reputation);
+            Ui.SetClass(_repTile, "standing-tile--deals", reputation >= ContractMarket.SeriesMinReputation);
+            Ui.SetText(_repNote, reputation >= ContractMarket.SeriesMinReputation
+                ? "Clients may offer you long-term deals."
+                : $"Long-term deals from {ContractMarket.SeriesMinReputation:0} (the mark on the bar).");
+
+            int used = market.PlayerCommitments;
+            int slots = market.PlayerContractSlots;
+            Ui.SetText(_slotsValue, $"{used} of {slots}");
+            _slotsFill.style.width = Length.Percent(slots <= 0 ? 0 : Math.Min(100f, 100f * used / slots));
+            Ui.SetClass(_slotsFill, "standing-fill--full", used >= slots);
+            Ui.SetText(_slotsNote, used >= slots ? "Full: add consoles to mission control." : "Bids count too; a long-term deal counts once.");
+
+            var launches = Game.Company.Launches;
+            int failures = launches.Count(l => !l.Success);
+            Ui.SetText(_recordValue, $"{market.PlayerContractsWon} won");
+            Ui.SetText(_recordNote, launches.Count == 0 ? "No launches yet."
+                : $"{launches.Count} launch{(launches.Count == 1 ? "" : "es")}, {failures} failure{(failures == 1 ? "" : "s")}.");
+        }
+
         private ContractMarket Market => Game.Market;
 
         public override void Refresh()
@@ -72,14 +126,9 @@ namespace SpaceCompany.Runtime.UI
                 if (tab == Tab.Open) Ui.SetText(button, $"Open contracts ({market.Open.Count})");
                 if (tab == Tab.Yours) Ui.SetText(button, active > 0 ? $"Your contracts ({active})" : "Your contracts");
             }
-            string deals = market.PlayerReputation >= ContractMarket.SeriesMinReputation
-                ? "Clients may offer you long-term launch deals."
-                : $"At a reputation of {ContractMarket.SeriesMinReputation:0}, clients start offering long-term launch deals.";
-            Ui.SetText(_subtitle, $"Your reputation {market.PlayerReputation:0} of 100 ({ReputationInfo.Label(market.PlayerReputation)})  \u00b7  " +
-                                  $"{market.PlayerContractsWon} contracts won  \u00b7  " +
-                                  $"{market.PlayerCommitments} of {market.PlayerContractSlots} contracts mission control can handle  \u00b7  " +
-                                  "Clients choose on price and reputation. Launches and builds pay 20% on signing and the rest when done; services pay monthly. " +
-                                  deals);
+            RefreshStanding(market);
+            Ui.SetText(_subtitle, "Clients choose on price and reputation. Launches and builds pay 20% on signing and the rest when done; " +
+                                  "services pay monthly. A lost payload pays nothing more and costs reputation.");
 
             // Until the player picks, show the work their kind of company does.
             if (_filterCompany != Game.Company)
@@ -469,6 +518,11 @@ namespace SpaceCompany.Runtime.UI
                         string verb = c.Type == ContractType.Launch ? "Flown" : c.Type == ContractType.SatelliteBuild ? "Delivered" : "Finished";
                         outcome = $"{verb} {c.LaunchedUtc:d MMM yyyy}, paid {Format.Money(c.TotalValueMillions)}";
                         style = "good";
+                    }
+                    else if (c.Type == ContractType.Launch && c.LaunchedUtc != null)
+                    {
+                        outcome = $"Lost in a launch failure {c.LaunchedUtc:d MMM yyyy}; paid only the advance of {Format.Money(c.AdvanceMillions)}";
+                        style = "warn";
                     }
                     else
                     {

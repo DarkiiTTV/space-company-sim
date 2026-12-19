@@ -84,7 +84,7 @@ namespace SpaceCompany.Runtime.UI
 
         public SavePanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "saves"))
         {
-            Ui.Header(Root, "Save and load", () => Visible = false);
+            Ui.Header(Root, "Save and load", () => Visible = false, Core.Graphics.UiIcon.Save);
             Root.Add(Ui.Label("The game also saves itself to Autosave every game month (at most every two minutes).", "subtitle"));
 
             var row = Ui.Field(Root, "Save as");

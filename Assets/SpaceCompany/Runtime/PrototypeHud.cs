@@ -115,6 +115,7 @@ namespace SpaceCompany.Runtime
             GlobeCameraController.IsPointerOverUi = _pointerCheck;
             InputAdapter.KeyboardCaptured = _typingCheck;
             Game.SatelliteDeployed += OnSatelliteDeployed;
+            Game.LaunchFailed += OnLaunchFailed;
             Game.CompanyFounded += OnCompanyFounded;
             Game.ResearchCompleted += OnResearchCompleted;
             Game.Saved += OnSaved;
@@ -257,8 +258,20 @@ namespace SpaceCompany.Runtime
             facilities.Deteriorated += OnFacilityDeteriorated;
         }
 
-        private void OnFacilityCompleted(Core.Buildings.Facility f) =>
-            Status.Toast($"{f.Name} is ready at level {f.Level}. " + Core.Buildings.FacilityCatalog.Effect(f.Kind, f.Level), 8f);
+        private void OnFacilityCompleted(Core.Buildings.Facility f, Core.Buildings.ModuleSpec module)
+        {
+            string what = module != null ? $"The {module.Name.ToLowerInvariant()} at your {f.Name.ToLowerInvariant()} is ready. {module.Effect}"
+                : f.IsModular ? $"Your {f.Name.ToLowerInvariant()} is ready. Add modules to it in Facilities."
+                : $"{f.Name} is ready at level {f.Level}. {Core.Buildings.FacilityCatalog.PadEffect(f.Level)}";
+            Status.Toast(what, 8f);
+        }
+
+        private void OnLaunchFailed(string flight, string payload, string client, string cause)
+        {
+            string lost = client != null ? $"{client}'s {payload} was lost; they won't pay the rest and your reputation suffers."
+                : $"{payload} was lost.";
+            Status.Toast($"{flight} failed: {cause}. {lost}", 10f);
+        }
 
         private void OnFacilityDeteriorated(Core.Buildings.Facility f) =>
             Status.Toast(f.Status == Core.Buildings.FacilityStatus.OutOfService
@@ -359,6 +372,7 @@ namespace SpaceCompany.Runtime
             if (Game != null)
             {
                 Game.SatelliteDeployed -= OnSatelliteDeployed;
+                Game.LaunchFailed -= OnLaunchFailed;
                 Game.CompanyFounded -= OnCompanyFounded;
                 Game.ResearchCompleted -= OnResearchCompleted;
                 Game.Saved -= OnSaved;

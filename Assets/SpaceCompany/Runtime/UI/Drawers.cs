@@ -11,7 +11,7 @@ namespace SpaceCompany.Runtime.UI
 
         public SitesDrawer(PrototypeHud hud) : base(hud, Ui.Element("panel", "drawer", "drawer--left"))
         {
-            Ui.Header(Root, "Launch sites", () => Visible = false);
+            Ui.Header(Root, "Launch sites", () => Visible = false, Core.Graphics.UiIcon.Sites);
             Root.Add(Ui.Label("Pick a site, or click an orange dot on the globe.", "muted", "drawer-hint"));
             var list = new ScrollView(ScrollViewMode.Vertical);
             list.AddToClassList("list");
@@ -44,7 +44,7 @@ namespace SpaceCompany.Runtime.UI
 
         public SatellitesDrawer(PrototypeHud hud) : base(hud, Ui.Element("panel", "drawer", "drawer--right"))
         {
-            Ui.Header(Root, "Satellites", () => Visible = false);
+            Ui.Header(Root, "Satellites", () => Visible = false, Core.Graphics.UiIcon.Satellites);
             Root.Add(Ui.Label("Tick to show an orbit. Click a name for details.", "muted", "drawer-hint"));
             _list = new ScrollView(ScrollViewMode.Vertical);
             _list.AddToClassList("list");

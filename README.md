@@ -22,9 +22,17 @@ programs, all on a realistic 3D globe.
   The lettering is a stroke font drawn for this game
 - **Research**: a science tree with 5 branches (propulsion, structures and reuse, guidance and
   operations, satellites, human flight) over 3 eras. Science comes from your research team each month
-  and from every launch; a project costs science up front and takes months. What you know decides which
-  engines you can use, how many stages you can stack, tank mass and cost, satellite sizes and types,
-  and satellite income. Deep-space nodes are placeholders for later systems
+  and from every launch; a project costs science up front and takes months. The team runs one project at a
+  time; project wings in the research lab let it run more side by side, and test labs shorten a field's
+  projects. What you know decides which engines you can use, how many stages you can stack, tank mass and
+  cost, satellite sizes and types, satellite income and how often rockets fail. Deep-space nodes are
+  placeholders for later systems
+- **Launch reliability**: every launch can fail. A new design fails about one time in ten; each flight of it
+  makes the next safer, down to a tenth of that after about twelve flights. More stages and engines add risk;
+  a quality assurance lab, a flight dynamics team and some research cut it. Real companies' rockets start
+  with their flight record. A failure loses the rocket and its payload (shown on the globe where it happens),
+  earns half the science, wears the pad more and costs reputation; a client's payload also pays nothing
+  more than its advance. The Hangar and the Launch planner show the chance of reaching orbit
 - **Hired launches**: companies without their own rockets buy rides on three fictional launchers
 - Or run a real company: SpaceX (Falcon 9), Rocket Lab (Electron), Blue Origin (New Glenn), Firefly
   Aerospace (Alpha) or Isar Aerospace (Spectrum), each with its real headquarters, launch sites and
@@ -42,14 +50,19 @@ programs, all on a realistic 3D globe.
   company's offer, launches this year, contracts won, contracts in hand and reputation. Rivals are the real
   companies you didn't pick plus fictional launchers, satellite builders and operators; their prices and rates
   are game estimates. Mission control limits how many contracts you take on at once. Your reputation shows
-  in the top bar; from 60, clients also offer long-term deals (3 to 12 launches, one every few months) that you
+  in the top bar, next to this quarter's net earnings (green or red); from 60, clients also offer long-term deals (3 to 12 launches, one every few months) that you
   accept or decline without bidding. A deal takes one mission control slot
-- **Facilities**: launch pads at launch sites, and a rocket factory, satellite factory, research lab and
-  mission control at headquarters, each with 3 levels. Building and upgrading cost money and take months.
-  Your own rockets need a pad at the site (bigger pads take heavier rockets and turn around faster); the
-  factories cut build costs, the lab makes more science and mission control handles more contracts at once.
-  Every building costs monthly upkeep and wears out (pads also with each launch): below 60% it works a level
-  lower, below 30% it stops until repaired. Switch maintenance off to save upkeep at the cost of faster wear
+- **Facilities**: launch pads at launch sites grow in 3 levels: your own rockets need a pad at the site, and
+  bigger pads take heavier rockets and turn around faster. The rocket factory, satellite factory, research lab
+  and mission control at headquarters are modular: build the main building, then add modules one at a time,
+  each with its own price, build time and upkeep. Rocket factory: tank welding line, engine machine shop,
+  integration bays, quality assurance lab, composites shop. Satellite factory: clean rooms (more client builds
+  at once), thermal-vacuum chamber, antenna test range, series production line. Research lab: computing
+  clusters, project wings, engine test stand, materials lab, simulation centre, payload lab. Mission control:
+  console rows (more contracts at once), launch control suite (faster pad turnaround), flight dynamics team,
+  sales office (better bids, more long-term offers). Every building wears out (pads also with each launch):
+  below 60% its modules work at half strength, below 30% it stops until repaired. Switch maintenance off to
+  save upkeep at the cost of faster wear. Games saved before modules get the modules of their old level
 - **Save and load**: the Save button in the top bar saves the game under a name and lists your saves to load
   or delete; the title screen has Continue (newest save) and Load game. The game also saves itself to
   Autosave every game month (at most every two minutes). Saves are plain JSON files in the player data folder (on

@@ -155,7 +155,7 @@ namespace SpaceCompany.Core.Research
             Add(Tech.MediumKerosene, "Medium kerosene engines", P, 1, 40, 3, "Build the Corvid booster engine.", Tech.KeroseneEngines);
             Add(Tech.HydrogenEngines, "Cryogenic hydrogen", P, 2, 90, 6, "Build the efficient Halyard hydrogen upper-stage engine.", Tech.VacuumNozzles);
             Add(Tech.MethaneEngines, "Methane engines", P, 2, 110, 6, "Build the big Tempest methane engines.", Tech.MediumKerosene);
-            Add(Tech.ThrottleRestart, "Throttling and restarts", P, 2, 70, 4, "Later: deep throttling and relights for landing boosters.", Tech.MediumKerosene);
+            Add(Tech.ThrottleRestart, "Throttling and restarts", P, 2, 70, 4, "Engines throttle deep and relight: your rockets fail 20% less often and lose 50 m/s less on the way up.", Tech.MediumKerosene);
             Add(Tech.FullFlow, "Full-flow methane", P, 3, 260, 14, "Later: very high-pressure methane engines.", Tech.MethaneEngines);
             Add(Tech.NuclearThermal, "Nuclear thermal", P, 3, 400, 24, "Later: nuclear stages for deep space.", Tech.HydrogenEngines);
 

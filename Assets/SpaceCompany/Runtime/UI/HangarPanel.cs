@@ -34,7 +34,7 @@ namespace SpaceCompany.Runtime.UI
 
         public HangarPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "hangar"))
         {
-            Ui.Header(Root, "Hangar", () => Visible = false);
+            Ui.Header(Root, "Hangar", () => Visible = false, Core.Graphics.UiIcon.Hangar);
             Root.Add(Ui.Label("Stack stages, choose engines and size the tanks. Figures update as you go.", "subtitle"));
 
             _tabs = Ui.Row("tabs");
@@ -224,7 +224,8 @@ namespace SpaceCompany.Runtime.UI
         {
             var site = Game.SelectedSite ?? Game.HomeSite ?? LaunchSiteCatalog.All[0];
             bp.Tech = Game.Company.RocketTech;
-            string key = Estimates.Signature(bp) + "|" + site.Id + "|" + Game.Company.MaxStages + "|" + Game.Company.Facilities.Version;
+            string key = Estimates.Signature(bp) + "|" + site.Id + "|" + Game.Company.MaxStages + "|" + Game.Company.Facilities.Version + "|" +
+                         Game.Company.Launches.Count + "|" + Game.Company.Research.Version;
             if (key == _performanceKey) return;
             _performanceKey = key;
 
@@ -258,6 +259,7 @@ namespace SpaceCompany.Runtime.UI
             if (!twrOk) twr.AddToClassList("warn");
 
             Ui.Stat(_performance, "Cost per launch").text = Format.Money(bp.CostMillions);
+            AddReliability(bp);
 
             _estimates.Update(site, bp, Game.AscentLossesFor(bp));
             var leo = Ui.Stat(_performance, $"Payload to {Estimates.LeoAltitudeM / 1000:N0} km from {site.Name}");
@@ -265,6 +267,23 @@ namespace SpaceCompany.Runtime.UI
             leo.AddToClassList(_estimates.LeoPayloadKg > 0 ? "good" : "warn");
             Ui.Stat(_performance, "Payload to sun-synchronous").text =
                 _estimates.SsoReachable ? Format.Tonnes(_estimates.SsoPayloadKg) : "not reachable";
+        }
+
+        /// <summary>Chance of reaching orbit: low for a new design, better with every flight and with quality work.</summary>
+        private void AddReliability(RocketBlueprint bp)
+        {
+            var company = Game.Company;
+            int flights = company.FlightsOf(bp);
+            double reliability = company.Reliability(bp);
+            var stat = Ui.Stat(_performance, "Reliability");
+            string record = flights == 0 ? "new design" : flights == 1 ? "1 flight" : $"{flights:N0} flights";
+            stat.text = $"{reliability * 100:0.0}%  ({record})";
+            if (reliability >= 0.97) stat.AddToClassList("good");
+            else if (reliability < 0.92) stat.AddToClassList("warn");
+            if (flights < Core.Rockets.LaunchReliability.FlightsToMature)
+            {
+                _performance.Add(Ui.Label("Every flight makes a design safer. A quality lab and a flight dynamics team help too.", "muted", "stat-note"));
+            }
         }
 
         /// <summary>Which of the company's pads can take the rocket (empty, before any payload).</summary>

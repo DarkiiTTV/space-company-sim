@@ -16,8 +16,11 @@ namespace SpaceCompany.Runtime.UI
 
         private readonly Label _subtitle;
         private readonly Label _activeText;
-        private readonly VisualElement _activeBar, _activeFill;
-        private readonly Button _cancel;
+        private readonly VisualElement _projects;
+        private readonly List<(ResearchProject project, VisualElement fill, Label when)> _projectRows =
+            new List<(ResearchProject, VisualElement, Label)>();
+        private int _projectsVersion = -1;
+        private ResearchState _projectsFor;
         private readonly List<(ResearchTeam team, Button button)> _teamButtons = new List<(ResearchTeam, Button)>();
         private readonly Label _teamNote;
         private readonly VisualElement _tree;
@@ -31,21 +34,18 @@ namespace SpaceCompany.Runtime.UI
 
         public ResearchPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "research"))
         {
-            Ui.Header(Root, "Research", () => Visible = false);
+            Ui.Header(Root, "Research", () => Visible = false, Core.Graphics.UiIcon.Research);
             _subtitle = Ui.Label("", "subtitle");
             Root.Add(_subtitle);
 
             var top = Ui.Row("research-top");
+            // Projects under way, one row each, and how many teams are free.
             var active = Ui.Element("research-active");
             _activeText = Ui.Label("", "research-active-text");
             active.Add(_activeText);
-            _activeBar = Ui.Element("progress");
-            _activeFill = Ui.Element("progress-fill");
-            _activeBar.Add(_activeFill);
-            active.Add(_activeBar);
+            _projects = Ui.Element("research-projects");
+            active.Add(_projects);
             top.Add(active);
-            _cancel = Ui.Button("Cancel", () => Research.Cancel(), "btn--small");
-            top.Add(_cancel);
 
             var team = Ui.Element("research-team");
             var teamRow = Ui.Row();
@@ -102,19 +102,7 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_subtitle, $"{research.Science:N0} science  \u00b7  {company.FocusInfo.Name}{home}. " +
                                   "Science comes from your team every month and from every launch.");
 
-            if (research.Active != null)
-            {
-                double progress = research.Progress(now);
-                Ui.SetText(_activeText, $"Researching {research.Active.Name}  \u00b7  {progress * 100:0}%  \u00b7  done {research.ActiveEndUtc:d MMM yyyy}");
-                _activeFill.style.width = Length.Percent((float)(progress * 100));
-            }
-            else
-            {
-                Ui.SetText(_activeText, "No research running. Pick a node below.");
-                _activeFill.style.width = Length.Percent(0);
-            }
-            Ui.Show(_activeBar, research.Active != null);
-            Ui.Show(_cancel, research.Active != null);
+            RefreshProjects(research, now);
 
             foreach (var (team, button) in _teamButtons) Ui.SetClass(button, "btn--active", team == research.Team);
             Ui.SetText(_teamNote, research.Team == ResearchTeam.None
@@ -122,6 +110,54 @@ namespace SpaceCompany.Runtime.UI
                 : $"+{ResearchTeamInfo.SciencePerMonth(research.Team):0} science a month for {Format.Money(ResearchTeamInfo.CostPerMonthMillions(research.Team))} a month in salaries.");
 
             if (research != _builtFor || research.Version != _builtVersion || _selected != _builtSelection) Build(research);
+        }
+
+        private void RefreshProjects(ResearchState research, DateTime now)
+        {
+            int slots = research.Slots;
+            int running = research.Projects.Count;
+            string teams = slots == 1 ? "" : $"  \u00b7  {running} of {slots} project teams busy";
+            Ui.SetText(_activeText, running == 0
+                ? (slots == 1 ? "No research running. Pick a node below." : $"No research running. You can run {slots} projects side by side.")
+                : (running == 1 ? "RESEARCHING" : $"RESEARCHING {running} PROJECTS") + teams);
+            Ui.SetClass(_activeText, "research-active-text--caption", running > 0);
+
+            if (research != _projectsFor || research.Version != _projectsVersion)
+            {
+                _projectsFor = research;
+                _projectsVersion = research.Version;
+                _projects.Clear();
+                _projectRows.Clear();
+                foreach (var project in research.Projects)
+                {
+                    var row = Ui.Row("research-project");
+                    var text = Ui.Element("research-project-text");
+                    var name = Ui.Label(project.Node.Name, "research-project-name");
+                    var node = project.Node;
+                    name.RegisterCallback<ClickEvent>(_ => _selected = node);
+                    text.Add(name);
+                    var bar = Ui.Element("progress");
+                    var fill = Ui.Element("progress-fill");
+                    bar.Add(fill);
+                    text.Add(bar);
+                    row.Add(text);
+                    var when = Ui.Label("", "research-project-when");
+                    row.Add(when);
+                    row.Add(Ui.Button("\u00d7", () => Research.Cancel(node), "btn--small", "btn--close", "research-project-cancel"));
+                    _projects.Add(row);
+                    _projectRows.Add((project, fill, when));
+                }
+                if (slots == 1 && running > 0)
+                {
+                    _projects.Add(Ui.Label("Add a project wing to the research lab (Facilities) to run research side by side.", "muted", "research-hint"));
+                }
+            }
+            foreach (var (project, fill, when) in _projectRows)
+            {
+                double progress = project.Progress(now);
+                fill.style.width = Length.Percent((float)(progress * 100));
+                Ui.SetText(when, $"{progress * 100:0}%  \u00b7  {project.EndUtc:d MMM yyyy}");
+            }
         }
 
         private void Build(ResearchState research)
@@ -168,13 +204,13 @@ namespace SpaceCompany.Runtime.UI
             card.Add(Ui.Label(node.Name, "tech-node-name"));
             string meta;
             if (research.Knows(node.Id)) meta = "Known";
-            else if (research.Active == node) meta = "Researching";
-            else meta = $"{research.CostOf(node):N0} science  \u00b7  {Months(node.Months)}";
+            else if (research.IsResearching(node)) meta = $"Researching \u00b7 {research.ProjectFor(node).Progress(Game.Clock.NowUtc) * 100:0}%";
+            else meta = $"{research.CostOf(node):N0} science  \u00b7  {Months(research.MonthsFor(node))}";
             card.Add(Ui.Label(meta, "tech-node-meta"));
 
             Ui.SetClass(card, "tech-node--known", research.Knows(node.Id));
-            Ui.SetClass(card, "tech-node--active", research.Active == node);
-            Ui.SetClass(card, "tech-node--available", research.IsAvailable(node) && research.Active != node);
+            Ui.SetClass(card, "tech-node--active", research.IsResearching(node));
+            Ui.SetClass(card, "tech-node--available", research.IsAvailable(node) && !research.IsResearching(node));
             Ui.SetClass(card, "tech-node--locked", !research.Knows(node.Id) && !research.IsAvailable(node));
             Ui.SetClass(card, "tech-node--future", node.IsFuture);
             Ui.SetClass(card, "tech-node--selected", node == _selected);
@@ -197,11 +233,11 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_detailName, node.Name);
             string needs = node.Requires.Count == 0 ? "no prerequisites" : "needs " + string.Join(", ", node.Requires.Select(r => TechTree.Get(r).Name));
             Ui.SetText(_detailMeta, $"{TechTree.BranchName(node.Branch)}  \u00b7  {TechTree.EraName(node.Era)}  \u00b7  " +
-                                    $"{research.CostOf(node):N0} science, {Months(node.Months)}  \u00b7  {needs}");
+                                    $"{research.CostOf(node):N0} science, {Months(research.MonthsFor(node))}  \u00b7  {needs}");
             Ui.SetText(_detailEffect, node.IsFuture ? node.Effect.Substring("Later:".Length).Trim() + " (This part of the game comes later.)" : node.Effect);
 
             string why = research.WhyNot(node);
-            bool known = research.Knows(node.Id) || research.Active == node;
+            bool known = research.Knows(node.Id) || research.IsResearching(node);
             Ui.SetText(_detailWhy, why ?? "");
             Ui.Show(_detailWhy, why != null && !known);
             Ui.Show(_start, !known);
@@ -214,7 +250,11 @@ namespace SpaceCompany.Runtime.UI
             Research.Start(_selected, Game.Clock.NowUtc);
         }
 
-        private static string Months(int months) => months == 1 ? "1 month" : $"{months} months";
+        private static string Months(double months)
+        {
+            if (Math.Abs(months - Math.Round(months)) < 0.05) return Math.Round(months) == 1 ? "1 month" : $"{Math.Round(months):0} months";
+            return $"{months:0.#} months";
+        }
 
         private static string TeamShortLabel(ResearchTeam team)
         {

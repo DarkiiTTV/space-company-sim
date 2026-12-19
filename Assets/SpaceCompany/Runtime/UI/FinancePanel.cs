@@ -44,7 +44,7 @@ namespace SpaceCompany.Runtime.UI
 
         public FinancePanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "finance"))
         {
-            Ui.Header(Root, "Finances", () => Visible = false);
+            Ui.Header(Root, "Finances", () => Visible = false, Core.Graphics.UiIcon.Finances);
             _subtitle = Ui.Label("", "subtitle");
             Root.Add(_subtitle);
 

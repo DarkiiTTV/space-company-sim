@@ -30,7 +30,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Slider _altitude, _inclination, _mass;
         private readonly Label _altitudeValue, _inclinationValue, _massValue, _maxPayload;
         private readonly TextField _payloadName;
-        private readonly Label _deltaV, _heading, _climb, _period, _satellite, _cost, _verdict;
+        private readonly Label _deltaV, _heading, _climb, _period, _satellite, _cost, _odds, _verdict;
         private readonly Button _launch;
         private readonly VisualElement _presets;
         private readonly Label _contractNote;
@@ -57,7 +57,7 @@ namespace SpaceCompany.Runtime.UI
 
         public LaunchPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "launch"))
         {
-            Ui.Header(Root, "Launch", () => Visible = false);
+            Ui.Header(Root, "Launch", () => Visible = false, Core.Graphics.UiIcon.Launch);
             _subtitle = Ui.Label("", "subtitle");
             Root.Add(_subtitle);
 
@@ -149,6 +149,7 @@ namespace SpaceCompany.Runtime.UI
             _period = Ui.Stat(summary, "Orbit period");
             _satellite = Ui.Stat(summary, "Satellite build / income");
             _cost = Ui.Stat(summary, "Total cost / cash after");
+            _odds = Ui.Stat(summary, "Chance of reaching orbit");
             _verdict = Ui.Label("", "verdict");
             summary.Add(_verdict);
             _form.Add(summary);
@@ -382,6 +383,14 @@ namespace SpaceCompany.Runtime.UI
             }
             Ui.SetText(_cost, $"{Format.Money(total)} / {Format.Money(Game.Company.FundsMillions - total)}");
             Ui.SetClass(_cost, "warn", !affordable);
+
+            // A failure loses the rocket and the payload; a client's payload also costs the rest of its price and reputation.
+            double odds = company.Reliability(bp);
+            int flights = bp.IsHired ? -1 : company.FlightsOf(bp);
+            string record = bp.IsHired ? "proven rocket" : flights == 0 ? "first flight" : flights == 1 ? "1 flight so far" : $"{flights:N0} flights so far";
+            Ui.SetText(_odds, $"{odds * 100:0.0}%  ({record})");
+            Ui.SetClass(_odds, "good", odds >= 0.97);
+            Ui.SetClass(_odds, "warn", odds < 0.92);
 
             string verdict;
             bool good = false;

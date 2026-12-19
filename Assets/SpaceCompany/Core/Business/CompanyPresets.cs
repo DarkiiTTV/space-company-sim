@@ -271,6 +271,24 @@ namespace SpaceCompany.Core.Business
             return null;
         }
 
+        /// <summary>
+        /// Flights a real company's rocket has behind it when the game starts, so a proven rocket is as reliable as it is in
+        /// life (rough game estimates of each record by late 2026). 0 for anything else.
+        /// </summary>
+        public static int HeritageFlights(string presetId, string rocketName)
+        {
+            if (presetId == null || rocketName == null) return 0;
+            switch (presetId + "|" + rocketName)
+            {
+                case "spacex|Falcon 9": return 500;
+                case "rocketlab|Electron": return 75;
+                case "blueorigin|New Glenn": return 4;
+                case "firefly|Alpha": return 7;
+                case "isar|Spectrum": return 2;
+                default: return 0;
+            }
+        }
+
         // Propellant loads are tuned so each rocket's expendable payload to a 300 km orbit lands near its
         // published figure: Falcon 9 ~20 t, Electron ~250 kg, New Glenn ~50 t, Alpha ~1.1 t, Spectrum ~1 t.
 

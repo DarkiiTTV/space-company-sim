@@ -75,7 +75,7 @@ namespace SpaceCompany.Tests
             // A loan, an investor, a building upgrade and a research project.
             books.TakeLoan(books.LoanOffers.First());
             books.AcceptEquity(books.EquityOffers.First());
-            company.Facilities.StartUpgrade(company.Facilities.Get(FacilityKind.ResearchLab), Start);
+            company.Facilities.StartModule(company.Facilities.Get(FacilityKind.ResearchLab), ModuleCatalog.Get(ModuleCatalog.ProjectWing), Start);
             company.Facilities.SetMaintenance(company.Facilities.Get(FacilityKind.MissionControl), false);
 
             var now = Start;
@@ -84,12 +84,14 @@ namespace SpaceCompany.Tests
                 now = Start.AddDays(day);
                 company.Advance(now);
                 market.Advance(now);
-                if (company.Research.Active == null)
+                if (company.Research.HasFreeSlot)
                 {
                     var node = TechTree.All.FirstOrDefault(n => company.Research.WhyNot(n) == null);
                     if (node != null) company.Research.Start(node, now);
                 }
             }
+            // A second module is still going up when the game is saved.
+            company.Facilities.StartModule(company.Facilities.Get(FacilityKind.ResearchLab), ModuleCatalog.Get(ModuleCatalog.Computing), now);
 
             // One of its own rockets flies a satellite from its pad.
             company.Research.Learn(Tech.CubeSats);
@@ -153,7 +155,9 @@ namespace SpaceCompany.Tests
             Assert.That(b.RocketTech.Signature, Is.EqualTo(a.RocketTech.Signature), "real rockets keep their tuned prices");
 
             var lab = b.Facilities.Get(FacilityKind.ResearchLab);
-            Assert.That(lab.UpgradingTo, Is.EqualTo(a.Facilities.Get(FacilityKind.ResearchLab).UpgradingTo));
+            Assert.That(lab.AddingModule, Is.EqualTo(a.Facilities.Get(FacilityKind.ResearchLab).AddingModule));
+            Assert.That(lab.Modules, Is.EqualTo(a.Facilities.Get(FacilityKind.ResearchLab).Modules));
+            Assert.That(b.Research.Projects.Select(p => p.Node), Is.EqualTo(a.Research.Projects.Select(p => p.Node)));
             Assert.That(b.Facilities.Get(FacilityKind.MissionControl).MaintenanceOn, Is.False);
             Assert.That(b.Facilities.PadAt("mahia").LastLaunchUtc, Is.EqualTo(saved.NowUtc));
             Assert.That(b.Facilities.MonthlyUpkeepMillions, Is.EqualTo(a.Facilities.MonthlyUpkeepMillions));
@@ -196,7 +200,10 @@ namespace SpaceCompany.Tests
             Assert.That(loaded.Company.Research.Science, Is.EqualTo(saved.Company.Research.Science).Within(1e-9));
             Assert.That(loaded.Company.Research.Known, Is.EquivalentTo(saved.Company.Research.Known));
             Assert.That(loaded.Company.Facilities.All.Select(f => f.Condition), Is.EqualTo(saved.Company.Facilities.All.Select(f => f.Condition)));
-            Assert.That(loaded.Company.Facilities.Get(FacilityKind.ResearchLab).Level, Is.EqualTo(2), "the upgrade finished after loading");
+            Assert.That(loaded.Company.Facilities.Get(FacilityKind.ResearchLab).Count(ModuleCatalog.ProjectWing),
+                Is.EqualTo(saved.Company.Facilities.Get(FacilityKind.ResearchLab).Count(ModuleCatalog.ProjectWing)).And.GreaterThan(0),
+                "the module finished after loading");
+            Assert.That(loaded.Company.Research.Slots, Is.EqualTo(saved.Company.Research.Slots));
 
             // The market keeps running: contracts close, rivals fly, the player's work comes due.
             Assert.DoesNotThrow(() => loaded.Market.Advance(later));

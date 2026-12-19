@@ -104,12 +104,19 @@ namespace SpaceCompany.Core.Save
                     .Set("maintenance", f.MaintenanceOn)
                     .Set("upgradingTo", f.UpgradingTo)
                     .Set("upgradeDone", f.UpgradeDoneUtc)
-                    .Set("lastLaunch", f.LastLaunchUtc));
+                    .Set("lastLaunch", f.LastLaunchUtc)
+                    .Set("modules", Strings(f.Modules))
+                    .Set("adding", f.AddingModule?.Id));
             }
-            var startLevels = Json.Array();
-            foreach (var pair in company.Facilities.StartLevels)
+            var startModules = Json.Array();
+            foreach (var pair in company.Facilities.StartModules.OrderBy(p => p.Key))
             {
-                startLevels.Add(Json.Object().Set("kind", pair.Key.ToString()).Set("level", pair.Value));
+                startModules.Add(Json.Object().Set("kind", pair.Key.ToString()).Set("modules", Strings(pair.Value)));
+            }
+            var projects = Json.Array();
+            foreach (var project in research.Projects)
+            {
+                projects.Add(Json.Object().Set("id", project.Node.Id).Set("start", project.StartUtc).Set("end", project.EndUtc));
             }
 
             var launches = Json.Array();
@@ -122,7 +129,9 @@ namespace SpaceCompany.Core.Save
                     .Set("payload", l.PayloadName)
                     .Set("time", l.LaunchUtc)
                     .Set("cost", l.CostMillions)
-                    .Set("success", l.Success));
+                    .Set("success", l.Success)
+                    .Set("cause", l.FailureCause)
+                    .Set("own", l.OwnRocket));
             }
             var satellites = Json.Array();
             foreach (var s in company.Satellites)
@@ -145,12 +154,17 @@ namespace SpaceCompany.Core.Save
                     .Set("science", research.Science)
                     .Set("team", research.Team.ToString())
                     .Set("homeBranch", research.HomeBranch?.ToString())
-                    .Set("active", research.Active?.Id)
-                    .Set("activeStart", research.ActiveStartUtc)
-                    .Set("activeEnd", research.ActiveEndUtc))
-                .Set("facilities", Json.Object().Set("buildings", buildings).Set("startLevels", startLevels))
+                    .Set("projects", projects))
+                .Set("facilities", Json.Object().Set("buildings", buildings).Set("startModules", startModules))
                 .Set("launches", launches)
                 .Set("satellites", satellites);
+        }
+
+        private static Json Strings(IEnumerable<string> values)
+        {
+            var array = Json.Array();
+            foreach (var v in values) array.Add(v);
+            return array;
         }
 
         private static Json WriteProfile(CompanyProfile p)
@@ -559,10 +573,16 @@ namespace SpaceCompany.Core.Save
                 RealRocketsPricedIn = c["realRocketsPricedIn"].AsBool(),
             };
 
+            // Research projects; games saved before side-by-side research have one "active" project.
+            var projects = new List<(TechNode, DateTime, DateTime)>();
+            foreach (var p in r["projects"].Items)
+            {
+                string id = p["id"].AsString();
+                if (id != null && TechTree.Exists(id)) projects.Add((TechTree.Get(id), p["start"].AsDate(), p["end"].AsDate()));
+            }
             string activeId = r["active"].AsString();
-            var active = activeId != null && TechTree.Exists(activeId) ? TechTree.Get(activeId) : null;
-            company.Research.Restore(r["known"].Items.Select(i => i.AsString()).Where(id => id != null), r["science"].AsDouble(), active,
-                r["activeStart"].AsDate(), r["activeEnd"].AsDate());
+            if (activeId != null && TechTree.Exists(activeId)) projects.Add((TechTree.Get(activeId), r["activeStart"].AsDate(), r["activeEnd"].AsDate()));
+            company.Research.Restore(r["known"].Items.Select(i => i.AsString()).Where(id => id != null), r["science"].AsDouble(), projects);
             company.Research.HomeBranch = r.Has("homeBranch") ? r["homeBranch"].AsEnum(TechBranch.Structures) : (TechBranch?)null;
 
             var facilities = c["facilities"];
@@ -571,14 +591,22 @@ namespace SpaceCompany.Core.Save
                 var kind = b["kind"].AsEnum(FacilityKind.ResearchLab);
                 string site = b["site"].AsString();
                 if (kind == FacilityKind.LaunchPad && site == null) continue;
+                // Games saved before buildings had modules have only levels: the building gets the modules of its size.
+                var modules = b.Has("modules") ? b["modules"].Items.Select(i => i.AsString()).Where(id => id != null).ToList() : null;
                 company.Facilities.Restore(kind, kind == FacilityKind.LaunchPad ? site : null,
                     System.Math.Max(0, System.Math.Min(FacilityCatalog.MaxLevel, b["level"].AsInt())),
                     System.Math.Max(0, System.Math.Min(100, b["condition"].AsDouble(100))), b["maintenance"].AsBool(true),
-                    b["upgradingTo"].AsInt(), b["upgradeDone"].AsDate(), b["lastLaunch"].AsNullableDate());
+                    b["upgradingTo"].AsInt(), b["upgradeDone"].AsDate(), b["lastLaunch"].AsNullableDate(), modules, b["adding"].AsString());
+            }
+            foreach (var s in facilities["startModules"].Items)
+            {
+                company.Facilities.RestoreStart(s["kind"].AsEnum(FacilityKind.ResearchLab),
+                    s["modules"].Items.Select(i => i.AsString()).Where(id => id != null));
             }
             foreach (var s in facilities["startLevels"].Items)
             {
-                company.Facilities.RestoreStartLevel(s["kind"].AsEnum(FacilityKind.ResearchLab), s["level"].AsInt());
+                var kind = s["kind"].AsEnum(FacilityKind.ResearchLab);
+                company.Facilities.RestoreStart(kind, ModuleCatalog.StarterSet(kind, s["level"].AsInt()));
             }
 
             // Monthly items last: the company has added its research salaries and upkeep by now, so they're matched, not doubled.
@@ -588,7 +616,8 @@ namespace SpaceCompany.Core.Save
             foreach (var l in c["launches"].Items)
             {
                 company.RestoreLaunch(new LaunchRecord(l["flight"].AsInt(), l["rocket"].AsString(""), l["site"].AsString(""),
-                    l["payload"].AsString(""), l["time"].AsDate(), l["cost"].AsDouble(), l["success"].AsBool(true)));
+                    l["payload"].AsString(""), l["time"].AsDate(), l["cost"].AsDouble(), l["success"].AsBool(true),
+                    l["cause"].AsString(), l["own"].AsBool(true)));
             }
             foreach (var s in c["satellites"].Items)
             {

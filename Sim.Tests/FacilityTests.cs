@@ -96,7 +96,7 @@ namespace SpaceCompany.Tests
         }
 
         [Test]
-        public void UpgradesTakeTimeAndImproveTheirEffect()
+        public void ModulesTakeTimeAndImproveTheirBuilding()
         {
             var company = NewProvider();
             var bp = RocketBlueprint.Skylark();
@@ -104,26 +104,97 @@ namespace SpaceCompany.Tests
             double before = bp.CostMillions;
 
             var factory = company.Facilities.Get(FacilityKind.RocketFactory);
-            company.Facilities.StartUpgrade(factory, Start);
+            var bay = ModuleCatalog.Get(ModuleCatalog.IntegrationBay);
+            Assert.That(company.Facilities.UpgradeProblem(factory), Does.Contain("modules"), "headquarters buildings grow with modules, not levels");
+            company.Facilities.StartModule(factory, bay, Start);
             Assert.That(factory.IsUpgrading, Is.True);
-            Assert.That(company.Facilities.UpgradeProblem(factory), Does.Contain("Already"));
-            company.Advance(Start.AddMonths(8));
-            Assert.That(factory.Level, Is.EqualTo(1), "still building");
-            company.Advance(Start.AddMonths(9).AddDays(1));
-            Assert.That(factory.Level, Is.EqualTo(2));
+            Assert.That(company.Facilities.ModuleProblem(factory, ModuleCatalog.Get(ModuleCatalog.TankLine)), Does.Contain("Already adding"));
+            company.Advance(Start.AddMonths(bay.Months).AddDays(-1));
+            Assert.That(factory.Count(ModuleCatalog.IntegrationBay), Is.EqualTo(0), "still building");
+            company.Advance(Start.AddMonths(bay.Months).AddDays(1));
+            Assert.That(factory.Count(ModuleCatalog.IntegrationBay), Is.EqualTo(1));
             bp.Tech = company.RocketTech;
-            Assert.That(bp.CostMillions, Is.EqualTo(before * 0.9).Within(1e-9));
+            Assert.That(bp.CostMillions, Is.EqualTo(before * 0.94).Within(1e-9));
 
-            // A better lab makes more science.
+            // A computing cluster makes more science.
             var lab = company.Facilities.Get(FacilityKind.ResearchLab);
-            company.Facilities.StartUpgrade(lab, company.Finances.NowUtc);
-            company.Advance(company.Finances.NowUtc.AddMonths(7));
-            Assert.That(lab.Level, Is.EqualTo(2));
+            company.Facilities.StartModule(lab, ModuleCatalog.Get(ModuleCatalog.Computing), company.Finances.NowUtc);
+            company.Advance(company.Finances.NowUtc.AddMonths(3));
+            Assert.That(lab.Count(ModuleCatalog.Computing), Is.EqualTo(1));
             double science = company.Research.Science;
             var month = new DateTime(company.Finances.NowUtc.Year, company.Finances.NowUtc.Month, 1).AddMonths(2);
             company.Advance(month);
             double perMonth = (company.Research.Science - science) / 2;
-            Assert.That(perMonth, Is.EqualTo(ResearchTeamInfo.SciencePerMonth(ResearchTeam.Small) * 1.4).Within(1e-6));
+            Assert.That(perMonth, Is.EqualTo(ResearchTeamInfo.SciencePerMonth(ResearchTeam.Small) * 1.15).Within(1e-6));
+        }
+
+        [Test]
+        public void ModulesHaveLimitsAndNeedTheirPrerequisites()
+        {
+            var company = NewProvider(800);
+            var f = company.Facilities;
+            var satellites = f.Get(FacilityKind.SatelliteFactory);
+            var room = ModuleCatalog.Get(ModuleCatalog.CleanRoom);
+            Assert.That(f.ModuleProblem(satellites, room), Does.Contain("first"), "the main building comes first");
+
+            f.StartUpgrade(satellites, Start);
+            var now = Start.AddMonths(FacilityCatalog.BuildMonths(FacilityKind.SatelliteFactory, 1));
+            company.Advance(now);
+            Assert.That(f.SatelliteBuildSlots, Is.EqualTo(1));
+            Assert.That(f.ModuleProblem(satellites, ModuleCatalog.Get(ModuleCatalog.ProductionLine)), Does.Contain("clean room"));
+            Assert.That(f.ModuleProblem(satellites, ModuleCatalog.Get(ModuleCatalog.AntennaRange)), Does.Contain("Research"));
+            for (int i = 0; i < room.MaxCount; i++)
+            {
+                f.StartModule(satellites, room, now);
+                now = now.AddMonths(room.Months);
+                company.Advance(now);
+            }
+            Assert.That(f.SatelliteBuildSlots, Is.EqualTo(1 + room.MaxCount));
+            Assert.That(f.ModuleProblem(satellites, room), Does.Contain("At most"));
+            Assert.That(f.ModuleProblem(satellites, ModuleCatalog.Get(ModuleCatalog.ProductionLine)), Is.Null);
+
+            // A worn building's modules work at half strength; out of service it does nothing.
+            satellites.Condition = 50;
+            Assert.That(f.SatelliteBuildSlots, Is.EqualTo(1 + room.MaxCount / 2));
+            satellites.Condition = 20;
+            Assert.That(f.SatelliteBuildSlots, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void PadsStillGrowInLevels()
+        {
+            var company = NewProvider(400);
+            var pad = company.Facilities.StartPad(LaunchSiteCatalog.Get("mahia"), Start);
+            company.Advance(Start.AddMonths(5));
+            Assert.That(pad.Level, Is.EqualTo(1));
+            company.Facilities.StartUpgrade(pad, company.Finances.NowUtc);
+            company.Advance(company.Finances.NowUtc.AddMonths(FacilityCatalog.BuildMonths(FacilityKind.LaunchPad, 2)));
+            Assert.That(pad.Level, Is.EqualTo(2));
+            Assert.That(company.Facilities.PadCapacityTonnes(LaunchSiteCatalog.Get("mahia")), Is.EqualTo(900));
+        }
+
+        [Test]
+        public void LaunchControlShortensPadTurnaround()
+        {
+            var company = NewProvider(400);
+            var pad = company.Facilities.AddPad("mahia", 1);
+            Assert.That(pad.TurnaroundDays, Is.EqualTo(21));
+            var control = company.Facilities.Get(FacilityKind.MissionControl);
+            company.Facilities.StartModule(control, ModuleCatalog.Get(ModuleCatalog.LaunchControl), Start);
+            company.Advance(Start.AddMonths(5));
+            Assert.That(pad.TurnaroundDays, Is.EqualTo(16));
+        }
+
+        [Test]
+        public void OldLevelsBecomeModules()
+        {
+            var company = NewProvider();
+            var f = company.Facilities;
+            f.Restore(FacilityKind.RocketFactory, null, 3, 100, true, 0, default, null);
+            var factory = f.Get(FacilityKind.RocketFactory);
+            Assert.That(factory.Level, Is.EqualTo(1));
+            Assert.That(factory.Modules, Is.EquivalentTo(ModuleCatalog.StarterSet(FacilityKind.RocketFactory, 3)));
+            Assert.That(f.LaunchFailureMultiplier, Is.LessThan(1), "a big factory has a quality lab");
         }
 
         [Test]
@@ -137,9 +208,10 @@ namespace SpaceCompany.Tests
             Assert.That(company.RocketTech.IsBaseline, Is.True);
             Assert.That(company.OwnLaunchProblem(LaunchSiteCatalog.Get("mahia"), 13_000, Start), Is.Null);
 
-            company.Facilities.StartUpgrade(company.Facilities.Get(FacilityKind.RocketFactory), Start);
+            var factory = company.Facilities.Get(FacilityKind.RocketFactory);
+            company.Facilities.StartModule(factory, ModuleCatalog.Get(ModuleCatalog.IntegrationBay), Start);
             company.Advance(Start.AddMonths(15));
-            Assert.That(company.RocketTech.ProductionCostMultiplier, Is.EqualTo(0.8 / 0.9).Within(1e-9));
+            Assert.That(company.RocketTech.ProductionCostMultiplier, Is.EqualTo(0.94).Within(1e-9));
         }
 
         [Test]

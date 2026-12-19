@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
@@ -12,8 +13,10 @@ namespace SpaceCompany.Core.Business
     public sealed class LaunchRecord
     {
         public LaunchRecord(int flightNumber, string rocketName, string siteName, string payloadName, DateTime launchUtc,
-            double costMillions, bool success)
+            double costMillions, bool success, string failureCause = null, bool ownRocket = true)
         {
+            FailureCause = success ? null : failureCause;
+            OwnRocket = ownRocket;
             FlightNumber = flightNumber;
             RocketName = rocketName;
             SiteName = siteName;
@@ -30,6 +33,12 @@ namespace SpaceCompany.Core.Business
         public DateTime LaunchUtc { get; }
         public double CostMillions { get; }
         public bool Success { get; }
+
+        /// <summary>What went wrong on a failed launch, or null.</summary>
+        public string FailureCause { get; }
+
+        /// <summary>The company's own rocket, not a launch bought from another company.</summary>
+        public bool OwnRocket { get; }
     }
 
     /// <summary>One of the company's own satellites in orbit.</summary>
@@ -96,11 +105,12 @@ namespace SpaceCompany.Core.Business
             _researchSalaries = new RecurringItem("Research team", LedgerCategory.Research,
                 ResearchTeamInfo.CostPerMonthMillions(Research.Team));
             Finances.AddRecurring(_researchSalaries);
-            Finances.MonthClosed += _ => Research.AddScience(ResearchTeamInfo.SciencePerMonth(Research.Team) *
-                                                             FacilityCatalog.ScienceMultiplier(Facilities.WorkingLevel(FacilityKind.ResearchLab)));
+            Finances.MonthClosed += _ => Research.AddScience(ResearchTeamInfo.SciencePerMonth(Research.Team) * Facilities.ScienceMultiplier);
             _startingTech = new HashSet<string>(Research.Known);
 
-            Facilities = new Facilities(Finances);
+            Facilities = new Facilities(Finances) { Knows = Research.Knows };
+            Research.SlotsFrom = () => Facilities.ResearchSlots;
+            Research.TimeFactor = branch => Facilities.ResearchTimeMultiplier(branch);
             foreach (var (kind, level) in DefaultFacilities(focus)) Facilities.SetLevel(kind, level);
             Facilities.MarkStart();
         }
@@ -215,7 +225,7 @@ namespace SpaceCompany.Core.Business
 
         /// <summary>Delta-v lost to gravity and drag on the way up, in m/s.</summary>
         public double AscentLossesMps =>
-            LaunchBudget.DefaultAscentLossesMps - (Research.Knows(Tech.AscentProfiles) ? 100 : 0);
+            LaunchBudget.DefaultAscentLossesMps - (Research.Knows(Tech.AscentProfiles) ? 100 : 0) - (Research.Knows(Tech.ThrottleRestart) ? 50 : 0);
 
         /// <summary>Engines the company can put on a stage: generic ones it has researched, plus its own real engines.</summary>
         public IReadOnlyList<EngineModel> AvailableEngines
@@ -247,14 +257,16 @@ namespace SpaceCompany.Core.Business
                 System.Func<string, bool> now = Research.Knows;
                 System.Func<string, bool> start = _startingTech.Contains;
                 bool priced = RealRocketsPricedIn;
+                // The factory's lines and bays; real companies' rockets are already priced for the factory they start with.
+                var factory = Facilities.Factory;
+                var startFactory = priced ? Facilities.StartFactory : FactoryEffects.None;
                 _rocketTech = new RocketTech
                 {
-                    TankMassMultiplier = TankMass(now) / (priced ? TankMass(start) : 1),
-                    TankCostMultiplier = TankCost(now) / (priced ? TankCost(start) : 1),
-                    EngineCostMultiplier = priced ? 1 : info.EngineCostMultiplier,
+                    TankMassMultiplier = TankMass(now) * factory.TankMass / (priced ? TankMass(start) * startFactory.TankMass : 1),
+                    TankCostMultiplier = TankCost(now) * factory.TankCost / (priced ? TankCost(start) * startFactory.TankCost : 1),
+                    EngineCostMultiplier = (priced ? 1 : info.EngineCostMultiplier) * factory.EngineCost / startFactory.EngineCost,
                     LaunchOperationsMultiplier = priced ? 1 : info.LaunchOperationsMultiplier,
-                    ProductionCostMultiplier = FacilityCatalog.RocketCostMultiplier(Facilities.WorkingLevel(FacilityKind.RocketFactory)) /
-                                               (priced ? FacilityCatalog.RocketCostMultiplier(Facilities.StartLevel(FacilityKind.RocketFactory)) : 1),
+                    ProductionCostMultiplier = factory.Production / startFactory.Production,
                 };
                 return _rocketTech;
             }
@@ -292,7 +304,7 @@ namespace SpaceCompany.Core.Business
 
         public double SatelliteCostMillions(PayloadKind kind, double massKg) =>
             SatelliteEconomics.BuildCostMillions(kind, massKg) * (kind == PayloadKind.TestMass ? 1 : FocusInfo.SatelliteCostMultiplier *
-                FacilityCatalog.SatelliteCostMultiplier(Facilities.WorkingLevel(FacilityKind.SatelliteFactory)));
+                Facilities.SatelliteCostMultiplier);
 
         /// <summary>Why the company's own rocket can't fly from this site right now, or null if it can.</summary>
         public string OwnLaunchProblem(LaunchSite site, double liftoffKg, DateTime nowUtc)
@@ -316,12 +328,51 @@ namespace SpaceCompany.Core.Business
             var info = FocusInfo;
             if (kind == PayloadKind.Communications)
             {
-                income *= info.CommsIncomeMultiplier;
+                income *= info.CommsIncomeMultiplier * Facilities.CommsIncomeMultiplier;
                 if (Research.Knows(Tech.LaserLinks)) income *= 1.25;
             }
             if (kind == PayloadKind.EarthImaging) income *= info.ImagingIncomeMultiplier;
             if (!Research.Knows(Tech.GroundStations)) income *= SatelliteEconomics.RentedGroundShare;
             return income;
+        }
+
+        // ----- Reliability ----------------------------------------------------------------------------
+
+        /// <summary>Flights of a design so far: the company's own, plus a real rocket's record before the game started.</summary>
+        public int FlightsOf(RocketBlueprint rocket)
+        {
+            if (rocket == null) return 0;
+            int flights = CompanyPresets.HeritageFlights(PresetId, rocket.Name);
+            foreach (var l in _launches)
+            {
+                if (l.OwnRocket && l.RocketName == rocket.Name) flights++;
+            }
+            return flights;
+        }
+
+        /// <summary>The company's quality work and know-how: the failure chance of its own rockets is multiplied by this.</summary>
+        public double FailureMultiplier =>
+            Facilities.LaunchFailureMultiplier * (Research.Knows(Tech.AscentProfiles) ? 0.9 : 1) * (Research.Knows(Tech.ThrottleRestart) ? 0.8 : 1);
+
+        /// <summary>Chance the rocket's next launch fails.</summary>
+        public double FailureChance(RocketBlueprint rocket) =>
+            rocket.IsHired ? LaunchReliability.HiredFailureChance : LaunchReliability.FailureChance(rocket, FlightsOf(rocket), FailureMultiplier);
+
+        /// <summary>Chance the rocket's next launch reaches orbit, 0 to 1.</summary>
+        public double Reliability(RocketBlueprint rocket) => 1 - FailureChance(rocket);
+
+        /// <summary>
+        /// Decides how the next launch of a rocket goes. The dice depend on the game and the flight number, so loading a
+        /// save and flying the same flight again gives the same result.
+        /// </summary>
+        public LaunchOutcome RollLaunch(RocketBlueprint rocket)
+        {
+            unchecked
+            {
+                int seed = Finances.Seed * 7919 + (_launches.Count + 1) * 104729;
+                foreach (char ch in rocket.Name ?? "") seed = seed * 31 + ch;
+                return LaunchReliability.Roll(new Random(seed), rocket, FailureChance(rocket));
+            }
         }
 
         /// <summary>Rocket plus building the payload it carries.</summary>
@@ -333,9 +384,12 @@ namespace SpaceCompany.Core.Business
         /// asset and earns service income; a test mass is simply a cost. Every flight adds science.
         /// </summary>
         /// <param name="ownRocket">The company's own rocket: it needs a working factory and a free pad at the site, and wears the pad.</param>
+        /// <param name="outcome">How the launch goes (see <see cref="RollLaunch"/>); a success when null. A failed launch loses
+        /// the rocket and its payload and earns only half the science.</param>
         public LaunchRecord RecordLaunch(LaunchPlan plan, string rocketName, string payloadName, double rocketCostMillions,
-            PayloadKind kind = PayloadKind.TestMass, bool ownRocket = false)
+            PayloadKind kind = PayloadKind.TestMass, bool ownRocket = false, LaunchOutcome outcome = null)
         {
+            outcome = outcome ?? LaunchOutcome.Success;
             if (!plan.CanReachOrbit) throw new InvalidOperationException(plan.Problem);
             if (ownRocket)
             {
@@ -348,7 +402,11 @@ namespace SpaceCompany.Core.Business
             if (!CanAfford(total)) throw new InvalidOperationException("Not enough funds.");
 
             Advance(plan.LaunchUtc);
-            if (kind == PayloadKind.Customer)
+            if (!outcome.Succeeded)
+            {
+                Finances.Spend(LedgerCategory.LaunchCosts, total, $"{rocketName}: {payloadName} (lost)");
+            }
+            else if (kind == PayloadKind.Customer)
             {
                 Finances.Spend(LedgerCategory.LaunchCosts, total, $"{rocketName}: {payloadName}");
             }
@@ -362,13 +420,22 @@ namespace SpaceCompany.Core.Business
             {
                 Finances.Spend(LedgerCategory.LaunchCosts, total, $"{rocketName}: {payloadName}");
             }
-            Finances.MarketPremiumMillions += CompanyFinances.TrackRecordPerLaunchMillions;
-            Research.AddScience(FocusInfo.SciencePerLaunch + (_launches.Count == 0 ? FirstOrbitScience : 0));
+            if (outcome.Succeeded)
+            {
+                Finances.MarketPremiumMillions += CompanyFinances.TrackRecordPerLaunchMillions;
+                Research.AddScience(FocusInfo.SciencePerLaunch + (!_launches.Any(l => l.Success) ? FirstOrbitScience : 0));
+            }
+            else
+            {
+                // Investors mark the company down; engineers learn from what broke.
+                Finances.MarketPremiumMillions = System.Math.Max(0, Finances.MarketPremiumMillions - 2 * CompanyFinances.TrackRecordPerLaunchMillions);
+                Research.AddScience(FocusInfo.SciencePerLaunch / 2);
+            }
 
             var record = new LaunchRecord(_launches.Count + 1, rocketName, plan.Site.Name, payloadName, plan.LaunchUtc,
-                total, success: true);
+                total, outcome.Succeeded, outcome.Cause, ownRocket);
             _launches.Add(record);
-            if (ownRocket) Facilities.UsePad(plan.Site, plan.LaunchUtc);
+            if (ownRocket) Facilities.UsePad(plan.Site, plan.LaunchUtc, failed: !outcome.Succeeded);
             return record;
         }
     }

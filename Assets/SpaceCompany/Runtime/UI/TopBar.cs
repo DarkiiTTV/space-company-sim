@@ -30,6 +30,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _pauseIcon;
         private readonly Label _warp;
         private readonly Label _cash;
+        private readonly Label _netCaption, _net;
         private readonly Label _reputation;
         private readonly NavButton _finance, _research, _market, _facilities, _sites, _satellites, _hangar, _launch, _saves;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
@@ -77,6 +78,15 @@ namespace SpaceCompany.Runtime.UI
             _cash = Ui.Label("", "funds");
             money.Add(_cash);
             Root.Add(money);
+
+            // Net earnings of the quarter so far, green or red. Opens the finances.
+            var quarter = Ui.Element("topbar-section", "topbar-stack", "topbar-net");
+            _netCaption = Ui.Label("", "topbar-caption");
+            _net = Ui.Label("", "net-value");
+            quarter.Add(_netCaption);
+            quarter.Add(_net);
+            quarter.RegisterCallback<ClickEvent>(_ => Hud.ShowFinance(!Hud.Finance.Visible));
+            Root.Add(quarter);
 
             // Reputation: clients pick on it, and long-term deals come with it.
             var standing = Ui.Element("topbar-section", "topbar-stack", "topbar-rep");
@@ -156,6 +166,7 @@ namespace SpaceCompany.Runtime.UI
 
             Ui.SetText(_cash, Format.Money(Game.Company.FundsMillions));
             Ui.SetClass(_cash, "funds--negative", Game.Company.FundsMillions < 0);
+            RefreshNet();
             if (Game.Market != null)
             {
                 double reputation = Game.Market.PlayerReputation;
@@ -176,6 +187,18 @@ namespace SpaceCompany.Runtime.UI
 
             RefreshResearch();
             RefreshMarket();
+        }
+
+        /// <summary>This quarter's net earnings so far: green when the company is making money, red when it's losing it.</summary>
+        private void RefreshNet()
+        {
+            var quarter = Game.Company.Finances.CurrentQuarter;
+            double net = quarter?.NetIncome ?? 0;
+            bool flat = System.Math.Abs(net) < 0.05;
+            Ui.SetText(_netCaption, quarter != null ? $"{quarter.Quarter.Label.ToUpperInvariant()} NET" : "QUARTER NET");
+            Ui.SetText(_net, flat ? Format.Money(0) : Format.Change(net));
+            Ui.SetClass(_net, "net-value--up", !flat && net > 0);
+            Ui.SetClass(_net, "net-value--down", !flat && net < 0);
         }
 
         private void RefreshLogo()
@@ -204,13 +227,13 @@ namespace SpaceCompany.Runtime.UI
             Ui.Show(_research.Progress, running);
             if (running) _research.ProgressFill.style.width = Length.Percent((float)(research.Progress(Game.Clock.NowUtc) * 100));
 
-            string key = $"{research.Version}|{(int)research.Science}";
+            string key = $"{research.Version}|{(int)research.Science}|{research.Slots}";
             if (key != _researchKey)
             {
                 _researchKey = key;
-                _researchReady = !running && TechTree.All.Any(n => !n.IsFuture && research.WhyNot(n) == null);
+                _researchReady = research.HasFreeSlot && TechTree.All.Any(n => !n.IsFuture && research.WhyNot(n) == null);
             }
-            Ui.Show(_research.Dot, !running && _researchReady);
+            Ui.Show(_research.Dot, _researchReady);
         }
 
         /// <summary>The badge shows contracts waiting for your launch, or new contracts you haven't looked at yet.</summary>

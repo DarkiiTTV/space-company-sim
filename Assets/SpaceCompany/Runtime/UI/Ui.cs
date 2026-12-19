@@ -56,12 +56,20 @@ namespace SpaceCompany.Runtime.UI
             return row;
         }
 
-        /// <summary>Title on the left and a small close button on the right.</summary>
-        public static Label Header(VisualElement parent, string title, Action onClose)
+        /// <summary>Title on the left (after the panel's icon, if it has one) and a small close button on the right.</summary>
+        public static Label Header(VisualElement parent, string title, Action onClose, SpaceCompany.Core.Graphics.UiIcon? icon = null)
         {
             var row = Element("header-row");
+            var titleGroup = Row("header-title");
+            if (icon.HasValue)
+            {
+                var badge = Element("header-icon-badge");
+                badge.Add(Icon(icon.Value, "header-icon"));
+                titleGroup.Add(badge);
+            }
             var label = Label(title, "title");
-            row.Add(label);
+            titleGroup.Add(label);
+            row.Add(titleGroup);
             if (onClose != null) row.Add(Button("\u00d7", onClose, "btn--small", "btn--close"));
             parent.Add(row);
             return label;
