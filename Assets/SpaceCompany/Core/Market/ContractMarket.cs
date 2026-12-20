@@ -58,6 +58,7 @@ namespace SpaceCompany.Core.Market
         private const double RivalLaunchCostShare = 0.7, RivalBuildCostShare = 0.75, RivalServiceCostShare = 0.3;
 
         private readonly Company _player;
+        private readonly int _seed;
         private readonly Random _random;
         /// <summary>Luck for companies' own orders, kept apart so they don't shift the rest of the market's luck.</summary>
         private readonly Random _orderRandom;
@@ -68,17 +69,23 @@ namespace SpaceCompany.Core.Market
         private readonly List<Acquisition> _acquisitions = new List<Acquisition>();
         private int _nextId = 1;
         private DateTime _nextPostUtc;
+
+        /// <summary>When the game started: the modern day, or the space race with history still to come.</summary>
+        public GameEra Era { get; }
         private DateTime _nextMonthUtc;
 
-        public ContractMarket(Company player, DateTime startUtc, int seed, IEnumerable<RivalCompany> rivals, double playerReputation)
-            : this(player, startUtc, seed, rivals, playerReputation, postStartingContracts: true)
+        public ContractMarket(Company player, DateTime startUtc, int seed, IEnumerable<RivalCompany> rivals, double playerReputation,
+            GameEra era = GameEra.Modern)
+            : this(player, startUtc, seed, rivals, playerReputation, postStartingContracts: true, era)
         {
         }
 
         private ContractMarket(Company player, DateTime startUtc, int seed, IEnumerable<RivalCompany> rivals, double playerReputation,
-            bool postStartingContracts)
+            bool postStartingContracts, GameEra era)
         {
             _player = player ?? throw new ArgumentNullException(nameof(player));
+            _seed = seed;
+            Era = era;
             // Client builds take their production lines first; the company's own satellites get the rest.
             _player.ClientBuildLines = () => PlayerActive.Count(c => c.Type == ContractType.SatelliteBuild);
             _random = new Random(seed);
@@ -98,6 +105,7 @@ namespace SpaceCompany.Core.Market
                 // Start with a board that's already busy, closing at different times.
                 for (int i = 0; i < 6; i++) Post(startUtc.AddDays(-_random.Next(0, 18)));
                 Network = CreateNetwork(startUtc);
+                ApplyEraToNetwork(startUtc);
                 MoveEngineSalesOutOfBusinessLines();
                 AnnounceProgrammes(startUtc);
                 OpenCrewSales();
@@ -110,9 +118,9 @@ namespace SpaceCompany.Core.Market
         internal static ContractMarket Restore(Company player, int seed, IEnumerable<RivalCompany> rivals, DateTime nowUtc,
             double playerReputation, int playerContractsWon, int nextId, DateTime nextPostUtc, DateTime nextMonthUtc,
             IEnumerable<ClientContract> open, IEnumerable<ClientContract> closed, IEnumerable<SeriesOffer> offers = null,
-            IEnumerable<Acquisition> acquisitions = null, ConnectivityMarket network = null)
+            IEnumerable<Acquisition> acquisitions = null, ConnectivityMarket network = null, GameEra era = GameEra.Modern)
         {
-            var market = new ContractMarket(player, nowUtc, seed, rivals, playerReputation, postStartingContracts: false)
+            var market = new ContractMarket(player, nowUtc, seed, rivals, playerReputation, postStartingContracts: false, era)
             {
                 PlayerContractsWon = playerContractsWon,
                 _nextId = nextId,
@@ -135,6 +143,7 @@ namespace SpaceCompany.Core.Market
             }
             // A game saved before networks existed starts them now.
             market.Network = network ?? market.CreateNetwork(nowUtc);
+            market.ApplyEraToNetwork(nowUtc);
             market.Changed(board: true);
             return market;
         }
@@ -182,6 +191,9 @@ namespace SpaceCompany.Core.Market
         public Func<double, double, double> PlayerLiftKg { get; set; }
 
         public double PlayerReputation { get; private set; }
+
+        /// <summary>The reputation clients weigh when they compare bids: the company's own, plus what a good head of sales adds.</summary>
+        public double BidReputation => Math.Min(99, PlayerReputation + _player.SalesReputationBonus);
         public int PlayerContractsWon { get; private set; }
 
         /// <summary>Satellite connectivity, region by region: the player's own network and the rivals'.</summary>
@@ -487,6 +499,18 @@ namespace SpaceCompany.Core.Market
         /// Starts the networks of the rivals in the game. Their books already count their networks as part of their business,
         /// so that part moves out of their other business lines and is booked by the network from now on.
         /// </summary>
+        /// <summary>In a space-race game, the demand for satellite internet that exists in this year (none until the 1990s).</summary>
+        private void ApplyEraToNetwork(DateTime nowUtc)
+        {
+            if (Era != GameEra.SpaceRace || Network == null) return;
+            double broadband = Eras.BroadbandDemand(nowUtc.Year), iot = Eras.IotDemand(nowUtc.Year);
+            Network.FreezeGrowth = nowUtc.Year < Eras.ModernYear;
+            if (Network.DemandFactor == broadband && Network.IotDemandFactor == iot) return;
+            Network.DemandFactor = broadband;
+            Network.IotDemandFactor = iot;
+            RecomputeNetwork();
+        }
+
         private ConnectivityMarket CreateNetwork(DateTime startUtc)
         {
             var network = ConnectivityMarket.Create(_player.Name, _rivals.Select(r => (r.Id, r.Name)), startUtc);
@@ -823,12 +847,18 @@ namespace SpaceCompany.Core.Market
 
         private double NextGapDays()
         {
-            double mean = 30.0 / ContractsPerMonth;
+            // Racing governments post more often.
+            double race = ActiveEvents.Where(e => e.Kind == WorldEventKind.SpaceRace).Sum(e => e.Strength);
+            double mean = 30.0 / ContractsPerMonth / (1 + 0.5 * race);
             return Math.Max(0.5, -Math.Log(1 - _random.NextDouble()) * mean);
         }
 
         private void StartMonth(DateTime monthUtc)
         {
+            // News first: budgets, groundings and investors' mood for the month.
+            StepEvents(monthUtc);
+            ApplyEraToNetwork(monthUtc);
+
             // Client builds stall while the satellite factory is out of service.
             if (_player.Facilities.WorkingLevel(FacilityKind.SatelliteFactory) <= 0)
             {
@@ -879,7 +909,7 @@ namespace SpaceCompany.Core.Market
                     r.Books.Spend(LedgerCategory.ExistingBusinessCosts, c.PriceMillions * RivalServiceCostShare, "Service delivery");
                 }
 
-                int launches = Poisson(r.OwnLaunchesPerYear / 12);
+                int launches = IsGrounded(r) ? 0 : Poisson(r.OwnLaunchesPerYear / 12);
                 for (int i = 0; i < launches; i++)
                 {
                     r.LaunchesThisYear++;
@@ -890,6 +920,7 @@ namespace SpaceCompany.Core.Market
                         r.Failures++;
                         r.Reputation = Math.Max(5, r.Reputation - 3);
                         r.Books.MarketPremiumMillions *= 0.98;
+                        MaybeGround(r.Id, r.Name, null, monthUtc);
                     }
                 }
             }
@@ -924,6 +955,13 @@ namespace SpaceCompany.Core.Market
         private void Post(DateTime postedUtc)
         {
             var contract = ContractGenerator.Create(_nextId++, postedUtc, _random);
+            if (contract.ClientKind != ClientKind.Company)
+            {
+                double factor = GovernmentBudgetFactor(contract.ClientCountry);
+                // A government that cut its budget posts fewer contracts; the ones it posts have less money.
+                if (factor < 1 && EventRandom.NextDouble() > factor) return;
+                contract.BudgetMillions = Math.Round(contract.BudgetMillions * factor, 2);
+            }
             _open.Add(contract);
             _open.Sort((a, b) => a.BidsCloseUtc.CompareTo(b.BidsCloseUtc));
             Changed(board: true);
@@ -950,13 +988,15 @@ namespace SpaceCompany.Core.Market
                     if (Array.IndexOf(rival.ServiceKinds, contract.SatelliteKind) < 0 || rival.Services.Count >= rival.ServiceCapacity) return null;
                     return Math.Min(contract.BudgetMillions, contract.BudgetMillions * 0.86 * rival.PriceFactor);
             }
-            if (!rival.Launches || rival.LaunchBacklog >= rival.ContractLaunchesPerYear) return null;
+            if (!rival.Launches || rival.LaunchBacklog >= rival.ContractLaunchesPerYear || IsGrounded(rival)) return null;
 
             var (cheapest, _) = rival.CheapestFor(contract);
-            if (cheapest != null && cheapest.PriceMillions * rival.PriceFactor * 0.92 <= contract.BudgetMillions)
+            // Parts shortages make everyone's rockets dearer.
+            double costs = CostFactor;
+            if (cheapest != null && cheapest.PriceMillions * rival.PriceFactor * costs * 0.92 <= contract.BudgetMillions)
             {
                 vehicle = cheapest;
-                return Math.Min(contract.BudgetMillions, cheapest.PriceMillions * rival.PriceFactor);
+                return Math.Min(contract.BudgetMillions, cheapest.PriceMillions * rival.PriceFactor * costs);
             }
 
             // Big launchers take small satellites to sun-synchronous orbit as shared rides.
@@ -987,7 +1027,7 @@ namespace SpaceCompany.Core.Market
             }
             if (contract.PlayerBidMillions is double mine)
             {
-                bids.Add((PlayerId, _player.Name, mine, Score(mine, contract.BudgetMillions, PlayerReputation) * _player.Facilities.BidScoreMultiplier, null));
+                bids.Add((PlayerId, _player.Name, mine, Score(mine, contract.BudgetMillions, BidReputation) * _player.Facilities.BidScoreMultiplier, null));
             }
             contract.BidCount = bids.Count;
 
@@ -1061,6 +1101,14 @@ namespace SpaceCompany.Core.Market
 
         private void RivalFlies(RivalCompany rival, ClientContract contract)
         {
+            var grounded = contract.Type == ContractType.Launch ? RivalGrounding(rival) : null;
+            if (grounded != null)
+            {
+                // The launch waits until the rocket may fly again.
+                contract.ScheduledLaunchUtc = grounded.EndUtc.AddDays(3 + _random.Next(10));
+                Changed(board: false);
+                return;
+            }
             rival.Backlog.Remove(contract);
             if (contract.Type == ContractType.Launch)
             {
@@ -1082,6 +1130,8 @@ namespace SpaceCompany.Core.Market
                 contract.Status = ContractStatus.Completed;
                 rival.ContractRevenueMillions += contract.PriceMillions;
                 rival.Reputation = Math.Min(99, rival.Reputation + 1);
+                // Early rocket firms learn with every flight (in the modern day their rockets are mature).
+                if (Era == GameEra.SpaceRace) rival.Reliability = Math.Min(0.97, rival.Reliability + 0.002);
                 books.Earn(launch ? LedgerCategory.LaunchServices : LedgerCategory.ContractRevenue, contract.PriceMillions - contract.AdvanceMillions,
                     $"{contract.ClientName}: {contract.PayloadName}");
                 books.MarketPremiumMillions += CompanyFinances.TrackRecordPerLaunchMillions * 0.2;
@@ -1095,6 +1145,7 @@ namespace SpaceCompany.Core.Market
                 rival.ContractRevenueMillions += contract.AdvanceMillions;
                 rival.Reputation = Math.Max(5, rival.Reputation - 8);
                 books.MarketPremiumMillions *= 0.97;
+                if (launch) MaybeGround(rival.Id, rival.Name, null, when);
                 if (launch) OrderLaunched(contract, false, when);
                 else ClientWritesOff(contract, contract.AdvanceMillions, when, $"{contract.PayloadName}: build failed at {rival.Name}");
             }

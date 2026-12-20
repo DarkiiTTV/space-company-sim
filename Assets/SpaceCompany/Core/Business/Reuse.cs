@@ -91,10 +91,13 @@ namespace SpaceCompany.Core.Business
         public double FlightCostMillions(RocketBlueprint rocket)
         {
             if (rocket == null) return 0;
-            if (rocket.IsHired || !rocket.RecoverFirstStage) return rocket.CostMillions;
+            if (rocket.IsHired) return rocket.CostMillions;
+            // Parts shortages and a good head of structures change what building the rocket costs.
+            double factor = WorldCostFactor * StaffRocketCostFactor;
+            if (!rocket.RecoverFirstStage) return rocket.CostMillions * factor;
             double cost = rocket.CostMillions + RecoveryCostMillions(rocket);
             if (NextBooster(rocket) != null) cost -= rocket.BoosterCostMillions * (1 - BoosterRefurbishmentShare);
-            return cost;
+            return cost * factor;
         }
 
         /// <summary>A flight with a brand-new booster, whatever the fleet holds.</summary>

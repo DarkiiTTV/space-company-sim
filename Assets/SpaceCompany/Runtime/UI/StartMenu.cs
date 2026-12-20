@@ -76,6 +76,10 @@ namespace SpaceCompany.Runtime.UI
         private string _hqPlaceName;
         private StartingCapital _capital = StartingCapital.Standard;
         private CompanyFocus _focus = CompanyFocus.LaunchProvider;
+        private GameEra _era = GameEra.Modern;
+        private Button _modernEra, _spaceRaceEra;
+        private Label _eraDetail;
+        private GameEra? _eraShown;
         private readonly List<(CompanyFocus focus, Button button)> _focusButtons = new List<(CompanyFocus, Button)>();
         private Label _focusStrengths, _focusTech, _focusKit;
         private CompanyFocus? _focusShown;
@@ -388,11 +392,18 @@ namespace SpaceCompany.Runtime.UI
             // Era
             scroll.Add(Ui.Label("ERA", "section"));
             var eraRow = Ui.Row("option-row");
-            eraRow.Add(Ui.Button("Modern day\nStarts January 2027", null, "option", "btn--active"));
-            var historical = Ui.Button("Space race\nComing later", null, "option");
-            historical.SetEnabled(false);
-            eraRow.Add(historical);
+            _modernEra = Ui.Button("Modern day\nStarts January 2027", () => _era = GameEra.Modern, "option");
+            _spaceRaceEra = Ui.Button("The space race\nStarts January 1961", () =>
+            {
+                _era = GameEra.SpaceRace;
+                // Real companies start in the modern day only.
+                if (_presetMode) SetPresetMode(false);
+            }, "option");
+            eraRow.Add(_modernEra);
+            eraRow.Add(_spaceRaceEra);
             scroll.Add(eraRow);
+            _eraDetail = Ui.Label("", "muted", "wrap", "focus-detail-line");
+            scroll.Add(_eraDetail);
 
             // Footer
             var footer = Ui.Row("setup-footer");
@@ -636,7 +647,12 @@ namespace SpaceCompany.Runtime.UI
             _focusShown = info.Focus;
             _focusStrengths.text = info.Strengths;
             var tech = new List<string>();
-            foreach (var id in info.StartingTech) tech.Add(TechTree.Get(id).Name);
+            int year = Eras.StartUtc(_era).Year;
+            foreach (var id in info.StartingTech)
+            {
+                if (_era == GameEra.SpaceRace && TechHistory.YearOf(id) > year) continue;
+                tech.Add(TechTree.Get(id).Name);
+            }
             _focusTech.text = "Starts knowing: " + string.Join(", ", tech) + ".";
             var kit = new List<string>();
             foreach (var rocket in info.CreateRockets()) kit.Add(rocket.Name + " rocket design");
@@ -725,7 +741,7 @@ namespace SpaceCompany.Runtime.UI
             if (!_hq.HasValue || _hqCountry == null || string.IsNullOrWhiteSpace(_name.value)) return;
             var logo = string.IsNullOrWhiteSpace(_logo.Wordmark) ? _logo.With(wordmark: _name.value.Trim()) : _logo;
             var profile = new CompanyProfile(_name.value, logo, _hq.Value, _hqPlaceName, _hqCountry.Name, _hqCountry.IsoA3);
-            Game.FoundCompany(profile, _capital, _focus);
+            Game.FoundCompany(profile, _capital, _focus, _era);
         }
 
         public override void Refresh()
@@ -752,7 +768,15 @@ namespace SpaceCompany.Runtime.UI
             Ui.Show(_globeHint, !_presetMode && !_hq.HasValue);
             foreach (var (capital, button) in _capitalOptions) Ui.SetClass(button, "btn--active", capital == _capital);
             foreach (var (focus, button) in _focusButtons) Ui.SetClass(button, "focus-card--selected", focus == _focus);
-            if (_focusShown != _focus) ShowFocus(CompanyFocusInfo.Get(_focus));
+            if (_focusShown != _focus || _eraShown != _era)
+            {
+                ShowFocus(CompanyFocusInfo.Get(_focus));
+                _eraShown = _era;
+                Ui.SetText(_eraDetail, Eras.Describe(_era) + (_era == GameEra.SpaceRace ? " Real companies can only be run in the modern day." : ""));
+            }
+            Ui.SetClass(_modernEra, "btn--active", _era == GameEra.Modern);
+            Ui.SetClass(_spaceRaceEra, "btn--active", _era == GameEra.SpaceRace);
+            if (_realMode.enabledSelf != (_era == GameEra.Modern)) _realMode.SetEnabled(_era == GameEra.Modern);
 
             bool ready;
             if (_presetMode)

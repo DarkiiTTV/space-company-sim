@@ -22,6 +22,7 @@ namespace SpaceCompany.Runtime.UI
             Open,
             Yours,
             Rivals,
+            News,
         }
 
         private const float DefaultBidShare = 0.9f;
@@ -54,7 +55,7 @@ namespace SpaceCompany.Runtime.UI
             Root.Add(_subtitle);
 
             var tabs = Ui.Element("tabs");
-            foreach (var (tab, name) in new[] { (Tab.Open, "Open contracts"), (Tab.Yours, "Your contracts"), (Tab.Rivals, "Rivals") })
+            foreach (var (tab, name) in new[] { (Tab.Open, "Open contracts"), (Tab.Yours, "Your contracts"), (Tab.Rivals, "Rivals"), (Tab.News, "World news") })
             {
                 var t = tab;
                 var button = Ui.Button(name, () => _tab = t, "btn--tab");
@@ -125,6 +126,11 @@ namespace SpaceCompany.Runtime.UI
                 Ui.SetClass(button, "btn--active", tab == _tab);
                 if (tab == Tab.Open) Ui.SetText(button, $"Open contracts ({market.Open.Count})");
                 if (tab == Tab.Yours) Ui.SetText(button, active > 0 ? $"Your contracts ({active})" : "Your contracts");
+                if (tab == Tab.News)
+                {
+                    int running = market.ActiveEvents.Count();
+                    Ui.SetText(button, running > 0 ? $"World news ({running})" : "World news");
+                }
             }
             RefreshStanding(market);
             Ui.SetText(_subtitle, "Clients choose on price and reputation. Launches and builds pay 20% on signing and the rest when done; " +
@@ -139,7 +145,7 @@ namespace SpaceCompany.Runtime.UI
             if (!_filterChosen) _filter = DefaultFilter(Game.Company.Focus);
 
             // Rebuild when something changed, or once a game day so the countdowns stay right.
-            string version = _tab == Tab.Rivals ? market.Version.ToString() : market.BoardVersion.ToString();
+            string version = _tab == Tab.Rivals ? market.Version.ToString() : _tab == Tab.News ? market.EventsVersion.ToString() : market.BoardVersion.ToString();
             string designs = string.Join(";", Game.Blueprints.Select(Estimates.Signature));
             string key = $"{Game.Session}|{_tab}|{version}|{market.NowUtc:yyyyMMdd}|{Game.Company.Research.Version}|{designs}|" +
                          $"{Game.Company.Facilities.Version}|{Game.Company.Satellites.Count}|{_filter}";
@@ -150,6 +156,7 @@ namespace SpaceCompany.Runtime.UI
             {
                 case Tab.Open: BuildOpen(market); break;
                 case Tab.Yours: BuildYours(market); break;
+                case Tab.News: BuildNews(market); break;
                 default: BuildRivals(market); break;
             }
         }
@@ -560,6 +567,65 @@ namespace SpaceCompany.Runtime.UI
         // ----- Rivals -------------------------------------------------------------------------------
 
         private static readonly string[] RivalColumns = { "Company", "Offers", "Launches this year", "Contracts won", "Contracts in hand", "Reputation" };
+
+        // ----- World news -----------------------------------------------------------------------------
+
+        private void BuildNews(ContractMarket market)
+        {
+            var now = market.NowUtc;
+            var active = market.ActiveEvents.OrderBy(e => e.EndUtc).ToList();
+            _content.Add(Ui.Label("HAPPENING NOW", "section"));
+            if (active.Count == 0)
+            {
+                _content.Add(Ui.Label("A quiet time: no budget cuts, groundings or market swings right now.", "muted", "wrap"));
+            }
+            foreach (var e in active)
+            {
+                var card = Ui.Element("stage-card", "news-card");
+                Ui.SetClass(card, "news-card--player", e.AffectsPlayer);
+                var top = Ui.Row("news-card-top");
+                top.Add(Ui.Label(e.Title, "stage-title"));
+                top.Add(Ui.Element("spacer"));
+                top.Add(Ui.Label(e.EndUtc > e.StartUtc ? $"until {e.EndUtc:MMM yyyy}" : $"{e.StartUtc:d MMM yyyy}", "muted"));
+                card.Add(top);
+                card.Add(Ui.Label(e.Effect + ".", NewsTone(e), "wrap"));
+                card.Add(Ui.Label(e.Text, "muted", "wrap"));
+                _content.Add(card);
+            }
+
+            var past = market.Events.Where(e => !e.IsActive(now)).OrderByDescending(e => e.StartUtc).Take(40).ToList();
+            if (past.Count > 0)
+            {
+                _content.Add(Ui.Label("EARLIER", "section"));
+                foreach (var e in past)
+                {
+                    var row = Ui.Row("news-row");
+                    row.Add(Ui.Label(e.StartUtc.ToString("MMM yyyy"), "muted", "news-date"));
+                    row.Add(Ui.Label(e.Kind == WorldEventKind.News ? e.Title : $"{e.Title}: {Lower(e.Effect)}", "wrap", "news-text"));
+                    _content.Add(row);
+                }
+            }
+            _content.Add(Ui.Label("Governments cut and boost their space budgets, rockets that fail can be grounded while the cause is " +
+                                  "found, the Sun sometimes knocks out satellites (radiation-hardened ones fare far better), and " +
+                                  "investors swing between greed and fear. All of it is a game's rough take on how the world works.",
+                "muted", "finance-footnote", "wrap"));
+        }
+
+        private static string Lower(string text) => string.IsNullOrEmpty(text) ? "" : char.ToLowerInvariant(text[0]) + text.Substring(1);
+
+        private static string NewsTone(WorldEvent e)
+        {
+            switch (e.Kind)
+            {
+                case WorldEventKind.SpaceRace:
+                case WorldEventKind.InvestorBoom:
+                    return "good";
+                case WorldEventKind.News:
+                    return "muted";
+                default:
+                    return "warn";
+            }
+        }
 
         private void BuildRivals(ContractMarket market)
         {

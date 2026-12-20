@@ -1987,3 +1987,21 @@
 .crew-rocket { flex-direction: row; align-items: center; margin-top: 4px; }
 .sc-root Label.crew-rocket-name { min-width: 150px; -unity-font-style: bold; color: rgb(246, 248, 252); }
 .sc-root Label.crew-note { white-space: normal; color: rgb(200, 226, 210); }
+
+/* Key staff */
+.staff { width: 760px; }
+.staff-content { max-height: 600px; margin-top: 6px; }
+.sc-root Label.staff-status { margin: 0 0 6px 0; white-space: normal; }
+.staff-card { margin-bottom: 6px; }
+.staff-card-top { flex-direction: row; align-items: center; margin-bottom: 2px; }
+.staff-card--empty { opacity: 0.7; }
+.staff-card--candidate { border-left-width: 3px; border-left-color: rgba(120, 180, 255, 0.5); }
+.sc-root Label.staff-skill { -unity-font-style: bold; color: rgb(255, 214, 120); }
+
+/* World news */
+.news-card { margin-bottom: 6px; }
+.news-card--player { border-left-width: 3px; border-left-color: rgba(255, 190, 110, 0.6); }
+.news-card-top { flex-direction: row; align-items: center; margin-bottom: 2px; }
+.news-row { flex-direction: row; align-items: flex-start; margin: 2px 0; }
+.sc-root Label.news-date { min-width: 76px; }
+.sc-root Label.news-text { flex-shrink: 1; white-space: normal; }

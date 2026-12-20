@@ -114,6 +114,12 @@ namespace SpaceCompany.Core.Research
         /// <summary>Share of the usual time a branch's projects take (from the lab's test labs); 1 when not set.</summary>
         public Func<TechBranch, double> TimeFactor { get; set; }
 
+        /// <summary>
+        /// Why a node can't be started yet for reasons outside the lab (in a space-race game, a technology whose time hasn't
+        /// come), or null. Not set: nothing holds nodes back.
+        /// </summary>
+        public Func<TechNode, string> Gate { get; set; }
+
         public int Slots => System.Math.Max(1, SlotsFrom?.Invoke() ?? 1);
 
         public IReadOnlyCollection<string> Known => _known;
@@ -236,6 +242,8 @@ namespace SpaceCompany.Core.Research
             if (IsResearching(node)) return "Being researched.";
             var missing = node.Requires.Where(r => !Knows(r)).Select(r => TechTree.Get(r).Name).ToList();
             if (missing.Count > 0) return "Needs " + string.Join(" and ", missing) + ".";
+            string gate = Gate?.Invoke(node);
+            if (gate != null) return gate;
             if (!HasFreeSlot)
             {
                 return Slots == 1
@@ -247,7 +255,7 @@ namespace SpaceCompany.Core.Research
             return null;
         }
 
-        public bool IsAvailable(TechNode node) => !Knows(node.Id) && node.Requires.All(Knows);
+        public bool IsAvailable(TechNode node) => !Knows(node.Id) && node.Requires.All(Knows) && Gate?.Invoke(node) == null;
 
         public void Start(TechNode node, DateTime nowUtc)
         {

@@ -204,8 +204,53 @@ namespace SpaceCompany.Core.Save
                 .Set("satellites", satellites)
                 .Set("satelliteDesigns", designs)
                 .Set("production", WriteProduction(company))
+                .Set("era", Eras.Id(company.Era))
+                .Set("staff", WriteStaff(company))
                 .Set("engineMakers", Strings(company.EngineMakers.OrderBy(m => m, StringComparer.Ordinal)))
                 .Set("heritage", heritage);
+        }
+
+        private static Json WriteStaff(Company company)
+        {
+            Json People(IEnumerable<StaffMember> people)
+            {
+                var list = Json.Array();
+                foreach (var m in people)
+                {
+                    list.Add(Json.Object()
+                        .Set("id", m.Id).Set("name", m.Name).Set("country", m.Country).Set("post", m.Post.ToString())
+                        .Set("skill", m.Skill).Set("salary", m.SalaryMillions).Set("hired", m.HiredUtc)
+                        .Set("flights", m.Flights).Set("underpaid", m.MonthsUnderpaid));
+                }
+                return list;
+            }
+            return Json.Object()
+                .Set("members", People(company.Staff))
+                .Set("candidates", People(company.Candidates))
+                .Set("candidatesUtc", company.CandidatesUtc)
+                .Set("monthUtc", company.StaffMonthUtc);
+        }
+
+        private static void ReadStaff(Json st, Company company)
+        {
+            if (st.Kind != JsonKind.Object) return;
+            List<StaffMember> People(Json list)
+            {
+                var people = new List<StaffMember>();
+                foreach (var m in list.Items)
+                {
+                    var post = m["post"].AsEnum(StaffPost.Astronaut);
+                    people.Add(new StaffMember(m["id"].AsInt(people.Count + 1), m["name"].AsString("Someone"), m["country"].AsString(""), post,
+                        System.Math.Max(1, System.Math.Min(10, m["skill"].AsDouble(5))), System.Math.Max(0, m["salary"].AsDouble()))
+                    {
+                        HiredUtc = m["hired"].AsDate(),
+                        Flights = System.Math.Max(0, m["flights"].AsInt()),
+                        MonthsUnderpaid = System.Math.Max(0, m["underpaid"].AsInt()),
+                    });
+                }
+                return people;
+            }
+            company.RestoreStaff(People(st["members"]), People(st["candidates"]), st["candidatesUtc"].AsNullableDate(), st["monthUtc"].AsNullableDate());
         }
 
         /// <summary>Satellite orders and storage; designs are named by their place in the company's list.</summary>
@@ -497,7 +542,56 @@ namespace SpaceCompany.Core.Save
                 .Set("enginePurchases", market.PlayerEnginePurchasesMillions)
                 .Set("programmes", WriteProgrammes(market))
                 .Set("crew", WriteCrew(market))
+                .Set("era", Eras.Id(market.Era))
+                .Set("events", WriteEvents(market))
                 .Set("network", market.Network != null ? WriteNetwork(market.Network) : Json.Null);
+        }
+
+        private static Json WriteEvents(ContractMarket market)
+        {
+            var list = Json.Array();
+            foreach (var e in market.Events)
+            {
+                var countries = Json.Array();
+                foreach (var c in e.Countries) countries.Add(c);
+                list.Add(Json.Object()
+                    .Set("id", e.Id)
+                    .Set("kind", e.Kind.ToString())
+                    .Set("title", e.Title)
+                    .Set("text", e.Text)
+                    .Set("start", e.StartUtc)
+                    .Set("end", e.EndUtc)
+                    .Set("countries", countries)
+                    .Set("strength", e.Strength)
+                    .Set("company", e.CompanyId)
+                    .Set("rocket", e.Rocket)
+                    .Set("history", e.HistoryId)
+                    .Set("ended", e.Ended)
+                    .Set("player", e.AffectsPlayer));
+            }
+            return list;
+        }
+
+        private static void ReadEvents(Json m, ContractMarket market)
+        {
+            var events = new List<WorldEvent>();
+            foreach (var e in m["events"].Items)
+            {
+                if (!Enum.TryParse(e["kind"].AsString(""), out WorldEventKind kind)) continue;
+                var start = e["start"].AsDate();
+                var item = new WorldEvent(e["id"].AsInt(), kind, e["title"].AsString(""), e["text"].AsString(""), start, e["end"].AsDate(start))
+                {
+                    Countries = e["countries"].Items.Select(c => c.AsString()).Where(c => c != null).ToArray(),
+                    Strength = e["strength"].AsDouble(),
+                    CompanyId = e["company"].AsString(),
+                    Rocket = e["rocket"].AsString(),
+                    HistoryId = e["history"].AsString(),
+                    Ended = e["ended"].AsBool(),
+                    AffectsPlayer = e["player"].AsBool(),
+                };
+                events.Add(item);
+            }
+            market.RestoreEvents(events);
         }
 
         private static Json WriteCrew(ContractMarket market)
@@ -609,7 +703,7 @@ namespace SpaceCompany.Core.Save
             var potential = Json.Array();
             foreach (var r in NetworkRegions.All)
             {
-                potential.Add(Json.Object().Set("id", r.Id).Set("broadband", network.BroadbandPotential(r.Id)).Set("iot", network.IotPotential(r.Id)));
+                potential.Add(Json.Object().Set("id", r.Id).Set("broadband", network.RawBroadbandPotential(r.Id)).Set("iot", network.RawIotPotential(r.Id)));
             }
             var rivals = Json.Array();
             foreach (var op in network.Rivals) rivals.Add(WriteNetworkOperator(op));
@@ -1037,6 +1131,8 @@ namespace SpaceCompany.Core.Save
                 company.AddSatelliteDesign(design);
             }
             ReadProduction(c["production"], company);
+            company.Era = Eras.Parse(c["era"].AsString("modern"));
+            ReadStaff(c["staff"], company);
             foreach (var maker in c["engineMakers"].Items) company.AddEngineMaker(maker.AsString());
             foreach (var h in c["heritage"].Items) company.AddHeritage(h["rocket"].AsString(), h["flights"].AsInt());
 
@@ -1118,7 +1214,8 @@ namespace SpaceCompany.Core.Save
                 string id = a["id"].AsString();
                 if (id != null) acquisitions.Add(new Acquisition(id, a["name"].AsString(id), a["time"].AsDate(), a["price"].AsDouble()));
             }
-            var rivals = RivalCatalog.Create(company.PresetId);
+            var era = Eras.Parse(m["era"].AsString("modern"));
+            var rivals = RivalCatalog.Create(company.PresetId, era);
             rivals.RemoveAll(r => acquisitions.Any(a => a.CompanyId == r.Id));
             foreach (var saved in m["rivals"].Items)
             {
@@ -1175,11 +1272,12 @@ namespace SpaceCompany.Core.Save
             var market = ContractMarket.Restore(company, seed, rivals, now, m["reputation"].AsDouble(RivalCatalog.StartingReputation(company.PresetId)),
                 m["won"].AsInt(), m["nextId"].AsInt(1), m["nextPost"].AsDate(now.AddDays(4)),
                 m["nextMonth"].AsDate(new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1)), open, closed, offers,
-                acquisitions, m.Has("network") ? ReadNetwork(m["network"], company.Name) : null);
+                acquisitions, m.Has("network") ? ReadNetwork(m["network"], company.Name) : null, era);
             market.PlayerEngineSalesMillions = m["engineSales"].AsDouble();
             market.PlayerEnginePurchasesMillions = m["enginePurchases"].AsDouble();
             ReadProgrammes(m, market);
             ReadCrew(m, market);
+            ReadEvents(m, market);
             return market;
         }
 

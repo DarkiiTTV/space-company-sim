@@ -22,6 +22,9 @@ namespace SpaceCompany.Core.World
     /// <summary>Demo satellites for the globe prototype, one per common orbit type.</summary>
     public static class SatelliteCatalog
     {
+        /// <summary>The first year the demo satellite at this place in <see cref="Demo"/> could be up there (for a game set in the past).</summary>
+        public static int DemoYear(int index) => index == 0 ? 1971 : index == 1 ? 1972 : 1964;
+
         public static List<SatelliteInfo> Demo(DateTime epochUtc) => new List<SatelliteInfo>
         {
             new SatelliteInfo("Demo station (LEO, 51.6°)", "Demo client",

@@ -382,7 +382,8 @@ namespace SpaceCompany.Runtime.UI
             bool known = research.Knows(node.Id);
             var project = research.ProjectFor(node);
             string status = known ? "Known" : project != null ? $"Being researched, done {project.EndUtc:d MMM yyyy}" :
-                research.IsAvailable(node) ? "Ready to research" : "Needs other research first";
+                research.IsAvailable(node) ? "Ready to research" :
+                node.Requires.All(research.Knows) && research.Gate?.Invoke(node) is string notYet ? notYet : "Needs other research first";
             _side.Add(Ui.Label(status, known ? "good" : project != null ? "research-side-active" : "muted", "research-side-status"));
 
             _side.Add(Ui.Label(node.IsFuture ? node.Effect.Substring("Later:".Length).Trim() + " (This part of the game comes later.)" : node.Effect,

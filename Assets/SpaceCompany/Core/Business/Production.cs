@@ -142,7 +142,7 @@ namespace SpaceCompany.Core.Business
             int lines = FreeProductionLines;
             if (lines <= 0) return double.PositiveInfinity;
             double queued = _orders.Where(o => !o.Bought).Sum(o => WorkFor(o.Design, o.Count) - o.WorkDone);
-            return (queued + WorkFor(design, count)) / lines;
+            return (queued + WorkFor(design, count)) / (lines * StaffProductionSpeed);
         }
 
         /// <summary>
@@ -160,7 +160,7 @@ namespace SpaceCompany.Core.Business
                 work += WorkFor(o.Design, o.Count) - o.WorkDone;
                 if (o == order) break;
             }
-            return work / lines;
+            return work / (lines * StaffProductionSpeed);
         }
 
         /// <summary>The list price of satellites of a design, before anyone's discounts.</summary>
@@ -178,6 +178,8 @@ namespace SpaceCompany.Core.Business
             foreach (var module in Facilities.SatelliteCostModules()) yield return module;
             double research = Research.Effect(Tech.SatelliteProductionLine, 0.85);
             if (research != 1) yield return ($"{TechTree.Get(Tech.SatelliteProductionLine).Name} research", research);
+            foreach (var staff in StaffSatelliteDiscounts()) yield return staff;
+            if (WorldCostFactor != 1) yield return ("Parts shortage", WorldCostFactor);
         }
 
         /// <summary>Why the company can't order satellites of a design from its own factory, or null.</summary>
@@ -280,7 +282,7 @@ namespace SpaceCompany.Core.Business
             var from = _productionUpdatedUtc ?? nowUtc;
             _productionUpdatedUtc = nowUtc;
             if (nowUtc <= from) return;
-            double work = (nowUtc - from).TotalDays / 30.44 * FreeProductionLines;
+            double work = (nowUtc - from).TotalDays / 30.44 * FreeProductionLines * StaffProductionSpeed;
             while (work > 1e-12)
             {
                 var order = _orders.FirstOrDefault(o => !o.Bought);

@@ -40,7 +40,7 @@ namespace SpaceCompany.Core.Market
             foreach (var r in _rivals)
             {
                 if (!r.BuildsSatellites || design.MassKg > r.SatelliteMaxKg || !r.KnownTech.Contains(kindTech)) continue;
-                double price = Math.Round(_player.DesignListCostMillions(design, count) * Company.MakerMarkup * r.PriceFactor, 2);
+                double price = Math.Round(_player.DesignListCostMillions(design, count) * Company.MakerMarkup * r.PriceFactor * CostFactor, 2);
                 int lines = Math.Max(1, r.BuildsAtOnce - r.BuildBacklog);
                 bool series = r.Buildings.TryGetValue(FacilityKind.SatelliteFactory, out var modules) &&
                               modules.Contains(ModuleCatalog.ProductionLine);
@@ -434,10 +434,13 @@ namespace SpaceCompany.Core.Market
                     provider.Failures++;
                     provider.Reputation = Math.Max(5, provider.Reputation - 8);
                     books.MarketPremiumMillions *= 0.97;
+                    MaybeGround(provider.Id, provider.Name, null, utc);
                 }
                 Changed(board: false);
                 return;
             }
+            // Investigators may ground the player's rocket after a failure.
+            if (!succeeded) MaybeGround(PlayerId, _player.Name, rocket.Name, utc);
             foreach (var group in rocket.Stages.Where(s => s.Engine.SoldToAll && !_player.MakesEnginesOf(s.Engine.Maker)).GroupBy(s => s.Engine.Maker))
             {
                 double bill = group.Sum(s => s.Engine.CostMillions * s.EngineCount);

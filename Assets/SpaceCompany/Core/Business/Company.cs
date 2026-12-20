@@ -194,7 +194,9 @@ namespace SpaceCompany.Core.Business
 
             Facilities = new Facilities(Finances) { Knows = Research.Knows };
             Research.SlotsFrom = () => Facilities.ResearchSlots;
-            Research.TimeFactor = branch => Facilities.ResearchTimeMultiplier(branch);
+            Research.TimeFactor = branch => Facilities.ResearchTimeMultiplier(branch) * StaffResearchFactor(branch);
+            // A space-race company can't research what nobody yet knows how to do.
+            Research.Gate = node => Era == GameEra.SpaceRace ? TechHistory.NotYet(node.Id, Finances.NowUtc.Year) : null;
             foreach (var (kind, level) in DefaultFacilities(focus)) Facilities.SetLevel(kind, level);
             Facilities.MarkStart();
         }
@@ -308,7 +310,7 @@ namespace SpaceCompany.Core.Business
             // Without its own ground stations the company rents gateways for half as much again; its own get cheaper with practice.
             GatewayCostMultiplier = 1.5 * Research.Effect(Tech.GroundStations, 2.0 / 3),
             WholesaleMultiplier = CommsIncomeMultiplier,
-            CapacityMultiplier = Research.Effect(Tech.FrequencyReuse, 1.1),
+            CapacityMultiplier = Research.Effect(Tech.FrequencyReuse, 1.1) * StaffPayloadFactor,
             SupportCostMultiplier = Facilities.NetworkSupportMultiplier * Research.Effect(Tech.NetworkSoftware, 0.75),
             TerminalCostMultiplier = Research.Effect(Tech.UserTerminals, 0.6),
         };
@@ -332,6 +334,7 @@ namespace SpaceCompany.Core.Business
             Research.Advance(nowUtc);
             Facilities.Advance(nowUtc);
             AdvanceProduction(nowUtc);
+            AdvanceStaff(nowUtc);
             // New know-how (a satellite type, a bigger bus) may mean a first design to offer.
             if (Research.Version != _starterDesignsCheckedAt)
             {
@@ -418,7 +421,9 @@ namespace SpaceCompany.Core.Business
                 {
                     bool own = MakesEnginesOf(engine.Maker);
                     bool researched = engine.Maker == null && Research.KnowsAll(TechTree.EngineRequirements(engine.Id));
-                    if (own || researched || engine.SoldToAll) list.Add(engine);
+                    // In a space-race game, makers' catalogues only hold the engines of the day.
+                    bool onSale = engine.SoldToAll && (Era != GameEra.SpaceRace || Finances.NowUtc.Year >= TechHistory.EngineYear(engine.Id));
+                    if (own || researched || onSale) list.Add(engine);
                 }
                 return list;
             }
@@ -502,7 +507,33 @@ namespace SpaceCompany.Core.Business
 
         public double SatelliteCostMillions(PayloadKind kind, double massKg) =>
             SatelliteEconomics.BuildCostMillions(kind, massKg) * (kind == PayloadKind.TestMass ? 1 : FocusInfo.SatelliteCostMultiplier *
-                Facilities.SatelliteCostMultiplier * Research.Effect(Tech.SatelliteProductionLine, 0.85));
+                Facilities.SatelliteCostMultiplier * Research.Effect(Tech.SatelliteProductionLine, 0.85) * WorldCostFactor * StaffSatelliteCostFactor);
+
+        /// <summary>How much more building rockets and satellites costs because of what's happening in the world (parts shortages): 1 is normal.</summary>
+        public double WorldCostFactor { get; set; } = 1;
+
+        /// <summary>
+        /// Satellites lost in orbit (a solar storm): the rest of the group keeps flying, and the lost share of its value is written off.
+        /// </summary>
+        public void LoseSatellites(OwnedSatellite group, int lost, DateTime nowUtc, string cause)
+        {
+            int index = _satellites.IndexOf(group);
+            if (index < 0 || lost <= 0) return;
+            lost = System.Math.Min(lost, group.Count);
+            var asset = Finances.Assets.FirstOrDefault(a => a.Kind == AssetKind.Satellite && !a.IsRetired && a.Name == group.Name &&
+                                                            System.Math.Abs((a.AcquiredUtc - group.LaunchUtc).TotalDays) < 3);
+            Finances.ImpairAsset(asset, lost / (double)group.Count, $"{cause}: {lost} \u00d7 {group.Name} lost");
+            if (lost >= group.Count) _satellites.RemoveAt(index);
+            else
+            {
+                _satellites[index] = new OwnedSatellite(group.Name, group.Kind, group.MassKg, group.LaunchUtc, group.Count - lost,
+                    group.AltitudeKm, group.InclinationDeg, group.LongitudeDeg, group.Performance, group.DesignName);
+            }
+            SatellitesVersion++;
+        }
+
+        /// <summary>Goes up when satellites are launched or lost.</summary>
+        public int SatellitesVersion { get; private set; }
 
         /// <summary>Building several identical satellites at once: each costs less the more there are.</summary>
         public double SatelliteBatchCostMillions(PayloadKind kind, double massEachKg, int count) =>
@@ -534,6 +565,7 @@ namespace SpaceCompany.Core.Business
             if (income <= 0) return 0;
             income *= FocusInfo.ImagingIncomeMultiplier * Research.Effect(Tech.ImageryAnalytics, 1.2);
             if (!Research.Knows(Tech.GroundStations)) income *= SatelliteEconomics.RentedGroundShare;
+            income *= StaffPayloadFactor;
             return income;
         }
 
@@ -555,7 +587,7 @@ namespace SpaceCompany.Core.Business
         /// <summary>The company's quality work and know-how: the failure chance of its own rockets is multiplied by this.</summary>
         public double FailureMultiplier =>
             Facilities.LaunchFailureMultiplier * Research.Effect(Tech.AscentProfiles, 0.9) * Research.Effect(Tech.ThrottleRestart, 0.8) *
-            Research.Effect(Tech.FaultTolerantAvionics, 0.85);
+            Research.Effect(Tech.FaultTolerantAvionics, 0.85) * StaffFailureFactor;
 
         /// <summary>Chance the rocket's next launch fails.</summary>
         public double FailureChance(RocketBlueprint rocket) =>

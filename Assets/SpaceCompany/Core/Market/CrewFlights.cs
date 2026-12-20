@@ -6,6 +6,8 @@ using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
 
+using SpaceCompany.Core.World;
+
 namespace SpaceCompany.Core.Market
 {
     using Math = System.Math;
@@ -224,7 +226,10 @@ namespace SpaceCompany.Core.Market
         public int CrewVersion { get; private set; }
 
         /// <summary>The company knows how to build the capsule (and dock it, for station visits).</summary>
-        public bool CanSellCrew(CrewMission mission) => CrewMissions.Get(mission).Techs.All(_player.Research.Knows);
+        public bool CanSellCrew(CrewMission mission) => !BeforeSpaceTourism && CrewMissions.Get(mission).Techs.All(_player.Research.Knows);
+
+        /// <summary>In a space-race game, nobody buys a ticket to space before the first paying tourist flies.</summary>
+        public bool BeforeSpaceTourism => Era == GameEra.SpaceRace && NowUtc.Year < Eras.SpaceTourismYear;
 
         /// <summary>Know-how still missing for a kind of crewed flight.</summary>
         public IEnumerable<string> MissingCrewTech(CrewMission mission) => CrewMissions.Get(mission).Techs.Where(t => !_player.Research.Knows(t));
@@ -253,11 +258,13 @@ namespace SpaceCompany.Core.Market
         {
             if (!CanSellCrew(mission)) return 0;
             var sales = _crew[mission];
-            double years = Math.Max(0, (NowUtc - Company.DefaultStartUtc).TotalDays / 365.25);
+            // Counted from 2027 (the modern start); in a space-race game the market is smaller before then.
+            double years = (NowUtc - Company.DefaultStartUtc).TotalDays / 365.25;
+            if (Era == GameEra.Modern) years = Math.Max(0, years);
             double market = sales.Info.MarketSeatsPerMonth * Math.Pow(1 + CrewMarketGrowthPerYear, years);
             double price = Math.Pow(sales.Info.ReferenceTicketMillions / sales.TicketMillions, CrewPriceElasticity);
             double reputation = 0.5 + PlayerReputation / 100;
-            return market * price * reputation * CrewConfidence * CrewMarketShare(mission);
+            return market * price * reputation * CrewConfidence * CrewMarketShare(mission) * _player.StaffCrewDemandFactor;
         }
 
         /// <summary>Months of sign-ups already waiting when a new game starts, for a company that flies people from day one.</summary>
@@ -308,16 +315,22 @@ namespace SpaceCompany.Core.Market
         /// <summary>Why a crewed flight (or a test flight of the capsule) can't go on this rocket now, or null.</summary>
         public string CrewFlightProblem(CrewMission mission, RocketBlueprint rocket, bool test)
         {
-            if (!CanSellCrew(mission))
+            if (BeforeSpaceTourism && !test)
+                return $"Nobody sells seats to space yet: the first paying passengers fly around {Eras.SpaceTourismYear}. Test flights of your capsule are fine.";
+            if (!CrewMissions.Get(mission).Techs.All(_player.Research.Knows))
             {
                 var missing = MissingCrewTech(mission).Select(t => TechTree.Get(t)?.Name ?? t);
                 return $"Research {string.Join(" and ", missing)} first.";
             }
             if (rocket != null && rocket.IsHired) return "Crews and capsules fly on your own rockets: pick one of your designs.";
+            string grounded = GroundingProblem(rocket);
+            if (grounded != null) return grounded;
             if (test) return null;
             if (CrewGrounded) return $"Grounded after losing a crew: no one may fly until {CrewGroundedUntilUtc.Value:MMMM yyyy}.";
             string rating = HumanRatingProblem(rocket);
             if (rating != null) return rating;
+            if (mission != CrewMission.Suborbital && _player.Commander == null)
+                return "Orbital flights need one of your own astronauts in command: hire one in Staff.";
             if (_crew[mission].Ready < 1) return "No one is waiting for a seat yet: people sign up at the start of each month.";
             return null;
         }
@@ -326,7 +339,8 @@ namespace SpaceCompany.Core.Market
         public int PassengersForNextFlight(CrewMission mission) => Math.Min(CrewMissions.Get(mission).Seats, _crew[mission].Ready);
 
         /// <summary>Chance the launch escape system saves the crew of a failing rocket (better with fault-tolerant avionics).</summary>
-        public double CrewAbortSurvival => 1 - (1 - AbortSurvival) * _player.Research.Effect(Tech.FaultTolerantAvionics, 0.5);
+        public double CrewAbortSurvival =>
+            1 - (1 - AbortSurvival) * _player.Research.Effect(Tech.FaultTolerantAvionics, 0.5) * _player.StaffCrewSafetyFactor;
 
         /// <summary>
         /// Books a crewed flight that has just launched (the rocket's own costs are booked with the launch): the passengers pay
@@ -341,6 +355,7 @@ namespace SpaceCompany.Core.Market
             bool reached = outcome == null || outcome.Succeeded;
             bool safe = reached || test || escapeRoll < CrewAbortSurvival;
             var result = new CrewFlightResult(sales.Info, passengers, sales.TicketMillions, test, reached, safe);
+            var commander = mission != CrewMission.Suborbital && !test ? _player.Commander : null;
 
             if (test)
             {
@@ -356,6 +371,7 @@ namespace SpaceCompany.Core.Market
                     _player.Earn(result.RevenueMillions, LedgerCategory.CrewFlights,
                         $"{sales.Info.Name}: {passengers} passenger{(passengers == 1 ? "" : "s")}");
                     PlayerReputation = Math.Min(99, PlayerReputation + ReputationForCrewFlight);
+                    if (commander != null) _player.CommanderFlew(commander);
                 }
                 else if (safe)
                 {
@@ -368,6 +384,11 @@ namespace SpaceCompany.Core.Market
                 else
                 {
                     CrewLost += passengers;
+                    if (commander != null)
+                    {
+                        CrewLost++;
+                        _player.LoseStaff(commander, "was lost with the crew");
+                    }
                     PlayerReputation = Math.Max(5, PlayerReputation - ReputationForCrewLoss);
                     CrewConfidence = ConfidenceAfterLoss;
                     CrewGroundedUntilUtc = launchUtc.AddMonths(CrewGroundingMonths);

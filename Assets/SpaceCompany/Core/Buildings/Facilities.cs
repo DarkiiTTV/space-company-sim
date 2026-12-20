@@ -522,6 +522,20 @@ namespace SpaceCompany.Core.Buildings
 
         public double MonthlyUpkeepMillions => _all.Sum(f => f.UpkeepMillions);
 
+        /// <summary>Share of the upkeep actually paid (a good operations chief runs the sites for less); 1 normally.</summary>
+        public double UpkeepMultiplier
+        {
+            get => _upkeepMultiplier;
+            set
+            {
+                if (Math.Abs(_upkeepMultiplier - value) < 1e-9) return;
+                _upkeepMultiplier = value;
+                Changed();
+            }
+        }
+
+        private double _upkeepMultiplier = 1;
+
         /// <summary>Something finished: a pad level or main building (module null), or a module.</summary>
         public event Action<Facility, ModuleSpec> Completed;
 
@@ -985,7 +999,7 @@ namespace SpaceCompany.Core.Buildings
             Version++;
             double turnaround = PadTurnaroundMultiplier;
             foreach (var pad in Pads) pad.TurnaroundMultiplier = turnaround;
-            _finances.SetRecurringAmount(_upkeep, MonthlyUpkeepMillions);
+            _finances.SetRecurringAmount(_upkeep, MonthlyUpkeepMillions * UpkeepMultiplier);
         }
 
         // ----- Saving ----------------------------------------------------------------------------------

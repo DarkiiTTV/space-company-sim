@@ -307,7 +307,10 @@ namespace SpaceCompany.Runtime.UI
         private VisualElement NewPadRow()
         {
             var f = Facilities;
-            var free = LaunchSiteCatalog.All.Where(s => f.PadAt(s.Id) == null).ToList();
+            // In a game set in the past, only ranges that have opened can take a pad.
+            int year = Game.Clock.NowUtc.Year;
+            bool past = Game.Era == Core.World.GameEra.SpaceRace;
+            var free = LaunchSiteCatalog.All.Where(s => f.PadAt(s.Id) == null && (!past || s.IsOpenIn(year))).ToList();
             var row = Ui.Row("facility-newpad");
             if (free.Count == 0)
             {

@@ -30,7 +30,13 @@ namespace SpaceCompany.Runtime.UI
         public override void Refresh()
         {
             if (!Visible) return;
-            foreach (var (site, button) in _rows) Ui.SetClass(button, "btn--active", Game.SelectedSite == site);
+            bool past = Game.Era == Core.World.GameEra.SpaceRace;
+            int year = Game.Clock.NowUtc.Year;
+            foreach (var (site, button) in _rows)
+            {
+                Ui.SetClass(button, "btn--active", Game.SelectedSite == site);
+                Ui.Show(button, !past || site.IsOpenIn(year));
+            }
         }
     }
 

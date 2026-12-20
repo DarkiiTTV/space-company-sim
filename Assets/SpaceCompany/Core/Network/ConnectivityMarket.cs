@@ -229,8 +229,22 @@ namespace SpaceCompany.Core.Network
         public NetworkOperator RivalNetwork(string id) => _rivals.FirstOrDefault(r => r.Id == id);
 
         /// <summary>Customers that would buy satellite broadband in a region at a fair price (it grows over the years).</summary>
-        public double BroadbandPotential(string regionId) => _broadbandPotential.TryGetValue(regionId, out var v) ? v : 0;
-        public double IotPotential(string regionId) => _iotPotential.TryGetValue(regionId, out var v) ? v : 0;
+        public double BroadbandPotential(string regionId) => RawBroadbandPotential(regionId) * DemandFactor;
+        public double IotPotential(string regionId) => RawIotPotential(regionId) * IotDemandFactor;
+
+        /// <summary>The potential before <see cref="DemandFactor"/> (what is saved).</summary>
+        internal double RawBroadbandPotential(string regionId) => _broadbandPotential.TryGetValue(regionId, out var v) ? v : 0;
+        internal double RawIotPotential(string regionId) => _iotPotential.TryGetValue(regionId, out var v) ? v : 0;
+
+        /// <summary>
+        /// Share of today's demand that exists in the game's year: 1 in the modern day; in a space-race game, nothing until the
+        /// internet arrives (see <see cref="World.Eras.BroadbandDemand"/>).
+        /// </summary>
+        public double DemandFactor { get; internal set; } = 1;
+        public double IotDemandFactor { get; internal set; } = 1;
+
+        /// <summary>While true (a space-race game before 2027), the regions' demand doesn't grow on its own: the era factor grows it.</summary>
+        public bool FreezeGrowth { get; internal set; }
 
         /// <summary>The last month's figures for the player's network.</summary>
         public NetworkMonth LastMonth { get; internal set; }
@@ -423,8 +437,9 @@ namespace SpaceCompany.Core.Network
         {
             foreach (var r in NetworkRegions.All)
             {
-                _broadbandPotential[r.Id] = BroadbandPotential(r.Id) * Math.Pow(1 + r.GrowthPerYear, 1 / 12.0);
-                _iotPotential[r.Id] = IotPotential(r.Id) * Math.Pow(1.10, 1 / 12.0);
+                if (FreezeGrowth) continue;
+                _broadbandPotential[r.Id] = RawBroadbandPotential(r.Id) * Math.Pow(1 + r.GrowthPerYear, 1 / 12.0);
+                _iotPotential[r.Id] = RawIotPotential(r.Id) * Math.Pow(1.10, 1 / 12.0);
             }
             bool quarter = monthUtc.Month % 3 == 1;
             foreach (var rival in _rivals) RivalMonth(rival, monthUtc, quarter);
@@ -601,6 +616,31 @@ namespace SpaceCompany.Core.Network
             }
             rival.Shells.Add(shell);
             Version++;
+        }
+
+        /// <summary>
+        /// Satellites of rival networks knocked out (a solar storm): about this share of each shell, more in medium orbit and
+        /// less in geostationary orbit. Returns how many were lost.
+        /// </summary>
+        public int LoseRivalSatellites(double share)
+        {
+            int lost = 0;
+            foreach (var rival in _rivals)
+            {
+                for (int i = 0; i < rival.Shells.Count; i++)
+                {
+                    var s = rival.Shells[i];
+                    double p = share * (s.IsGeostationary ? 0.5 : s.AltitudeKm > 2_000 ? 1.6 : 1);
+                    int n = (int)Math.Round(s.Count * p);
+                    if (n <= 0) continue;
+                    lost += n;
+                    rival.Shells[i] = new Shell(s.AltitudeKm, s.InclinationDeg, Math.Max(0, s.Count - n), s.MassKg, s.LongitudeDeg,
+                        s.CapacityFactor, s.ElevationReliefDeg, s.LatencyBonus);
+                }
+                rival.Shells.RemoveAll(s => s.Count <= 0);
+            }
+            if (lost > 0) Version++;
+            return lost;
         }
 
         /// <summary>Subscription income and running costs a rival's network brings in each month right now (millions).</summary>

@@ -36,5 +36,35 @@ namespace SpaceCompany.Core.World
 
         public double RotationBonusMps => Wgs84.SurfaceRotationSpeed(Position.LatitudeDeg);
         public double MinimumInclinationDeg => System.Math.Abs(Position.LatitudeDeg);
+
+        /// <summary>
+        /// The first year companies could fly from here (roughly when the range opened to launches like ours). Only a game
+        /// that starts in the past waits for it.
+        /// </summary>
+        public int OpenedYear
+        {
+            get
+            {
+                switch (Id)
+                {
+                    case "cape-canaveral": return 1950;
+                    case "vandenberg": return 1958;
+                    case "wallops": return 1960;
+                    case "kourou": return 1968;
+                    case "tanegashima": return 1969;
+                    case "sriharikota": return 1971;
+                    case "alcantara": return 1990;
+                    case "baikonur": return 1993;
+                    case "naro": return 2009;
+                    case "wenchang": return 2014;
+                    case "mahia": return 2016;
+                    case "andoya": return 2023;
+                    case "saxavord": return 2024;
+                    default: return 1950;
+                }
+            }
+        }
+
+        public bool IsOpenIn(int year) => year >= OpenedYear;
     }
 }

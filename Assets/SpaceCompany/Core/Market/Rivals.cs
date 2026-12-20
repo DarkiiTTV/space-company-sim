@@ -368,6 +368,12 @@ namespace SpaceCompany.Core.Market
             }
         }
 
+        /// <summary>Every rival except the company the player runs; in a space-race game, the companies of the 1960s.</summary>
+        public static List<RivalCompany> Create(string playerPresetId, GameEra era)
+        {
+            return era == GameEra.SpaceRace ? HistoricalRivals.Create() : Create(playerPresetId);
+        }
+
         /// <summary>Every rival except the company the player runs.</summary>
         public static List<RivalCompany> Create(string playerPresetId)
         {
@@ -652,6 +658,9 @@ namespace SpaceCompany.Core.Market
         /// What rivals learn as the years go by, in months after the game starts, so that later programmes find bidders.
         /// (Rivals don't research like the player; this is their roadmap.)
         /// </summary>
+        public static IReadOnlyList<(string rival, int months, string[] tech)> LaterTechFor(GameEra era) =>
+            era == GameEra.SpaceRace ? HistoricalRivals.LaterTech : LaterTech;
+
         public static readonly IReadOnlyList<(string rival, int months, string[] tech)> LaterTech = new (string, int, string[])[]
         {
             ("novaform", 18, new[] { Tech.SpaceTelescopes }),
@@ -681,10 +690,10 @@ namespace SpaceCompany.Core.Market
             ("novaform", 120, new[] { Tech.ArtificialGravity }),
         };
 
-        private static StartingAsset Asset(string name, AssetKind kind, double value, double years) => new StartingAsset(name, kind, value, years);
+        internal static StartingAsset Asset(string name, AssetKind kind, double value, double years) => new StartingAsset(name, kind, value, years);
 
         /// <summary>Rough day-one books for a fictional company (game estimates).</summary>
-        private static FinancialStart Books(double cash, double premium, bool listed, double growth, (string name, double monthly) revenue,
+        internal static FinancialStart Books(double cash, double premium, bool listed, double growth, (string name, double monthly) revenue,
             (string name, double monthly) costs, double research, double contractRevenue = 0, double contractCosts = 0,
             StartingAsset[] assets = null, double debt = 0)
         {
@@ -704,7 +713,7 @@ namespace SpaceCompany.Core.Market
             return f;
         }
 
-        private static RocketBlueprint Renamed(RocketBlueprint hired, string name)
+        internal static RocketBlueprint Renamed(RocketBlueprint hired, string name)
         {
             var copy = hired.Clone();
             copy.Name = name;

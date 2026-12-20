@@ -63,7 +63,7 @@ namespace SpaceCompany.Core.Market
         {
             get
             {
-                foreach (var (id, _, after) in ProgrammeCatalog.Schedule)
+                foreach (var (id, _, after) in ProgrammeCatalog.ScheduleFor(Era))
                 {
                     if (_programmes.Any(p => p.Id == id)) continue;
                     var when = EarliestAnnouncement(id, 0);
@@ -84,7 +84,7 @@ namespace SpaceCompany.Core.Market
         /// </summary>
         private DateTime EarliestAnnouncement(string id, int depth)
         {
-            var entry = ProgrammeCatalog.Schedule.FirstOrDefault(s => s.id == id);
+            var entry = ProgrammeCatalog.ScheduleFor(Era).FirstOrDefault(s => s.id == id);
             var when = ProgrammeEpochUtc.AddMonths(entry.months);
             if (when < NowUtc) when = _nextMonthUtc;
             if (entry.after == null || depth > 8) return when;
@@ -226,7 +226,7 @@ namespace SpaceCompany.Core.Market
 
         private void AnnounceProgrammes(DateTime nowUtc)
         {
-            foreach (var (id, months, after) in ProgrammeCatalog.Schedule)
+            foreach (var (id, months, after) in ProgrammeCatalog.ScheduleFor(Era))
             {
                 if (ProgrammeEpochUtc.AddMonths(months) > nowUtc || _programmes.Any(p => p.Id == id)) continue;
                 if (after != null)
@@ -246,7 +246,7 @@ namespace SpaceCompany.Core.Market
         /// <summary>What rivals have learnt by now from <see cref="RivalCatalog.LaterTech"/> (safe to call again).</summary>
         private void LearnRivalTech(DateTime nowUtc)
         {
-            foreach (var (rivalId, months, tech) in RivalCatalog.LaterTech)
+            foreach (var (rivalId, months, tech) in RivalCatalog.LaterTechFor(Era))
             {
                 if (ProgrammeEpochUtc.AddMonths(months) > nowUtc) continue;
                 var rival = _rivals.FirstOrDefault(r => r.Id == rivalId);
@@ -302,7 +302,7 @@ namespace SpaceCompany.Core.Market
             if (lot.PlayerBidMillions is double mine)
             {
                 bids.Add((PlayerId, _player.Name, mine,
-                    LotScore(mine, lot, PlayerReputation, PlayerLotExpertise(lot)) * _player.Facilities.BidScoreMultiplier, null));
+                    LotScore(mine, lot, BidReputation, PlayerLotExpertise(lot)) * _player.Facilities.BidScoreMultiplier, null));
             }
             lot.BidCount = bids.Count;
             if (bids.Count == 0)
@@ -374,7 +374,7 @@ namespace SpaceCompany.Core.Market
             if (scores.Count < lot.Winners) return null;
             scores.Sort();
             double toBeat = scores[lot.Winners - 1];
-            double perBudget = LotScore(lot.GuideMillions, lot, PlayerReputation, PlayerLotExpertise(lot)) * _player.Facilities.BidScoreMultiplier;
+            double perBudget = LotScore(lot.GuideMillions, lot, BidReputation, PlayerLotExpertise(lot)) * _player.Facilities.BidScoreMultiplier;
             return Math.Round(lot.GuideMillions * toBeat / perBudget * 0.99, 1);
         }
 

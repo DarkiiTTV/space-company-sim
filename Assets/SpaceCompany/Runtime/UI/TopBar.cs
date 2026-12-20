@@ -33,7 +33,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _cashCaption;
         private readonly Label _netCaption, _net;
         private readonly Label _reputation;
-        private readonly NavButton _finance, _research, _market, _programmes, _crew, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
+        private readonly NavButton _finance, _research, _market, _programmes, _crew, _staff, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -106,6 +106,7 @@ namespace SpaceCompany.Runtime.UI
             _market = Nav(nav, UiIcon.Market, "Market", () => Hud.ShowMarket(!Hud.Market.Visible));
             _programmes = Nav(nav, UiIcon.Programmes, "Programmes", () => Hud.ShowProgrammes(!Hud.Programmes.Visible));
             _crew = Nav(nav, UiIcon.Crew, "Crew", () => Hud.ShowCrew(!Hud.Crew.Visible));
+            _staff = Nav(nav, UiIcon.Staff, "Staff", () => Hud.ShowStaff(!Hud.Staff.Visible));
             _network = Nav(nav, UiIcon.Network, "Network", () => Hud.ShowNetwork(!Hud.Network.Visible));
             _companies = Nav(nav, UiIcon.Companies, "Companies", () => Hud.ShowCompanies(!Hud.Companies.Visible));
             nav.Add(Ui.Element("nav-divider"));
@@ -198,6 +199,7 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_market, Hud.Market.Visible);
             SetActive(_programmes, Hud.Programmes.Visible);
             SetActive(_crew, Hud.Crew.Visible);
+            SetActive(_staff, Hud.Staff.Visible);
             RefreshProgrammes();
             SetActive(_network, Hud.Network.Visible);
             SetActive(_companies, Hud.Companies.Visible);

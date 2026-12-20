@@ -62,9 +62,11 @@ namespace SpaceCompany.Runtime
         private const double BoosterReturnProgress = 0.55;
         private readonly Dictionary<AscentView, string> _ascentOwners = new Dictionary<AscentView, string>();
         private readonly List<RocketBlueprint> _blueprints = new List<RocketBlueprint>();
-        private readonly List<RocketBlueprint> _hired = LaunchMarket.Vehicles();
+        private List<RocketBlueprint> _hired = LaunchMarket.Vehicles();
         private readonly List<RocketBlueprint> _launchVehicles = new List<RocketBlueprint>();
         private readonly HashSet<OrbitView> _demoViews = new HashSet<OrbitView>();
+        private readonly List<OrbitView> _demoOrder = new List<OrbitView>();
+        private int _eraVisibilityMonth = -1;
         private Transform _satellitesRoot;
         private Vector2 _pressPosition;
         private BordersView _borders;
@@ -241,6 +243,7 @@ namespace SpaceCompany.Runtime
                 var view = OrbitView.Create(satellites[i], SatelliteColors[i % SatelliteColors.Length], _satellitesRoot);
                 _orbitViews.Add(view);
                 _demoViews.Add(view);
+                _demoOrder.Add(view);
             }
         }
 
@@ -405,41 +408,53 @@ namespace SpaceCompany.Runtime
             }
         }
 
-        /// <summary>Starts the game with the player's new start-up.</summary>
-        public void FoundCompany(CompanyProfile profile, StartingCapital capital, CompanyFocus focus)
+        /// <summary>The era the running game started in.</summary>
+        public GameEra Era => Company?.Era ?? GameEra.Modern;
+
+        /// <summary>Starts the game with the player's new start-up, today or in 1961.</summary>
+        public void FoundCompany(CompanyProfile profile, StartingCapital capital, CompanyFocus focus, GameEra era = GameEra.Modern)
         {
             var info = CompanyFocusInfo.Get(focus);
             var finances = StartingCapitalInfo.FinancialStart(capital);
             finances.Assets.AddRange(info.Assets);
-            StartCompany(profile, finances, info.CreateRockets(), focus, null, null, company =>
+            int year = Eras.StartUtc(era).Year;
+            // A space-race company starts with what was known in 1961.
+            var knownTech = era == GameEra.SpaceRace ? info.StartingTech.Where(t => TechHistory.YearOf(t) <= year).ToList() : null;
+            StartCompany(profile, finances, info.CreateRockets(), focus, knownTech, null, company =>
             {
                 // A launch company starts with a small pad at the launch site nearest its headquarters.
                 if (focus == CompanyFocus.LaunchProvider)
                 {
-                    company.Facilities.AddPad(LaunchSiteCatalog.Nearest(profile.Headquarters).Id, 1);
+                    company.Facilities.AddPad(LaunchSiteCatalog.Nearest(profile.Headquarters, year).Id, 1);
                     company.Facilities.MarkStart();
                 }
-            });
+            }, era);
         }
 
         /// <summary>Starts the game running a real company.</summary>
         public void TakeOver(CompanyPreset preset) =>
             StartCompany(preset.CreateProfile(), preset.CreateFinances(), preset.CreateRockets(),
-                CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team, preset.SetUpCompany);
+                CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team, preset.SetUpCompany, GameEra.Modern);
 
         private void StartCompany(CompanyProfile profile, FinancialStart finances, List<RocketBlueprint> rockets,
-            CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team, Action<Company> setUp)
+            CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team, Action<Company> setUp, GameEra era)
         {
+            // The game starts on the era's first morning.
+            var start = Eras.StartUtc(era);
+            Clock.SetNow(new DateTime(start.Year, 1, 1, 9, 0, 0, DateTimeKind.Utc));
             var books = finances.Create(Clock.NowUtc, seed: Environment.TickCount);
             Company = new Company(profile.Name, books, focus, knownTech, team)
             {
                 Profile = profile,
                 RealRocketsPricedIn = profile.PresetId != null,
+                Era = era,
             };
             setUp?.Invoke(Company);
+            Company.HireStartingStaff(Clock.NowUtc, established: profile.PresetId != null);
             Company.Research.Completed += OnResearchCompleted;
-            Market = new ContractMarket(Company, Clock.NowUtc, Environment.TickCount, RivalCatalog.Create(profile.PresetId),
-                RivalCatalog.StartingReputation(profile.PresetId));
+            _hired = LaunchMarket.Vehicles(era);
+            Market = new ContractMarket(Company, Clock.NowUtc, Environment.TickCount, RivalCatalog.Create(profile.PresetId, era),
+                RivalCatalog.StartingReputation(profile.PresetId), era);
             ClearPlayerSatellites();
             _blueprints.Clear();
             if (rockets != null) _blueprints.AddRange(rockets);
@@ -471,6 +486,8 @@ namespace SpaceCompany.Runtime
             State = GameState.Playing;
             Clock.WarpIndex = speedIndex;
             _autosaveMonth = MonthNumber(Clock.NowUtc);
+            _eraVisibilityMonth = -1;
+            RefreshEraVisibility(Clock.NowUtc);
             SelectSatellite(null);
             SelectSite(HomeSite, flyTo: false);
             if (globeCamera != null)
@@ -570,8 +587,9 @@ namespace SpaceCompany.Runtime
             Clock.SetNow(data.NowUtc);
             Company = data.Company;
             Company.Research.Completed += OnResearchCompleted;
-            Market = data.Market ?? new ContractMarket(Company, data.NowUtc, Environment.TickCount, RivalCatalog.Create(Company.PresetId),
-                RivalCatalog.StartingReputation(Company.PresetId));
+            _hired = LaunchMarket.Vehicles(Company.Era);
+            Market = data.Market ?? new ContractMarket(Company, data.NowUtc, Environment.TickCount, RivalCatalog.Create(Company.PresetId, Company.Era),
+                RivalCatalog.StartingReputation(Company.PresetId), Company.Era);
             _blueprints.Clear();
             _blueprints.AddRange(data.Blueprints);
             foreach (var satellite in data.Orbits)
@@ -644,6 +662,7 @@ namespace SpaceCompany.Runtime
                 Company.Advance(now);
                 Market.Advance(now);
                 AutosaveIfDue(now);
+                RefreshEraVisibility(now);
             }
 
             if (sun != null) sun.UpdateSun(now);
@@ -865,10 +884,33 @@ namespace SpaceCompany.Runtime
             }
         }
 
+        /// <summary>
+        /// In a game set in the past, launch sites that haven't opened yet and satellites that weren't up yet stay hidden. Checked
+        /// once a month.
+        /// </summary>
+        private void RefreshEraVisibility(DateTime now)
+        {
+            int month = MonthNumber(now);
+            if (month == _eraVisibilityMonth) return;
+            _eraVisibilityMonth = month;
+            bool past = Era == GameEra.SpaceRace;
+            foreach (var marker in _siteMarkers)
+            {
+                bool open = !past || !(marker.Payload is LaunchSite site) || site.IsOpenIn(now.Year);
+                if (marker.gameObject.activeSelf != open) marker.gameObject.SetActive(open);
+            }
+            for (int i = 0; i < _demoOrder.Count; i++)
+            {
+                if (_demoOrder[i] == null) continue;
+                bool up = !past || now.Year >= SatelliteCatalog.DemoYear(i);
+                if (_demoOrder[i].gameObject.activeSelf != up) _demoOrder[i].gameObject.SetActive(up);
+            }
+        }
+
         private IEnumerable<GlobeMarker> AllMarkers()
         {
-            foreach (var m in _siteMarkers) yield return m;
-            foreach (var v in _orbitViews) yield return v.Marker;
+            foreach (var m in _siteMarkers) if (m.gameObject.activeSelf) yield return m;
+            foreach (var v in _orbitViews) if (v.gameObject.activeSelf) yield return v.Marker;
             foreach (var a in _ascents) yield return a.Marker;
         }
 

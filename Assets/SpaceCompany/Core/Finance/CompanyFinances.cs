@@ -250,7 +250,16 @@ namespace SpaceCompany.Core.Finance
         public double SentimentBase { get; private set; } = 1;
 
         /// <summary>How much investors pay for the company's prospects compared with day one: 1 is unchanged.</summary>
-        public double Sentiment => Clamp(RawSentiment / SentimentBase, MinSentiment, MaxSentiment);
+        public double Sentiment => Clamp(RawSentiment / SentimentBase * MoodFactor * ConfidenceFactor, MinSentiment, MaxSentiment);
+
+        /// <summary>The whole market's mood (booms and slumps), set by the world's events: 1 is normal.</summary>
+        public double MoodFactor { get; set; } = 1;
+
+        /// <summary>Investors' trust in the company's management (a good finance chief): 1 is normal.</summary>
+        public double ConfidenceFactor { get; set; } = 1;
+
+        /// <summary>Percentage points taken off the interest rate of new loans (a good finance chief negotiates).</summary>
+        public double RateDiscountPercent { get; set; }
 
         /// <summary>Sets day one's mood to today's, so the valuation starts where the estimates put it.</summary>
         public void CalibrateSentiment()
@@ -373,6 +382,22 @@ namespace SpaceCompany.Core.Finance
             else Version++;
             _assets.Add(asset);
             return asset;
+        }
+
+        /// <summary>
+        /// Part of an asset is lost (satellites knocked out by a solar storm): that share of its book value is written off, a cost
+        /// on paper only, and it earns that much less.
+        /// </summary>
+        public void ImpairAsset(CompanyAsset asset, double share, string note)
+        {
+            if (asset == null || share <= 0) return;
+            share = System.Math.Min(1, share);
+            double loss = asset.BookValue * share;
+            asset.AccumulatedDepreciation += loss;
+            asset.MonthlyRevenueMillions *= 1 - share;
+            if (asset.BookValue <= 1e-9) asset.IsRetired = true;
+            if (loss > 0) Record(LedgerCategory.Depreciation, -loss, note);
+            Version++;
         }
 
         /// <summary>Stored satellites lost (with a failed rocket): their value is written off, a cost on paper only.</summary>
@@ -634,7 +659,7 @@ namespace SpaceCompany.Core.Finance
                 double amount = RoundDown(room * shares[i]);
                 if (amount < 1) continue;
                 var ratingAfter = RatingFor(Debt + amount, Cash + amount);
-                double rate = System.Math.Round((CreditRatingInfo.AnnualRatePercent(ratingAfter) + termPremium[i] + jitter) * 20) / 20;
+                double rate = System.Math.Round(System.Math.Max(0.5, CreditRatingInfo.AnnualRatePercent(ratingAfter) + termPremium[i] + jitter - RateDiscountPercent) * 20) / 20;
                 _loanOffers.Add(new LoanOffer(Lenders[(lender + i) % Lenders.Length], amount, rate, terms[i], ratingAfter));
             }
 

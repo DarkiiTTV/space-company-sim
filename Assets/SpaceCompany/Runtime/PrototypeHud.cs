@@ -40,6 +40,7 @@ namespace SpaceCompany.Runtime
         public MarketPanel Market { get; private set; }
         public ProgrammesPanel Programmes { get; private set; }
         public CrewPanel Crew { get; private set; }
+        public StaffPanel Staff { get; private set; }
         public CompaniesPanel Companies { get; private set; }
         public NetworkPanel Network { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
@@ -113,6 +114,7 @@ namespace SpaceCompany.Runtime
             Market = Add(new MarketPanel(this));
             Programmes = Add(new ProgrammesPanel(this));
             Crew = Add(new CrewPanel(this));
+            Staff = Add(new StaffPanel(this));
             Companies = Add(new CompaniesPanel(this));
             Network = Add(new NetworkPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
@@ -169,6 +171,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes crewed flights. Only one big panel is open at a time.</summary>
         public void ShowCrew(bool open) => ShowCenterPanel(Crew, open);
 
+        /// <summary>Opens or closes key staff. Only one big panel is open at a time.</summary>
+        public void ShowStaff(bool open) => ShowCenterPanel(Staff, open);
+
         /// <summary>Opens or closes the list of companies. Only one big panel is open at a time.</summary>
         public void ShowCompanies(bool open) => ShowCenterPanel(Companies, open);
 
@@ -182,7 +187,7 @@ namespace SpaceCompany.Runtime
         public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
 
         private bool AnyCenterPanel => Hangar.Visible || SatelliteDesigner.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
-                                       Programmes.Visible || Crew.Visible || Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
+                                       Programmes.Visible || Crew.Visible || Staff.Visible || Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
@@ -194,6 +199,7 @@ namespace SpaceCompany.Runtime
             Market.Visible = false;
             Programmes.Visible = false;
             Crew.Visible = false;
+            Staff.Visible = false;
             Companies.Visible = false;
             Network.Visible = false;
             Facilities.Visible = false;
@@ -353,9 +359,37 @@ namespace SpaceCompany.Runtime
 
         private void WatchProduction(Core.Business.Company company)
         {
-            if (_watchedProduction != null) _watchedProduction.SatellitesBuilt -= OnSatellitesBuilt;
+            if (_watchedProduction != null)
+            {
+                _watchedProduction.SatellitesBuilt -= OnSatellitesBuilt;
+                _watchedProduction.StaffLeft -= OnStaffLeft;
+                _watchedProduction.StaffWantsRaise -= OnStaffWantsRaise;
+            }
             _watchedProduction = company;
-            if (company != null) company.SatellitesBuilt += OnSatellitesBuilt;
+            if (company == null) return;
+            company.SatellitesBuilt += OnSatellitesBuilt;
+            company.StaffLeft += OnStaffLeft;
+            company.StaffWantsRaise += OnStaffWantsRaise;
+        }
+
+        private void OnStaffLeft(Core.Business.StaffMember member, string reason) =>
+            Status.Toast($"{member.Name}, your {member.Title.ToLowerInvariant()}, {reason}. Hire someone new in Staff.", 10f);
+
+        private void OnStaffWantsRaise(Core.Business.StaffMember member) =>
+            Status.Toast($"{member.Name}, your {member.Title.ToLowerInvariant()}, wants a raise to {Format.Price(member.MarketSalaryMillions)} a month " +
+                         "and may leave for a rival soon. See Staff.", 9f);
+
+        private void OnWorldEventStarted(Core.Market.WorldEvent e)
+        {
+            // History that changes nothing for the company is shown briefly; events that do, longer.
+            bool news = e.Kind == Core.Market.WorldEventKind.News;
+            Status.Toast(news ? $"{e.StartUtc:yyyy}: {e.Title}. {e.Text}" : $"{e.Title}. {e.Text}", news ? 8f : 11f);
+        }
+
+        private void OnWorldEventEnded(Core.Market.WorldEvent e)
+        {
+            if (e.Kind == Core.Market.WorldEventKind.News || e.Kind == Core.Market.WorldEventKind.SolarStorm) return;
+            Status.Toast($"Over: {e.Title.Substring(0, 1).ToLowerInvariant()}{e.Title.Substring(1)}.", 6f);
         }
 
         private void OnSatellitesBuilt(Core.Spacecraft.SatelliteDesign design, int count)
@@ -401,6 +435,8 @@ namespace SpaceCompany.Runtime
                 _watchedMarket.PlayerWonLot -= OnLotWon;
                 _watchedMarket.PlayerLostLot -= OnLotLost;
                 _watchedMarket.PlayerFinishedLot -= OnLotFinished;
+                _watchedMarket.WorldEventStarted -= OnWorldEventStarted;
+                _watchedMarket.WorldEventEnded -= OnWorldEventEnded;
             }
             _watchedMarket = market;
             if (market == null) return;
@@ -414,6 +450,8 @@ namespace SpaceCompany.Runtime
             market.PlayerWonLot += OnLotWon;
             market.PlayerLostLot += OnLotLost;
             market.PlayerFinishedLot += OnLotFinished;
+            market.WorldEventStarted += OnWorldEventStarted;
+            market.WorldEventEnded += OnWorldEventEnded;
         }
 
         private void OnProgrammeAnnounced(Core.Market.Programme p)

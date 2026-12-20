@@ -631,6 +631,7 @@ namespace SpaceCompany.Runtime.UI
                 if (!_plan.CanReachOrbit) verdict = _plan.Problem;
                 else if (!bp.IsHired && bp.Stages.Count > company.MaxStages)
                     verdict = $"Your company can only stack {company.MaxStages} stages until it researches Fairings and staging.";
+                else if (Game.Market?.GroundingProblem(bp) is string grounded) verdict = grounded;
                 else if (!bp.IsHired && OwnLaunchProblem(bp) is string padProblem) verdict = padProblem;
                 else if (payloadProblem != null) verdict = payloadProblem;
                 else if (!affordable) verdict = "Not enough cash for this launch. Borrow or raise money in Finances.";
@@ -828,6 +829,7 @@ namespace SpaceCompany.Runtime.UI
             if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
             if (!bp.IsHired && OwnLaunchProblem(bp) != null) return;
             if (_contract != null && bp.IsHired) return;
+            if (Game.Market?.GroundingProblem(bp) != null) return;
             if (design != null && company.StoredCount(design) < count) return;
             double payloadCost = design != null ? 0 : company.PayloadCostMillions(kind, _plan.PayloadKg, count);
             if (!company.CanAfford(company.FlightCostMillions(bp) + payloadCost)) return;

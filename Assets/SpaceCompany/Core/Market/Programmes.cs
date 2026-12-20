@@ -171,7 +171,7 @@ namespace SpaceCompany.Core.Market
     /// The big programmes and when agencies announce them, counted from the start of the game. Budgets are rough game
     /// estimates, not real contract values.
     /// </summary>
-    public static class ProgrammeCatalog
+    public static partial class ProgrammeCatalog
     {
         /// <summary>Months bids stay open after a programme is announced.</summary>
         public const int BidMonths = 5;
@@ -209,7 +209,7 @@ namespace SpaceCompany.Core.Market
         /// <summary>The programme that must be under way before this one is announced, or null.</summary>
         public static string After(string id)
         {
-            foreach (var (s, _, after) in Schedule)
+            foreach (var (s, _, after) in SpaceRaceSchedule)
             {
                 if (s == id) return after;
             }
@@ -447,7 +447,9 @@ namespace SpaceCompany.Core.Market
                         });
                     break;
                 default:
-                    return null;
+                    programme = CreateHistorical(id, announcedUtc);
+                    if (programme == null) return null;
+                    break;
             }
             foreach (var lot in programme.Lots) lot.BidsCloseUtc = close;
             return programme;

@@ -194,7 +194,7 @@ programs, all on a realistic 3D globe.
 - Day and night lighting from the Sun's real position for the game date
 - Game clock with pause and four speeds: an hour, 12 hours, a day or a week of game time per second. Time slows
   down automatically while you watch a launch climb (press a speed button to skip)
-- 12 real spaceport locations you can select; each shows Earth's rotation bonus, the lowest
+- 13 real spaceport locations you can select; each shows Earth's rotation bonus, the lowest
   inclination it can reach, and how much the starter rocket can carry to low orbit and sun-synchronous orbit
 - 4 demo satellites on real Keplerian orbits, with orbit lines and ground tracks
 - **Hangar**: design rockets from stages, choosing engines (7 original models across kerosene, methane and
@@ -212,6 +212,37 @@ programs, all on a realistic 3D globe.
   research progress under Research), cards that only appear for what you select, and lists you open when
   you need them (Sites, Satellites). The icons are drawn for this game
 - Orbit and rocket maths in a separate, engine-free C# library with unit tests
+- **World events** (Market, World news tab): governments cut their space budgets (fewer, smaller contracts from that
+  country for a year or two) or start a space race (more, richer ones); a rocket that fails may be grounded for a few
+  months while investigators work (yours or a rival's: grounded rivals don't bid and their hired rockets can't fly);
+  a flaw in an engine maker's engines grounds every rocket flying them; solar storms knock out a share of satellites
+  (radiation-hardened ones lose a quarter as many, medium orbits more); investors swing between boom and slump
+  (every company's value moves); and parts shortages make rockets and satellites dearer. Each event pops up as an
+  alert, and the tab lists what's happening now, its effect and when it ends, and what happened before. Events are
+  saved
+- **Key staff** (Staff button in the top bar): hire named, fictional people into nine posts. Six engineering leads
+  each speed up their branch of research by up to 25% and bring a strength (propulsion and guidance: rarer launch
+  failures; structures: cheaper rockets; satellites: cheaper satellites built faster; payloads: more imaging income
+  and network capacity; human flight: crews survive failed launches more often). A chief operating officer cuts
+  facility upkeep, a finance chief gets cheaper loans and a better valuation, and a head of sales wins bids as if your
+  reputation were higher and sells more crew seats. Up to six astronauts: orbital trips and station visits need one in
+  command, who gains skill with each flight (and is lost with the crew). Hiring costs two months' salary; letting
+  someone go costs three. Skill grows every month (twice as fast while their branch is being researched), and so does
+  what others would pay: staff paid under 85% of their worth ask for a raise and, a few months later, may leave for a
+  rival. A new list of candidates every quarter. Real-company starts come with a full team; a new start-up with one
+  lead
+- **The space race (1961 start)**: pick the era on the new-company screen. The game starts in January 1961 with
+  fictional 1960s companies (Hartwell and Calloway rockets from Florida and California, Ashby's light rocket from
+  Wallops Island, Brennan and Ashdown satellites, Atlantic Relay, Corvane engines), their rockets on sale to hire,
+  and launch sites that open as they did historically (Kourou in 1968, and so on). Technology arrives with history:
+  a node can only be researched once its year has come (methane engines from 2005, landing legs from 2015;
+  everything by 2027). Real history happens as news (the first cosmonaut, the Moon pledge, the landing, the oil crisis,
+  the dot-com boom and bust, 2008), moving budgets and markets. Agencies run historical programmes (weather and navy
+  navigation satellites, the lunar landing, a global relay network, planetary probes, an orbital workshop, a large
+  telescope, a navigation constellation, a permanent station, ISS assembly, commercial cargo and crew), and the
+  modern programmes start on schedule in 2027. Early satellites are smaller, there's no satellite internet to sell
+  until the 1990s (it grows to today's demand by 2027), and no space tourists before 2001. Money is in today's
+  dollars. Real companies can only be run in the modern day
 
 ## Open it in Unity
 

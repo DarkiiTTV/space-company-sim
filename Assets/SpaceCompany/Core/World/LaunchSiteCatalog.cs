@@ -23,6 +23,7 @@ namespace SpaceCompany.Core.World
             new LaunchSite("andoya", "Andøya", "Norway", 69.29, 16.02, DownrangeSafety.OpenSea, 45),
             new LaunchSite("saxavord", "Unst, Shetland", "United Kingdom", 60.82, -0.77, DownrangeSafety.OpenSea, 45),
             new LaunchSite("naro", "Goheung", "South Korea", 34.43, 127.53, DownrangeSafety.PartialSea, 65),
+            new LaunchSite("wallops", "Wallops Island", "United States", 37.94, -75.47, DownrangeSafety.OpenSea, 50),
         };
 
         public static LaunchSite Get(string id)
@@ -35,12 +36,16 @@ namespace SpaceCompany.Core.World
         }
 
         /// <summary>The launch site closest to a place.</summary>
-        public static LaunchSite Nearest(GeodeticPosition position)
+        public static LaunchSite Nearest(GeodeticPosition position) => Nearest(position, int.MaxValue);
+
+        /// <summary>The launch site closest to a place among those open in a year.</summary>
+        public static LaunchSite Nearest(GeodeticPosition position, int year)
         {
             LaunchSite best = null;
             double bestM = double.MaxValue;
             foreach (var site in All)
             {
+                if (!site.IsOpenIn(year)) continue;
                 double m = GreatCircle.DistanceM(position, site.Position);
                 if (m < bestM)
                 {

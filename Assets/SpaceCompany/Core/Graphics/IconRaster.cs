@@ -25,6 +25,7 @@ namespace SpaceCompany.Core.Graphics
         Network,
         Programmes,
         Crew,
+        Staff,
     }
 
     /// <summary>
@@ -113,6 +114,8 @@ namespace SpaceCompany.Core.Graphics
                     return Station(p);
                 case UiIcon.Crew:
                     return Helmet(p);
+                case UiIcon.Staff:
+                    return People(p);
                 default:
                     return 1;
             }
@@ -158,6 +161,22 @@ namespace SpaceCompany.Core.Graphics
             double glint = Box(p, new V2(-0.16, 0.28), 0.08, 0.05, 0.04);
             double collar = Box(p, new V2(0, -0.72), 0.56, 0.13, 0.08);
             return Math.Min(Math.Min(helmet, glint), collar);
+        }
+
+        private static double People(V2 p)
+        {
+            // Two people, one in front of the other: a head and rounded shoulders each.
+            double Person(V2 at, double scale)
+            {
+                double head = Circle(p - (at + new V2(0, 0.42 * scale)), 0.25 * scale);
+                double body = Box(p, at + new V2(0, -0.28 * scale), 0.46 * scale, 0.3 * scale, 0.28 * scale);
+                return Math.Min(head, body);
+            }
+            double front = Person(new V2(0.2, -0.12), 1);
+            double back = Person(new V2(-0.34, 0.06), 0.82);
+            // A thin gap where the front person overlaps the one behind.
+            back = Math.Max(back, -(front - 0.09));
+            return Math.Min(front, back);
         }
 
         private static double Antenna(V2 p)

@@ -128,7 +128,7 @@ namespace SpaceCompany.Core.Market
         public double InclinationDeg { get; }
 
         /// <summary>The most the client will pay.</summary>
-        public double BudgetMillions { get; }
+        public double BudgetMillions { get; internal set; }
         public DateTime PostedUtc { get; }
         public DateTime BidsCloseUtc { get; }
         /// <summary>Months from signing to the deadline (launch or delivery), or how long a service runs.</summary>
