@@ -317,6 +317,7 @@ namespace SpaceCompany.Runtime
             _watchedBooks.QuarterClosed += OnQuarterClosed;
             WatchMarket(Game.Market);
             WatchFacilities(Game.Company.Facilities);
+            WatchProduction(Game.Company);
             if (Game.StartedFromSave)
             {
                 Status.Toast($"Loaded “{Game.SaveName}”: {Game.Company.Name}, {Game.Clock.NowUtc:d MMM yyyy}.", 6f);
@@ -346,6 +347,22 @@ namespace SpaceCompany.Runtime
             if (facilities == null) return;
             facilities.Completed += OnFacilityCompleted;
             facilities.Deteriorated += OnFacilityDeteriorated;
+        }
+
+        private Core.Business.Company _watchedProduction;
+
+        private void WatchProduction(Core.Business.Company company)
+        {
+            if (_watchedProduction != null) _watchedProduction.SatellitesBuilt -= OnSatellitesBuilt;
+            _watchedProduction = company;
+            if (company != null) company.SatellitesBuilt += OnSatellitesBuilt;
+        }
+
+        private void OnSatellitesBuilt(Core.Spacecraft.SatelliteDesign design, int count)
+        {
+            int ready = Game.Company.StoredCount(design);
+            string what = count == 1 ? $"A {design.Name} satellite is finished" : $"{count} {design.Name} satellites are finished";
+            Status.Toast($"{what}: {ready} ready to launch. Fly them from the Launch planner.", 6f);
         }
 
         private void OnFacilityCompleted(Core.Buildings.Facility f, Core.Buildings.ModuleSpec module)
@@ -521,6 +538,7 @@ namespace SpaceCompany.Runtime
             if (_watchedBooks != null) _watchedBooks.QuarterClosed -= OnQuarterClosed;
             WatchMarket(null);
             WatchFacilities(null);
+            WatchProduction(null);
             if (GlobeCameraController.IsPointerOverUi == _pointerCheck) GlobeCameraController.IsPointerOverUi = null;
             if (InputAdapter.KeyboardCaptured == _typingCheck) InputAdapter.KeyboardCaptured = null;
             if (_panelSettings != null) Destroy(_panelSettings);

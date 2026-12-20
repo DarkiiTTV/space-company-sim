@@ -167,7 +167,7 @@ namespace SpaceCompany.Runtime.UI
                 xLabels.Add(null);
                 titles.Add("Today");
             }
-            var lineCard = ChartCard("Cash and net worth by month", "Net worth is cash plus the book value of assets, minus debt.", new[] { cash, netWorth });
+            var lineCard = ChartCard("Cash and net worth by month", "Net worth is cash plus the book value of assets and unlaunched satellites, minus debt.", new[] { cash, netWorth });
             var lines = new LineChart();
             lines.AddToClassList("chart--lines");
             lines.SetData(new[] { cash, netWorth }, xLabels, titles, estimates > 0 ? estimates + 1 : 0);
@@ -334,6 +334,16 @@ namespace SpaceCompany.Runtime.UI
             var assets = Ui.Element("stage-card", "balance-column");
             assets.Add(Ui.Label("WHAT THE COMPANY OWNS", "section"));
             AddStat(assets, "Cash", Format.Money(books.Cash));
+            if (books.InventoryMillions > 0.005)
+            {
+                var row = Ui.Element("asset-row");
+                var top = Ui.Element("stat-row");
+                top.Add(Ui.Label("Satellites built or on order", "stat-name"));
+                top.Add(Ui.Label(Format.Money(books.InventoryMillions), "stat-value"));
+                row.Add(top);
+                row.Add(Ui.Label("Paid for, not yet launched: they go on the books as satellites when they reach orbit.", "muted", "asset-detail"));
+                assets.Add(row);
+            }
             foreach (var asset in books.Assets.Where(a => !a.IsRetired).OrderByDescending(a => a.BookValue))
             {
                 var row = Ui.Element("asset-row");
@@ -351,7 +361,7 @@ namespace SpaceCompany.Runtime.UI
             if (retired > 0) assets.Add(Ui.Label($"{retired} fully written-off asset(s) not shown.", "muted", "asset-detail"));
             var totalAssets = Ui.Element("stat-row", "stat-row--total");
             totalAssets.Add(Ui.Label("Total", "stat-name"));
-            totalAssets.Add(Ui.Label(Format.Money(books.Cash + books.AssetsBookValue), "stat-value"));
+            totalAssets.Add(Ui.Label(Format.Money(books.Cash + books.AssetsBookValue + books.InventoryMillions), "stat-value"));
             assets.Add(totalAssets);
             columns.Add(assets);
 

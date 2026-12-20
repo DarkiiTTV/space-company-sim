@@ -116,6 +116,15 @@ programs, all on a realistic 3D globe.
   income and cost. Better parts come from the science tree (Satellites and the new Payloads branch). Satellites keep the
   parts they were built with; satellites from older saves count as standard. The Launch planner flies your designs and,
   for communications satellites, shows how the coverage of each region you sell in changes with the launch
+- **Satellite production** (satellite designer, Build and buy tab): satellites have to be built before they fly. Your
+  satellite factory has production lines (one, plus one per clean room), shared with client builds, which go first.
+  Each satellite takes months on a line (about 2 for 150 kg, 3.5 for a tonne); repeats of an order take half as long, less in
+  big orders and with a series production line. Or buy from a satellite maker (Kettleby, Novaform, Lindqvist), who charges about
+  30% over list and delivers in a few months; without a factory that's the only way. You pay when you order, finished
+  satellites wait in storage (on the balance sheet as "satellites built or on order"), and a launch costs only the
+  rocket. The tab shows your price against the cheapest maker's and what you save, with each discount listed (company
+  type, factory modules, research). A design with satellites built or on order is locked: copy it to change it. The
+  Launch planner shows how many are ready and only flies those
 - **Network**: run your own connectivity business from your communications satellites. Twelve regions (North
   America, Europe, Africa, South Asia, the Arctic, ships and aircraft on the oceans and more) each have their own
   number of possible customers, usual price, growth, licence and gateway costs. Buy a region's licence, set your

@@ -101,7 +101,7 @@ namespace SpaceCompany.Core.Buildings
             {
                 case FacilityKind.LaunchPad: return "Your own rockets need a pad at the site they fly from. Bigger pads take heavier rockets and are ready again sooner.";
                 case FacilityKind.RocketFactory: return "Builds your own rockets. Add lines and bays to build them for less, and a quality lab so they fail less.";
-                case FacilityKind.SatelliteFactory: return "Builds satellites, for yourself and for clients. Clean rooms let you work on more at once.";
+                case FacilityKind.SatelliteFactory: return "Builds satellites, for yourself and for clients. Each clean room adds a production line.";
                 case FacilityKind.ResearchLab: return "Where your research team works. Add computing for more science, project wings to run research side by side, and test labs to finish a field sooner.";
                 default: return "Runs your missions, client work and network. More consoles handle more contracts at once; satellite services don't need a console.";
             }
@@ -150,7 +150,9 @@ namespace SpaceCompany.Core.Buildings
             {
                 case FacilityKind.LaunchPad: return PadEffect(built ? 1 : 0);
                 case FacilityKind.RocketFactory: return built ? "Builds rockets at standard cost." : "Can't build rockets.";
-                case FacilityKind.SatelliteFactory: return built ? "Builds satellites at list price; 1 client build at a time." : "Satellites bought in at list price; no client builds.";
+                case FacilityKind.SatelliteFactory: return built
+                    ? "1 production line: builds your satellites for less than makers charge, and client satellites."
+                    : "No production: buy satellites from makers, and no client builds.";
                 case FacilityKind.ResearchLab: return built ? "Science at 100%; one research project at a time." : "Science at 75% (the team works from offices); one project at a time.";
                 default: return built ? "3 contracts at a time." : "1 contract at a time.";
             }
@@ -200,6 +202,8 @@ namespace SpaceCompany.Core.Buildings
         public double LaunchFailure { get; internal set; } = 1;
         public double SatelliteCost { get; internal set; } = 1;
         public int BuildSlots { get; internal set; }
+        /// <summary>Repeat satellites of an order take this share of the first one's build time.</summary>
+        public double SeriesBuild { get; internal set; } = 1;
         public double CommsIncome { get; internal set; } = 1;
         public double ExtraScience { get; internal set; }
         public int ResearchSlots { get; internal set; }
@@ -273,13 +277,15 @@ namespace SpaceCompany.Core.Buildings
             composites.TankMass = 0.95;
             composites.RequiresTech = Tech.CompositeTanks;
 
-            Add(CleanRoom, S, "Clean room", "One more client satellite built at a time.", 14, 3, 0.08, 5).BuildSlots = 1;
+            Add(CleanRoom, S, "Clean room", "One more production line: one more satellite built at a time, yours or a client's.", 14, 3, 0.08, 5).BuildSlots = 1;
             Add(ThermalVacuum, S, "Thermal-vacuum chamber", "Satellites cost 8% less (fewer rebuilds after testing).", 25, 4, 0.12).SatelliteCost = 0.92;
             var antenna = Add(AntennaRange, S, "Antenna test range", "New communications satellites earn 10% more.", 18, 3, 0.08);
             antenna.CommsIncome = 1.1;
             antenna.RequiresTech = Tech.Comms;
-            var line = Add(ProductionLine, S, "Series production line", "Satellites cost 15% less.", 70, 8, 0.35);
+            var line = Add(ProductionLine, S, "Series production line",
+                "Satellites cost 15% less, and repeat satellites of an order are built 40% faster.", 70, 8, 0.35);
             line.SatelliteCost = 0.85;
+            line.SeriesBuild = 0.6;
             line.RequiresModule = CleanRoom;
             line.RequiresCount = 2;
 
@@ -580,8 +586,19 @@ namespace SpaceCompany.Core.Buildings
 
         public double SatelliteCostMultiplier => Product(FacilityKind.SatelliteFactory, m => m.SatelliteCost);
 
-        /// <summary>Client satellites the satellite factory can build at once; 0 without a working factory.</summary>
+        /// <summary>Each working satellite factory module that makes satellites cheaper, and by what factor (worn buildings help less).</summary>
+        public IEnumerable<(string Name, double Factor)> SatelliteCostModules() =>
+            Working(FacilityKind.SatelliteFactory).Where(w => w.spec.SatelliteCost != 1)
+                .Select(w => (w.spec.Name, FactoryEffects.Scaled(w.spec.SatelliteCost, w.strength)));
+
+        /// <summary>
+        /// Production lines in the satellite factory: satellites built at once, the company's own and clients' together; 0 without
+        /// a working factory.
+        /// </summary>
         public int SatelliteBuildSlots => Works(FacilityKind.SatelliteFactory) ? 1 + Slots(FacilityKind.SatelliteFactory, m => m.BuildSlots) : 0;
+
+        /// <summary>Repeat satellites of an order take this share of the first one's build time (less with a series production line).</summary>
+        public double SeriesBuildShare => 0.5 * Product(FacilityKind.SatelliteFactory, m => m.SeriesBuild);
 
         public double CommsIncomeMultiplier => Product(FacilityKind.SatelliteFactory, m => m.CommsIncome);
 
@@ -659,8 +676,8 @@ namespace SpaceCompany.Core.Buildings
                     double s = SatelliteCostMultiplier;
                     int slots = SatelliteBuildSlots;
                     string comms = CommsIncomeMultiplier > 1 ? $"; comms satellites earn {Saving(1 / CommsIncomeMultiplier)} more" : "";
-                    return (s < 1 ? $"Satellites {Saving(s)} cheaper" : "Satellites at list price") +
-                           $"; {slots} client build{(slots == 1 ? "" : "s")} at a time{comms}.";
+                    return $"{slots} production line{(slots == 1 ? "" : "s")}" + (s < 1 ? $"; satellites {Saving(s)} cheaper" : "") +
+                           (SeriesBuildShare < 0.5 ? $"; repeat satellites built {Saving(SeriesBuildShare / 0.5)} faster" : "") + $"{comms}.";
                 case FacilityKind.ResearchLab:
                     int projects = ResearchSlots;
                     var faster = Enum.GetValues(typeof(TechBranch)).Cast<TechBranch>().Where(b => ResearchTimeMultiplier(b) < 1)

@@ -1947,6 +1947,17 @@
 .sc-root Label.sat-effect { font-size: 12px; margin-top: 2px; }
 .sc-root Label.sat-next { font-size: 11px; margin-top: 2px; color: rgb(120, 170, 255); }
 .sat-stats { margin-top: 4px; }
+.sat-view-tabs { margin: 4px 0 6px 0; }
+.sat-lock { color: rgb(255, 200, 120); margin: 2px 0 6px 0; }
+.sat-stock { margin-top: 6px; }
+.sat-order, .sat-quote { flex-direction: row; align-items: center; margin-top: 4px; }
+.sc-root Label.sat-order-text { flex-shrink: 1; white-space: normal; font-size: 12px; }
+.sc-root Label.sat-saving { white-space: normal; margin: 4px 0 8px 0; padding: 8px 12px; border-radius: 9px;
+    background-color: rgba(120, 170, 255, 0.08); color: rgb(200, 220, 255); }
+.sc-root Label.sat-saving.good { background-color: rgba(90, 200, 120, 0.10); color: rgb(150, 230, 170); }
+.sat-build-columns { flex-direction: row; align-items: flex-start; }
+.sat-build-card { flex-grow: 1; flex-basis: 0; margin-right: 8px; }
+.sat-build-card:last-child { margin-right: 0; }
 
 /* Launch planner: which of your regions a communications launch covers */
 .sc-root Label.launch-coverage { white-space: normal; color: rgb(160, 210, 255); font-size: 12px; margin: 2px 0 6px 0; }

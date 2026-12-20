@@ -47,6 +47,7 @@ namespace SpaceCompany.Runtime.UI
 
         private RocketBlueprint _selected;
         private SatelliteDesign _design;
+        private Button _buildMore;
         private bool _payloadChosen;
         private string _coverageKey;
         private float _altitudeKm = 400;
@@ -199,14 +200,21 @@ namespace SpaceCompany.Runtime.UI
             _heading = Ui.Stat(summary, "Launch heading");
             _climb = Ui.Stat(summary, "Climb to orbit");
             _period = Ui.Stat(summary, "Orbit period");
-            _satellite = Ui.Stat(summary, "Satellites build / income");
-            _cost = Ui.Stat(summary, "Total cost / cash after");
+            _satellite = Ui.Stat(summary, "Payload / income");
+            _cost = Ui.Stat(summary, "Cost now / cash after");
             _odds = Ui.Stat(summary, "Chance of reaching orbit");
             _verdict = Ui.Label("", "verdict");
             summary.Add(_verdict);
             _form.Add(summary);
 
             var actions = Ui.Row("actions");
+            _buildMore = Ui.Button("Build or buy satellites", () =>
+            {
+                if (_design == null) return;
+                Hud.SatelliteDesigner.ShowBuild(_design, Mathf.Max(1, _count - Game.Company.StoredCount(_design)));
+                Hud.ShowSatelliteDesigner(true);
+            }, "btn--small");
+            actions.Add(_buildMore);
             actions.Add(Ui.Element("spacer"));
             _launch = Ui.Button("Launch", DoLaunch, "btn--primary", "btn--launch");
             actions.Add(_launch);
@@ -239,8 +247,8 @@ namespace SpaceCompany.Runtime.UI
             _planKey = null;
         }
 
-        private static string DesignLabel(SatelliteDesign design) =>
-            $"{design.Name} ({(design.Kind == PayloadKind.Communications ? "communications" : "imaging")})";
+        private string DesignLabel(SatelliteDesign design) =>
+            $"{design.Name} ({(design.Kind == PayloadKind.Communications ? "communications" : "imaging")}, {Game.Company.StoredCount(design)} ready)";
 
         public void SelectRocket(RocketBlueprint blueprint)
         {
@@ -432,6 +440,15 @@ namespace SpaceCompany.Runtime.UI
             bool batch = BatchAllowed;
             Ui.Show(_countRow, batch);
             Ui.Show(_countHint, batch);
+            if (batch)
+            {
+                // Only satellites already built can fly.
+                int ready = Game.Company.StoredCount(_design);
+                float top = Mathf.Clamp(ready, 2, MaxBatch);
+                if (!Mathf.Approximately(_countSlider.highValue, top)) _countSlider.highValue = top;
+                if (_count > Mathf.Max(1, ready)) _count = Mathf.Max(1, ready);
+            }
+            Ui.Show(_buildMore, batch);
             int count = CountNow;
             _countSlider.SetValueWithoutNotify(_count);
             Ui.SetText(_countValue, count.ToString());
@@ -531,12 +548,15 @@ namespace SpaceCompany.Runtime.UI
             int count = CountNow;
             double eachKg = _payloadTonnes * 1000.0;
             var crew = CrewInfo;
+            // Satellites of a design were paid for when they were ordered: a launch takes them from storage.
+            int ready = _design != null ? company.StoredCount(_design) : 0;
             double payloadCost = crew != null ? SpaceCompanyGame.CrewOperationsMillions(crew, _crewTest)
-                : _design != null ? company.DesignCostMillions(_design, count) : company.PayloadCostMillions(kind, eachKg * count, count);
+                : _design != null ? 0 : company.PayloadCostMillions(kind, eachKg * count, count);
             double total = company.FlightCostMillions(bp) + payloadCost;
             bool affordable = company.CanAfford(total);
             string payloadProblem = crew != null ? Game.Market?.CrewFlightProblem(crew.Mission, bp, _crewTest)
-                : _design != null ? company.DesignProblem(_design, eachKg) : company.PayloadProblem(kind, eachKg);
+                : _design != null ? company.DesignProblem(_design, eachKg) ?? StorageProblem(company, count)
+                : company.PayloadProblem(kind, eachKg);
             double income = _design != null && kind == PayloadKind.EarthImaging ? company.DesignIncomeMillions(_design) * count : 0;
             if (crew != null)
             {
@@ -551,7 +571,15 @@ namespace SpaceCompany.Runtime.UI
             }
             else
             {
-                string build = Format.Money(payloadCost);
+                string build;
+                if (_design != null)
+                {
+                    var stored = company.Stored.FirstOrDefault(s => s.Design == _design);
+                    build = ready >= count && stored != null
+                        ? $"{count} from storage, already paid ({Format.Money(stored.ValueMillions * count / stored.Count)})"
+                        : $"only {ready} built";
+                }
+                else build = Format.Money(payloadCost);
                 string earns = kind == PayloadKind.Communications ? "sells through your Network"
                     : income > 0 ? $"{Format.Money(income)} a month" : "no income";
                 Ui.SetText(_satellite, $"{build} / {earns}");
@@ -696,14 +724,27 @@ namespace SpaceCompany.Runtime.UI
         {
             var company = Game.Company;
             if (_design == null) return;
-            double single = company.DesignUnitCostMillions(_design);
-            double batch = company.DesignCostMillions(_design, count) / count;
-            string saving = count > 1 ? $" Built together they cost {Format.Money(batch)} each instead of {Format.Money(single)}." : "";
+            int ready = company.StoredCount(_design);
+            int coming = company.Orders.Where(o => o.Design == _design).Sum(o => o.Remaining);
+            string stock = ready == 0 ? $"No {_design.Name} satellites built yet." : $"{ready} {_design.Name} ready in storage.";
+            if (coming > 0) stock += $" {coming} more being built or on the way.";
             string what = _design.Kind == PayloadKind.Communications
-                ? "More satellites in a shell give better coverage and more capacity for your network."
-                : "Each imaging satellite sells pictures and data on its own.";
-            Ui.SetText(_countHint, what + saving);
+                ? " More satellites in a shell give better coverage and more capacity for your network."
+                : " Each imaging satellite sells pictures and data on its own.";
+            Ui.SetText(_countHint, stock + what);
         }
+
+        /// <summary>Why the satellites can't fly yet: not enough of them built.</summary>
+        private static string StorageProblem(Core.Business.Company company, SatelliteDesign design, int count)
+        {
+            int ready = company.StoredCount(design);
+            if (ready >= count) return null;
+            return ready == 0
+                ? $"No {design.Name} satellites built yet. Build them in your factory or buy them from a maker first (Build or buy satellites)."
+                : $"Only {ready} {design.Name} built. Fly {ready}, or build or buy more first.";
+        }
+
+        private string StorageProblem(Core.Business.Company company, int count) => StorageProblem(company, _design, count);
 
         private void SetPlanStats(LaunchPlan plan)
         {
@@ -787,7 +828,8 @@ namespace SpaceCompany.Runtime.UI
             if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
             if (!bp.IsHired && OwnLaunchProblem(bp) != null) return;
             if (_contract != null && bp.IsHired) return;
-            double payloadCost = design != null ? company.DesignCostMillions(design, count) : company.PayloadCostMillions(kind, _plan.PayloadKg, count);
+            if (design != null && company.StoredCount(design) < count) return;
+            double payloadCost = design != null ? 0 : company.PayloadCostMillions(kind, _plan.PayloadKg, count);
             if (!company.CanAfford(company.FlightCostMillions(bp) + payloadCost)) return;
             string name = _payloadName.value.Trim();
             if (name.Length == 0) return;

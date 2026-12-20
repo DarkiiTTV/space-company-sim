@@ -79,6 +79,8 @@ namespace SpaceCompany.Core.Market
             bool postStartingContracts)
         {
             _player = player ?? throw new ArgumentNullException(nameof(player));
+            // Client builds take their production lines first; the company's own satellites get the rest.
+            _player.ClientBuildLines = () => PlayerActive.Count(c => c.Type == ContractType.SatelliteBuild);
             _random = new Random(seed);
             _orderRandom = new Random(seed ^ 0x2F6E2B1);
             StartProgrammes(startUtc, seed);
@@ -245,7 +247,8 @@ namespace SpaceCompany.Core.Market
                     int used = PlayerActive.Count(c => c.Type == ContractType.SatelliteBuild) +
                                _open.Count(c => c != contract && c.Type == ContractType.SatelliteBuild && c.PlayerBidMillions != null);
                     if (used >= slots)
-                        return $"Your satellite factory can work on {slots} client build{(slots == 1 ? "" : "s")} at a time, counting bids. Add a clean room in Facilities.";
+                        return $"Your satellite factory has {slots} production line{(slots == 1 ? "" : "s")}, all taken by client builds and bids. " +
+                               "Add a clean room in Facilities. (Client builds go before your own satellites.)";
                     return null;
                 }
                 case ContractType.Service:

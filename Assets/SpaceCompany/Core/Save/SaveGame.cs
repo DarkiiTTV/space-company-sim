@@ -203,8 +203,72 @@ namespace SpaceCompany.Core.Save
                 .Set("boosters", boosters)
                 .Set("satellites", satellites)
                 .Set("satelliteDesigns", designs)
+                .Set("production", WriteProduction(company))
                 .Set("engineMakers", Strings(company.EngineMakers.OrderBy(m => m, StringComparer.Ordinal)))
                 .Set("heritage", heritage);
+        }
+
+        /// <summary>Satellite orders and storage; designs are named by their place in the company's list.</summary>
+        private static Json WriteProduction(Company company)
+        {
+            var designs = company.SatelliteDesigns.ToList();
+            var orders = Json.Array();
+            foreach (var o in company.Orders)
+            {
+                int index = designs.IndexOf(o.Design);
+                if (index < 0) continue;
+                var order = Json.Object()
+                    .Set("id", o.Id)
+                    .Set("design", index)
+                    .Set("count", o.Count)
+                    .Set("built", o.Built)
+                    .Set("cost", o.CostMillions)
+                    .Set("ordered", o.OrderedUtc)
+                    .Set("work", o.WorkDone);
+                if (o.Bought) order.Set("maker", o.MakerId).Set("makerName", o.MakerName).Set("delivery", o.DeliveryUtc);
+                orders.Add(order);
+            }
+            var stored = Json.Array();
+            foreach (var st in company.Stored)
+            {
+                int index = designs.IndexOf(st.Design);
+                if (index >= 0) stored.Add(Json.Object().Set("design", index).Set("count", st.Count).Set("value", st.ValueMillions));
+            }
+            return Json.Object().Set("updated", company.ProductionUpdatedUtc).Set("orders", orders).Set("stored", stored);
+        }
+
+        private static void ReadProduction(Json p, Company company)
+        {
+            if (p.Kind != JsonKind.Object) return;
+            var designs = company.SatelliteDesigns;
+            SatelliteDesign Design(Json item)
+            {
+                int index = item["design"].AsInt(-1);
+                return index >= 0 && index < designs.Count ? designs[index] : null;
+            }
+            var orders = new List<ProductionOrder>();
+            foreach (var o in p["orders"].Items)
+            {
+                var design = Design(o);
+                int count = o["count"].AsInt();
+                if (design == null || count < 1) continue;
+                var order = new ProductionOrder(o["id"].AsInt(orders.Count + 1), design, count, System.Math.Max(0, o["cost"].AsDouble()),
+                    o["ordered"].AsDate(), o["maker"].AsString(), o["makerName"].AsString(), o["delivery"].AsNullableDate())
+                {
+                    Built = System.Math.Max(0, System.Math.Min(count - 1, o["built"].AsInt())),
+                    WorkDone = System.Math.Max(0, o["work"].AsDouble()),
+                };
+                orders.Add(order);
+            }
+            var stored = new List<StoredSatellites>();
+            foreach (var st in p["stored"].Items)
+            {
+                var design = Design(st);
+                int count = st["count"].AsInt();
+                if (design == null || count < 1 || stored.Any(x => x.Design == design)) continue;
+                stored.Add(new StoredSatellites(design, count, System.Math.Max(0, st["value"].AsDouble())));
+            }
+            company.RestoreProduction(orders, stored, p["updated"].AsNullableDate());
         }
 
         private static Json Strings(IEnumerable<string> values)
@@ -309,6 +373,7 @@ namespace SpaceCompany.Core.Save
                 .Set("nextMonth", books.NextMonthUtc)
                 .Set("public", books.IsPublic)
                 .Set("premium", books.MarketPremiumMillions)
+                .Set("inventory", books.InventoryMillions)
                 .Set("sentimentBase", books.SentimentBase)
                 .Set("growth", books.BusinessGrowth)
                 .Set("entries", entries)
@@ -831,6 +896,7 @@ namespace SpaceCompany.Core.Save
             books.Restore(booksNow, f["cash"].AsDouble(), nextMonth, f["public"].AsBool(), f["premium"].AsDouble(),
                 entries, assets, loans, owners, reports, ReadReport(f["current"]), history);
             books.RestoreSentiment(f["sentimentBase"].AsDouble(1), f["growth"].AsDouble());
+            books.InventoryMillions = System.Math.Max(0, f["inventory"].AsDouble());
             return books;
         }
 
@@ -970,6 +1036,7 @@ namespace SpaceCompany.Core.Save
                 }
                 company.AddSatelliteDesign(design);
             }
+            ReadProduction(c["production"], company);
             foreach (var maker in c["engineMakers"].Items) company.AddEngineMaker(maker.AsString());
             foreach (var h in c["heritage"].Items) company.AddHeritage(h["rocket"].AsString(), h["flights"].AsInt());
 

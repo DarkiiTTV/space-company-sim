@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SpaceCompany.Core.Buildings;
+using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
+using SpaceCompany.Core.Market;
 using SpaceCompany.Core.Network;
 using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Spacecraft;
@@ -13,7 +16,8 @@ namespace SpaceCompany.Runtime.UI
     /// <summary>
     /// Satellite designer, next to the rocket Hangar: pick a size and a part for each slot (antennas or camera, power,
     /// propulsion, electronics, links, processing). Research unlocks better parts; the figures show what a satellite
-    /// of the design does. Satellites already in orbit keep the parts they were built with.
+    /// of the design does. Satellites already in orbit keep the parts they were built with. The Build tab builds
+    /// satellites of the design in the company's own factory or buys them from a maker, and shows what each costs.
     /// </summary>
     public sealed class SatelliteDesignerPanel : HudPart
     {
@@ -22,17 +26,18 @@ namespace SpaceCompany.Runtime.UI
 
         private const int BatchExample = 20;
 
-        private readonly VisualElement _tabs, _empty, _editor, _slots, _stats;
+        private readonly VisualElement _tabs, _empty, _editor, _slots, _stats, _designView, _buildView, _stock, _ownCard, _makerCard;
         private readonly Label _emptyText;
         private readonly TextField _name;
-        private readonly Slider _mass;
-        private readonly Label _massValue, _massHint, _kindLabel;
-        private readonly Button _delete;
+        private readonly Slider _mass, _buildSlider;
+        private readonly Label _massValue, _massHint, _kindLabel, _lockNote, _buildValue, _saving;
+        private readonly Button _delete, _designTab, _buildTab;
         private readonly List<Button> _tabButtons = new List<Button>();
 
         private SatelliteDesign _selected;
-        private string _tabsKey, _slotsKey, _statsKey;
-        private bool _confirmDelete;
+        private string _tabsKey, _slotsKey, _statsKey, _buildKey;
+        private bool _confirmDelete, _showBuild;
+        private int _buildCount = 4;
 
         public SatelliteDesignerPanel(PrototypeHud hud) : base(hud, Ui.Element("panel", "center-panel", "sat-designer"))
         {
@@ -65,7 +70,19 @@ namespace SpaceCompany.Runtime.UI
             _kindLabel = Ui.Label("", "value-label", "sat-kind");
             nameRow.Add(_kindLabel);
 
-            var massRow = Ui.Field(_editor, "Mass");
+            var viewTabs = Ui.Row("tabs", "sat-view-tabs");
+            _designTab = Ui.Button("Design", () => _showBuild = false, "btn--tab");
+            _buildTab = Ui.Button("Build and buy", () => _showBuild = true, "btn--tab");
+            viewTabs.Add(_designTab);
+            viewTabs.Add(_buildTab);
+            _editor.Add(viewTabs);
+
+            _designView = Ui.Element("sat-design-view");
+            _editor.Add(_designView);
+            _buildView = Ui.Element("sat-build-view");
+            _editor.Add(_buildView);
+
+            var massRow = Ui.Field(_designView, "Mass");
             // A log scale: a 20 kg CubeSat and an 8 tonne satellite both get room on the track.
             _mass = Ui.Slider(1, 4, 2.5f, e =>
             {
@@ -78,17 +95,39 @@ namespace SpaceCompany.Runtime.UI
             _massValue = Ui.Label("", "value-label");
             massRow.Add(_massValue);
             _massHint = Ui.Label("", "muted", "hint");
-            _editor.Add(_massHint);
+            _designView.Add(_massHint);
+            _lockNote = Ui.Label("", "hint", "wrap", "sat-lock");
+            _designView.Add(_lockNote);
 
             var scroll = new ScrollView(ScrollViewMode.Vertical);
             scroll.AddToClassList("sat-scroll");
             _slots = Ui.Element("sat-slots");
             scroll.Add(_slots);
-            _editor.Add(scroll);
+            _designView.Add(scroll);
 
-            _editor.Add(Ui.Label("WHAT ONE SATELLITE DOES", "section"));
+            _designView.Add(Ui.Label("WHAT ONE SATELLITE DOES", "section"));
             _stats = Ui.Element("stage-card", "summary", "sat-stats");
-            _editor.Add(_stats);
+            _designView.Add(_stats);
+
+            // Build and buy: satellites have to be built before they can fly.
+            _buildView.Add(Ui.Label("Satellites are built before they fly. Order them from your own factory (cheaper, if you have one) or buy " +
+                                    "them from a satellite maker. You pay when you order; finished satellites wait in storage, and a launch then " +
+                                    "costs only the rocket.", "muted", "wrap", "hint"));
+            _stock = Ui.Element("stage-card", "sat-stock");
+            _buildView.Add(_stock);
+            var countRow = Ui.Field(_buildView, "How many");
+            _buildSlider = Ui.Slider(1, 60, _buildCount, e => _buildCount = Mathf.Clamp(Mathf.RoundToInt(e.newValue), 1, 60));
+            countRow.Add(_buildSlider);
+            _buildValue = Ui.Label("", "value-label");
+            countRow.Add(_buildValue);
+            _saving = Ui.Label("", "wrap", "sat-saving");
+            _buildView.Add(_saving);
+            var columns = Ui.Row("sat-build-columns");
+            _ownCard = Ui.Element("stage-card", "sat-build-card");
+            _makerCard = Ui.Element("stage-card", "sat-build-card");
+            columns.Add(_ownCard);
+            columns.Add(_makerCard);
+            _buildView.Add(columns);
 
             var actions = Ui.Row("actions");
             _delete = Ui.Button("Delete design", DeleteClicked, "btn--small");
@@ -144,6 +183,15 @@ namespace SpaceCompany.Runtime.UI
             _confirmDelete = false;
         }
 
+        /// <summary>Opens the designer on a design's Build tab, ready to order <paramref name="count"/> of them.</summary>
+        public void ShowBuild(SatelliteDesign design, int count)
+        {
+            Select(design);
+            _showBuild = true;
+            _buildCount = Mathf.Clamp(count, 1, 60);
+            _buildKey = null;
+        }
+
         public override void Refresh()
         {
             if (!Visible || Game.Company == null) return;
@@ -171,6 +219,32 @@ namespace SpaceCompany.Runtime.UI
             if (_name.focusController?.focusedElement != _name && _name.value != design.Name) _name.SetValueWithoutNotify(design.Name);
             Ui.SetText(_kindLabel, design.Kind == PayloadKind.Communications ? "Communications" : "Earth imaging");
 
+            int ready = company.StoredCount(design);
+            Ui.SetText(_buildTab, ready > 0 ? $"Build and buy ({ready} ready)" : "Build and buy");
+            Ui.SetClass(_designTab, "btn--active", !_showBuild);
+            Ui.SetClass(_buildTab, "btn--active", _showBuild);
+            Ui.Show(_designView, !_showBuild);
+            Ui.Show(_buildView, _showBuild);
+            Ui.SetText(_delete, _confirmDelete ? "Click again to delete" : "Delete design");
+            Ui.SetClass(_delete, "btn--danger", _confirmDelete);
+            if (_showBuild)
+            {
+                RefreshBuild(company, design);
+                return;
+            }
+
+            // Satellites built or on order are built to this design: it can't change under them.
+            int tied = company.SatellitesTiedTo(design);
+            bool locked = tied > 0;
+            _mass.SetEnabled(!locked);
+            _delete.SetEnabled(!locked);
+            Ui.Show(_lockNote, locked);
+            if (locked)
+            {
+                Ui.SetText(_lockNote, $"{tied} {design.Name} satellite{(tied == 1 ? " is" : "s are")} built or on order to this design, so it can't " +
+                                      "change until they fly. Copy it to make a new version.");
+            }
+
             double max = Math.Max(10, company.MaxSatelliteKg);
             _mass.highValue = (float)Math.Log10(max);
             _mass.lowValue = 1;
@@ -182,22 +256,19 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(_massHint, massHint);
             Ui.SetClass(_massHint, "warn", design.MassKg > company.MaxSatelliteKg);
 
-            string slotsKey = $"{design.GetHashCode()}|{string.Join(",", design.Parts.Select(p => p.Id))}|{company.Research.Version}";
+            string slotsKey = $"{design.GetHashCode()}|{string.Join(",", design.Parts.Select(p => p.Id))}|{company.Research.Version}|{locked}";
             if (slotsKey != _slotsKey)
             {
                 _slotsKey = slotsKey;
-                BuildSlots(company, design);
+                BuildSlots(company, design, locked);
             }
 
-            string statsKey = $"{slotsKey}|{design.MassKg}|{company.Facilities.Version}";
+            string statsKey = $"{slotsKey}|{design.MassKg}|{company.Facilities.Version}|{Game.Clock.NowUtc:yyyyMM}";
             if (statsKey != _statsKey)
             {
                 _statsKey = statsKey;
                 BuildStats(company, design);
             }
-
-            Ui.SetText(_delete, _confirmDelete ? "Click again to delete" : "Delete design");
-            Ui.SetClass(_delete, "btn--danger", _confirmDelete);
         }
 
         private static bool CanDesign(Core.Business.Company company, PayloadKind kind) => company.PayloadProblem(kind, 1) == null;
@@ -247,7 +318,7 @@ namespace SpaceCompany.Runtime.UI
 
         private void DeleteClicked()
         {
-            if (_selected == null) return;
+            if (_selected == null || Game.Company.SatellitesTiedTo(_selected) > 0) return;
             if (!_confirmDelete)
             {
                 _confirmDelete = true;
@@ -260,7 +331,7 @@ namespace SpaceCompany.Runtime.UI
 
         // ----- Slots ------------------------------------------------------------------------------------
 
-        private void BuildSlots(Core.Business.Company company, SatelliteDesign design)
+        private void BuildSlots(Core.Business.Company company, SatelliteDesign design, bool locked)
         {
             _slots.Clear();
             foreach (var slot in SatellitePartCatalog.SlotsFor(design.Kind))
@@ -273,10 +344,13 @@ namespace SpaceCompany.Runtime.UI
                 {
                     var p = part;
                     bool known = p.Requires == null || company.Research.Knows(p.Requires);
-                    var button = Ui.Button(p.Name, () => design.SetPart(slot, p.Id), "btn--small", "sat-option");
+                    var button = Ui.Button(p.Name, () =>
+                    {
+                        if (Game.Company.SatellitesTiedTo(design) == 0) design.SetPart(slot, p.Id);
+                    }, "btn--small", "sat-option");
                     Ui.SetClass(button, "btn--active", p == chosen);
                     Ui.SetClass(button, "sat-option--locked", !known);
-                    button.SetEnabled(known);
+                    button.SetEnabled(known && !locked);
                     button.tooltip = known ? p.Effect : $"Research {TechTree.Get(p.Requires).Name} to unlock. {p.Effect}";
                     options.Add(button);
                 }
@@ -299,7 +373,11 @@ namespace SpaceCompany.Runtime.UI
             var medium = company.DesignPerformance(design, MediumKm);
             double one = company.DesignUnitCostMillions(design);
             double batch = company.DesignCostMillions(design, BatchExample) / BatchExample;
-            Ui.SetText(Ui.Stat(_stats, "Build cost"), $"{Format.Money(one)} alone, {Format.Money(batch)} each in a batch of {BatchExample}");
+            var quote = Game.Market?.SatelliteQuotes(design, BatchExample).FirstOrDefault();
+            string makers = quote == null ? "no maker builds it" : $"makers charge from {Format.Money(quote.PriceMillions / BatchExample)}";
+            Ui.SetText(Ui.Stat(_stats, "Build cost"), company.CanBuildSatellites
+                ? $"{Format.Money(batch)} each in your factory, in a batch of {BatchExample}; {makers}"
+                : $"no factory of your own: {makers} each in a batch of {BatchExample} (your own factory: about {Format.Money(batch)})");
             Ui.SetText(Ui.Stat(_stats, "Lifespan"), Math.Abs(low.LifeYears - medium.LifeYears) < 0.05
                 ? $"{low.LifeYears:0.#} years"
                 : $"{low.LifeYears:0.#} years in low orbit, {medium.LifeYears:0.#} in medium orbit");
@@ -331,6 +409,190 @@ namespace SpaceCompany.Runtime.UI
             Ui.SetText(Ui.Stat(_stats, "Service contracts"), $"{clients} client{(clients == 1 ? "" : "s")} at a time");
             string problem = company.DesignProblem(design, design.MassKg);
             if (problem != null) _stats.Add(Ui.Label(problem, "warn", "wrap"));
+        }
+    
+        // ----- Build and buy ----------------------------------------------------------------------------
+
+        private void RefreshBuild(Company company, SatelliteDesign design)
+        {
+            int count = _buildCount;
+            _buildSlider.SetValueWithoutNotify(count);
+            Ui.SetText(_buildValue, count.ToString());
+            var now = Game.Clock.NowUtc;
+            string key = $"{design.GetHashCode()}|{design.Version}|{count}|{company.ProductionVersion}|{company.Facilities.Version}|" +
+                         $"{company.Research.Version}|{company.FreeProductionLines}|{now:yyyyMMdd}|{Math.Floor(company.FundsMillions)}";
+            if (key == _buildKey) return;
+            _buildKey = key;
+
+            BuildStock(company, design, now);
+
+            var quotes = Game.Market?.SatelliteQuotes(design, count).ToList() ?? new List<SatelliteQuote>();
+            double own = company.DesignCostMillions(design, count);
+            double list = company.DesignListCostMillions(design, count);
+            var cheapest = quotes.FirstOrDefault();
+            string saving;
+            bool good = false;
+            if (cheapest == null)
+                saving = "No satellite maker builds this design (it's too big or of a kind they don't make): only your own factory can.";
+            else if (company.CanBuildSatellites)
+            {
+                double saved = cheapest.PriceMillions - own;
+                good = saved > 0;
+                saving = saved > 0
+                    ? $"Building these {count} yourself costs {Format.Money(own)}; {cheapest.Maker.Name} charges {Format.Money(cheapest.PriceMillions)}. " +
+                      $"You save {Format.Money(saved)} ({saved / cheapest.PriceMillions * 100:0}%)."
+                    : $"{cheapest.Maker.Name} builds these {count} for {Format.Money(cheapest.PriceMillions)}, less than your factory's {Format.Money(own)}.";
+            }
+            else
+            {
+                double saved = cheapest.PriceMillions - own;
+                saving = $"Without a factory you pay the makers' margin: {Format.Money(cheapest.PriceMillions)} from {cheapest.Maker.Name}. " +
+                         $"With your own factory these {count} would cost about {Format.Money(own)}, {Format.Money(saved)} ({saved / cheapest.PriceMillions * 100:0}%) less.";
+            }
+            Ui.SetText(_saving, saving);
+            Ui.SetClass(_saving, "good", good);
+
+            BuildOwnCard(company, design, count, own, list);
+            BuildMakerCard(company, design, count, quotes, now);
+        }
+
+        /// <summary>What's ready, and what's being built or is on its way.</summary>
+        private void BuildStock(Company company, SatelliteDesign design, DateTime now)
+        {
+            _stock.Clear();
+            int ready = company.StoredCount(design);
+            var stored = company.Stored.FirstOrDefault(s => s.Design == design);
+            Ui.SetText(Ui.Stat(_stock, "Ready to launch"), ready == 0 ? "none yet"
+                : $"{ready}  (built for {Format.Money(stored.ValueMillions)}, already paid)");
+            var orders = company.Orders.Where(o => o.Design == design).ToList();
+            if (orders.Count == 0)
+            {
+                _stock.Add(Ui.Label(ready == 0 ? "Nothing on order. Order some below to fly this design." : "Nothing more on order.", "muted", "wrap"));
+            }
+            foreach (var order in orders)
+            {
+                var o = order;
+                var row = Ui.Row("sat-order");
+                string text;
+                if (o.Bought)
+                    text = $"{o.Count} from {o.MakerName}, arriving {o.DeliveryUtc:d MMM yyyy}";
+                else
+                {
+                    double left = company.MonthsLeft(o, now);
+                    string when = double.IsInfinity(left) ? "waiting for a free production line" : $"all ready in about {MonthsText(left)}";
+                    text = $"Building {o.Count} in your factory: {o.Built} done, {when}";
+                }
+                row.Add(Ui.Label(text, "wrap", "sat-order-text"));
+                if (!o.Bought)
+                {
+                    row.Add(Ui.Element("spacer"));
+                    var cancel = Ui.Button("Cancel", () => Game.Company.CancelOrder(o), "btn--small");
+                    cancel.tooltip = $"Stop the order. Finished satellites stay in storage; the {o.Remaining} not yet finished are refunded " +
+                                     $"({Format.Money(o.UnitCostMillions * o.Remaining)}).";
+                    row.Add(cancel);
+                }
+                _stock.Add(row);
+            }
+            int others = company.Orders.Count(o => !o.Bought && o.Design != design);
+            if (others > 0) _stock.Add(Ui.Label($"Your factory also has {others} order{(others == 1 ? "" : "s")} for other designs; it works through them oldest first.", "muted", "wrap"));
+        }
+
+        private void BuildOwnCard(Company company, SatelliteDesign design, int count, double own, double list)
+        {
+            _ownCard.Clear();
+            _ownCard.Add(Ui.Label("YOUR FACTORY", "section"));
+            var discounts = company.SatelliteDiscounts().ToList();
+            string why = discounts.Count == 0 ? "no discounts yet: factory modules and research bring the price down"
+                : string.Join(", ", discounts.Select(d => $"−{(1 - d.Factor) * 100:0}% {d.Name.ToLowerInvariant()}"));
+            Ui.SetText(Ui.Stat(_ownCard, "Price"), $"{Format.Money(own)}  ({Format.Money(own / count)} each)");
+            _ownCard.Add(Ui.Label($"List price {Format.Money(list / count)} each; {why}.", "muted", "wrap", "hint"));
+
+            if (!company.CanBuildSatellites)
+            {
+                var factory = company.Facilities.Get(FacilityKind.SatelliteFactory);
+                string text = factory.Level > 0
+                    ? "Your satellite factory is out of service. Repair it in Facilities to build again."
+                    : $"You have no satellite factory. One costs {Format.Money(FacilityCatalog.BuildCostMillions(FacilityKind.SatelliteFactory, 1))} " +
+                      $"and {FacilityCatalog.BuildMonths(FacilityKind.SatelliteFactory, 1)} months to build, then " +
+                      $"{Format.Money(FacilityCatalog.UpkeepMillions(FacilityKind.SatelliteFactory, 1))} a month to run. Each clean room adds a production line.";
+                _ownCard.Add(Ui.Label(text, "warn", "wrap"));
+                _ownCard.Add(Ui.Button("Open Facilities", () => Hud.ShowFacilities(true), "btn--small"));
+                return;
+            }
+
+            int lines = company.ProductionLines, free = company.FreeProductionLines;
+            string lineText = $"{lines} production line{(lines == 1 ? "" : "s")}";
+            if (free < lines) lineText += $", {lines - free} busy with clients' satellites";
+            double months = company.MonthsToBuild(design, count);
+            Ui.SetText(Ui.Stat(_ownCard, "Ready in"), double.IsInfinity(months) ? "when a line is free" : $"about {MonthsText(months)}");
+            double first = Company.FirstUnitMonths(design.MassKg), repeat = company.RepeatUnitMonths(design.MassKg) * Company.SeriesLearning(count);
+            string repeats = count > 1 ? $", each repeat in this order {repeat:0.0#}" : "";
+            _ownCard.Add(Ui.Label($"{lineText}. The first one takes {first:0.#} months on a line{repeats}; free lines work together. " +
+                                  "Clean rooms add lines; a series production line speeds up repeats.", "muted", "wrap", "hint"));
+
+            string problem = company.BuildProblem(design, count);
+            if (problem != null) _ownCard.Add(Ui.Label(problem, "warn", "wrap"));
+            var build = Ui.Button($"Build {count} in your factory", () => Order(design, count), "btn--primary");
+            build.SetEnabled(problem == null);
+            _ownCard.Add(build);
+        }
+
+        private void BuildMakerCard(Company company, SatelliteDesign design, int count, List<SatelliteQuote> quotes, DateTime now)
+        {
+            _makerCard.Clear();
+            _makerCard.Add(Ui.Label("BUY FROM A MAKER", "section"));
+            if (quotes.Count == 0)
+            {
+                _makerCard.Add(Ui.Label("No maker can build this design: it's too heavy for them, or a kind they don't make.", "muted", "wrap"));
+                return;
+            }
+            foreach (var quote in quotes)
+            {
+                var q = quote;
+                var row = Ui.Row("sat-quote");
+                row.Add(Ui.Label($"{q.Maker.Name}: {Format.Money(q.PriceMillions)} ({Format.Money(q.PriceMillions / count)} each), arrives {now.AddMonths(q.Months):MMM yyyy}",
+                    "wrap", "sat-order-text"));
+                row.Add(Ui.Element("spacer"));
+                string problem = Game.Market.BuySatellitesProblem(design, count, q);
+                var buy = Ui.Button("Buy", () => Buy(design, count, q), "btn--small");
+                buy.SetEnabled(problem == null);
+                buy.tooltip = problem ?? $"Pay {Format.Money(q.PriceMillions)} now; {q.Maker.Name} delivers all {count} in {q.Months} months.";
+                row.Add(buy);
+                _makerCard.Add(row);
+            }
+            _makerCard.Add(Ui.Label("Makers charge about 30% over the list price for their margin, and build to your design.", "muted", "wrap", "hint"));
+        }
+
+        private static string MonthsText(double months) =>
+            months < 1.05 ? "a month" : months < 1.5 ? "1 month" : $"{Math.Round(months):0} months";
+
+        private void Order(SatelliteDesign design, int count)
+        {
+            try
+            {
+                Game.Company.OrderSatellites(design, count, Game.Clock.NowUtc);
+                Hud.Status.Toast($"Your factory is building {count} {design.Name}.", 4f);
+            }
+            catch (InvalidOperationException e)
+            {
+                Hud.Status.Toast(e.Message);
+            }
+            _buildKey = null;
+        }
+
+        private void Buy(SatelliteDesign design, int count, SatelliteQuote quote)
+        {
+            if (Game.Market == null) return;
+            try
+            {
+                Game.Market.BuySatellites(design, count, quote, Game.Clock.NowUtc);
+                Hud.Status.Toast($"{quote.Maker.Name} is building {count} {design.Name} for you, delivered in {quote.Months} months.", 5f);
+            }
+            catch (InvalidOperationException e)
+            {
+                Hud.Status.Toast(e.Message);
+            }
+            _buildKey = null;
         }
     }
 }

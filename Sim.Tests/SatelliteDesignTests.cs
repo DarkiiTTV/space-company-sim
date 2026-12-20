@@ -22,6 +22,15 @@ namespace SpaceCompany.Tests
         private static Company Operator(double cash = 2_000) =>
             new Company("Net Co", new FinancialStart { CashMillions = cash }.Create(Start), CompanyFocus.SatelliteOperator, team: ResearchTeam.None);
 
+        /// <summary>Buys satellites of a design from a maker, delivered by the given day, so they can be launched.</summary>
+        private static double Stock(Company company, SatelliteDesign design, int count, DateTime arrives)
+        {
+            double cost = company.DesignListCostMillions(design, count) * Company.MakerMarkup;
+            company.AddBoughtOrder(design, count, cost, "kettleby", "Kettleby Space", Start, arrives);
+            company.Advance(arrives);
+            return cost;
+        }
+
         private static SatelliteDesign Best(PayloadKind kind, double kg)
         {
             var design = new SatelliteDesign("Best", kind, kg);
@@ -123,9 +132,14 @@ namespace SpaceCompany.Tests
             var plan = LaunchPlanner.Plan(site, hired.ToDesign(), 300 * 10, new LaunchTarget("LEO", 1_200_000, 53), Start.AddDays(1));
             Assume.That(plan.CanReachOrbit, plan.Problem);
             double cash = op.FundsMillions;
-            double satellites = op.DesignCostMillions(design, 10);
+            Assert.Throws<InvalidOperationException>(() =>
+                op.RecordLaunch(plan, hired.Name, "Array 1", hired.CostMillions, PayloadKind.TestMass, count: 10, design: design), "none built yet");
+            double satellites = Stock(op, design, 10, Start.AddDays(1));
+            Assert.That(op.StoredCount(design), Is.EqualTo(10));
             op.RecordLaunch(plan, hired.Name, "Array 1", hired.CostMillions, PayloadKind.TestMass, count: 10, design: design);
             Assert.That(op.FundsMillions, Is.EqualTo(cash - hired.CostMillions - satellites).Within(1e-6));
+            Assert.That(op.StoredCount(design), Is.EqualTo(0));
+            Assert.That(op.Finances.InventoryMillions, Is.EqualTo(0).Within(1e-9));
 
             var sats = op.Satellites.Single();
             Assert.That(sats.Kind, Is.EqualTo(PayloadKind.Communications), "the design decides the kind");
@@ -146,8 +160,9 @@ namespace SpaceCompany.Tests
 
             // A second batch of another design in the same orbit is a separate shell.
             var plan2 = LaunchPlanner.Plan(site, hired.ToDesign(), 300 * 10, new LaunchTarget("LEO", 1_200_000, 53), Start.AddDays(40));
-            op.RecordLaunch(plan2, hired.Name, "Basic 1", hired.CostMillions, PayloadKind.Communications, count: 10,
-                design: new SatelliteDesign("Basic", PayloadKind.Communications, 300));
+            var basic = new SatelliteDesign("Basic", PayloadKind.Communications, 300);
+            Stock(op, basic, 10, Start.AddDays(40));
+            op.RecordLaunch(plan2, hired.Name, "Basic 1", hired.CostMillions, PayloadKind.Communications, count: 10, design: basic);
             Assert.That(op.NetworkShells(Start.AddDays(41)).Count, Is.EqualTo(2));
         }
 

@@ -87,7 +87,14 @@ namespace SpaceCompany.Core.Finance
         public double Cash { get; private set; }
         public double Debt => _loans.Sum(l => l.BalanceMillions);
         public double AssetsBookValue => _assets.Sum(a => a.BookValue);
-        public double NetWorth => Cash + AssetsBookValue - Debt;
+
+        /// <summary>
+        /// Satellites paid for but not yet in orbit: being built in the company's factory or by a maker, or built and waiting
+        /// in storage. They join the balance sheet as satellites when they launch.
+        /// </summary>
+        public double InventoryMillions { get; internal set; }
+
+        public double NetWorth => Cash + AssetsBookValue + InventoryMillions - Debt;
 
         /// <summary>Listed on a stock exchange: raises money by selling shares to the market.</summary>
         public bool IsPublic { get; set; }
@@ -336,6 +343,46 @@ namespace SpaceCompany.Core.Finance
             return asset;
         }
 
+        /// <summary>Pays for satellites to be built: the cash goes out, and their value waits in inventory until launch.</summary>
+        public void AddToInventory(double costMillions, string note)
+        {
+            if (costMillions < 0) throw new ArgumentOutOfRangeException(nameof(costMillions));
+            Record(LedgerCategory.CapitalSpending, -costMillions, note);
+            InventoryMillions += costMillions;
+        }
+
+        /// <summary>Money back for satellites that won't be built after all (a cancelled order).</summary>
+        public void RefundInventory(double amountMillions, string note)
+        {
+            amountMillions = System.Math.Max(0, System.Math.Min(InventoryMillions, amountMillions));
+            InventoryMillions -= amountMillions;
+            Record(LedgerCategory.CapitalSpending, amountMillions, note);
+        }
+
+        /// <summary>
+        /// Stored satellites go into service: their value moves from inventory onto the balance sheet as an asset, together with
+        /// whatever cash is paid now (the rocket that takes them up).
+        /// </summary>
+        public CompanyAsset PutInService(string name, AssetKind kind, double fromInventoryMillions, double cashMillions, double usefulLifeYears,
+            double monthlyRevenueMillions = 0)
+        {
+            fromInventoryMillions = System.Math.Max(0, System.Math.Min(InventoryMillions, fromInventoryMillions));
+            InventoryMillions -= fromInventoryMillions;
+            var asset = new CompanyAsset(name, kind, NowUtc, fromInventoryMillions + cashMillions, usefulLifeYears, monthlyRevenueMillions);
+            if (cashMillions > 0) Record(LedgerCategory.CapitalSpending, -cashMillions, name);
+            else Version++;
+            _assets.Add(asset);
+            return asset;
+        }
+
+        /// <summary>Stored satellites lost (with a failed rocket): their value is written off, a cost on paper only.</summary>
+        public void WriteOffInventory(double amountMillions, string note)
+        {
+            amountMillions = System.Math.Max(0, System.Math.Min(InventoryMillions, amountMillions));
+            InventoryMillions -= amountMillions;
+            Record(LedgerCategory.Depreciation, -amountMillions, note);
+        }
+
         /// <summary>Adds an asset the company already owns (no cash changes hands). Used for starting positions.</summary>
         public void AddExistingAsset(CompanyAsset asset)
         {
@@ -495,7 +542,7 @@ namespace SpaceCompany.Core.Finance
             report.IsOpen = false;
             report.CashEnd = Cash;
             report.DebtEnd = Debt;
-            report.AssetsEnd = AssetsBookValue;
+            report.AssetsEnd = AssetsBookValue + InventoryMillions;
             report.NetWorthEnd = NetWorth;
             _reports.Add(report);
             _current = new QuarterReport(QuarterKey.Of(boundary), Cash);

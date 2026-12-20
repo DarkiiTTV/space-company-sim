@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using SpaceCompany.Core.Buildings;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Launch;
 using SpaceCompany.Core.Network;
+using SpaceCompany.Core.Research;
 using SpaceCompany.Core.Rockets;
+using SpaceCompany.Core.Spacecraft;
 
 namespace SpaceCompany.Core.Market
 {
@@ -20,6 +23,59 @@ namespace SpaceCompany.Core.Market
     {
         /// <summary>Satellites a company orders for itself serve this many years on its books.</summary>
         public const double OrderedSatelliteLifeYears = 7;
+
+        /// <summary>Share of a satellite sale that a maker spends building it.</summary>
+        public const double MakerBuildCostShare = 0.75;
+
+        /// <summary>
+        /// What each satellite maker would charge to build <paramref name="count"/> satellites of the player's design, and when
+        /// they'd arrive, cheapest first. Makers charge the list price plus their margin; they need the know-how for the kind of
+        /// satellite and room for its size.
+        /// </summary>
+        public IEnumerable<SatelliteQuote> SatelliteQuotes(SatelliteDesign design, int count)
+        {
+            if (design == null || count < 1) yield break;
+            string kindTech = design.Kind == PayloadKind.Communications ? Tech.Comms : Tech.Imaging;
+            var quotes = new List<SatelliteQuote>();
+            foreach (var r in _rivals)
+            {
+                if (!r.BuildsSatellites || design.MassKg > r.SatelliteMaxKg || !r.KnownTech.Contains(kindTech)) continue;
+                double price = Math.Round(_player.DesignListCostMillions(design, count) * Company.MakerMarkup * r.PriceFactor, 2);
+                int lines = Math.Max(1, r.BuildsAtOnce - r.BuildBacklog);
+                bool series = r.Buildings.TryGetValue(FacilityKind.SatelliteFactory, out var modules) &&
+                              modules.Contains(ModuleCatalog.ProductionLine);
+                double first = Company.FirstUnitMonths(design.MassKg) + 1; // a month to set up for someone else's design
+                double months = first + (count - 1) * Company.FirstUnitMonths(design.MassKg) * (series ? 0.3 : 0.5) *
+                    Company.SeriesLearning(count) / lines;
+                quotes.Add(new SatelliteQuote(r, price, Math.Max(2, (int)Math.Ceiling(months))));
+            }
+            foreach (var q in quotes.OrderBy(q => q.PriceMillions)) yield return q;
+        }
+
+        /// <summary>Why the player can't buy these satellites from this maker now, or null.</summary>
+        public string BuySatellitesProblem(SatelliteDesign design, int count, SatelliteQuote quote)
+        {
+            if (design == null || quote == null) return "Pick a design and a maker.";
+            string problem = _player.DesignProblem(design, design.MassKg);
+            if (problem != null) return problem;
+            if (!_player.CanAfford(quote.PriceMillions)) return "Not enough cash for this order.";
+            return null;
+        }
+
+        /// <summary>Buys satellites from a maker: the player pays now, the maker books the sale, and they arrive when quoted.</summary>
+        public ProductionOrder BuySatellites(SatelliteDesign design, int count, SatelliteQuote quote, DateTime nowUtc)
+        {
+            string problem = BuySatellitesProblem(design, count, quote);
+            if (problem != null) throw new InvalidOperationException(problem);
+            var maker = quote.Maker;
+            _player.Advance(nowUtc);
+            var order = _player.AddBoughtOrder(design, count, quote.PriceMillions, maker.Id, maker.Name, nowUtc, nowUtc.AddMonths(quote.Months));
+            maker.Books.Advance(nowUtc);
+            maker.Books.Earn(LedgerCategory.ContractRevenue, quote.PriceMillions, $"{count} \u00d7 {design.Name} for {_player.Name}");
+            maker.Books.Spend(LedgerCategory.SatelliteBuilds, quote.PriceMillions * MakerBuildCostShare, $"Building satellites for {_player.Name}");
+            Changed(board: false);
+            return order;
+        }
 
         /// <summary>A launch nobody would fly is posted again with this much more money, up to <see cref="MaxRepostBudgetFactor"/> times the going rate.</summary>
         private const double RepostBudgetStep = 1.25, MaxRepostBudgetFactor = 3;
@@ -431,5 +487,20 @@ namespace SpaceCompany.Core.Market
             string by = order.WonByPlayer ? "you" : order.WinnerName;
             return order.Type == ContractType.Launch ? $"{what}: launch booked with {by}" : $"{what}: being built by {by}";
         }
+    }
+
+    /// <summary>A satellite maker's offer to build the player's satellites: the price for the lot and the months until delivery.</summary>
+    public sealed class SatelliteQuote
+    {
+        public SatelliteQuote(RivalCompany maker, double priceMillions, int months)
+        {
+            Maker = maker;
+            PriceMillions = priceMillions;
+            Months = months;
+        }
+
+        public RivalCompany Maker { get; }
+        public double PriceMillions { get; }
+        public int Months { get; }
     }
 }

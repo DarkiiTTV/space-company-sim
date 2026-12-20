@@ -331,6 +331,7 @@ namespace SpaceCompany.Core.Business
             Finances.Advance(nowUtc);
             Research.Advance(nowUtc);
             Facilities.Advance(nowUtc);
+            AdvanceProduction(nowUtc);
             // New know-how (a satellite type, a bigger bus) may mean a first design to offer.
             if (Research.Version != _starterDesignsCheckedAt)
             {
@@ -606,8 +607,10 @@ namespace SpaceCompany.Core.Business
             SatelliteDesignsVersion++;
         }
 
+        /// <summary>Deletes a design, unless satellites of it are built or on order.</summary>
         public void RemoveSatelliteDesign(SatelliteDesign design)
         {
+            if (design == null || SatellitesTiedTo(design) > 0) return;
             if (_satelliteDesigns.Remove(design)) SatelliteDesignsVersion++;
         }
 
@@ -698,13 +701,32 @@ namespace SpaceCompany.Core.Business
             }
             string problem = design != null ? DesignProblem(design, eachKg) : PayloadProblem(kind, eachKg);
             if (problem != null) throw new InvalidOperationException(problem);
+            // A design's satellites have to be built first: they come out of storage, already paid for.
+            if (design != null && StoredCount(design) < count)
+                throw new InvalidOperationException($"Only {StoredCount(design)} {design.Name} built and ready. Build or buy more first.");
             var performance = design != null ? DesignPerformance(design, plan.Target.AltitudeM / 1000) : SatellitePerformance.Standard;
-            double total = rocketCostMillions + (payloadCostMillions ??
-                (design != null ? DesignCostMillions(design, count, eachKg) : PayloadCostMillions(kind, plan.PayloadKg, count)));
-            if (!CanAfford(total)) throw new InvalidOperationException("Not enough funds.");
+            double cashNeeded = rocketCostMillions + (payloadCostMillions ?? (design != null ? 0 : PayloadCostMillions(kind, plan.PayloadKg, count)));
+            if (!CanAfford(cashNeeded)) throw new InvalidOperationException("Not enough funds.");
 
             Advance(plan.LaunchUtc);
-            if (!outcome.Succeeded)
+            double stored = design != null ? TakeFromStorage(design, count) : 0;
+            double total = cashNeeded + stored;
+            if (design != null)
+            {
+                if (outcome.Succeeded)
+                {
+                    Finances.PutInService(payloadName, AssetKind.Satellite, stored, cashNeeded, performance.LifeYears,
+                        SatelliteIncomeMillions(kind, eachKg) * performance.IncomeFactor * count);
+                    _satellites.Add(new OwnedSatellite(payloadName, kind, eachKg, plan.LaunchUtc, count,
+                        plan.Target.AltitudeM / 1000, plan.Target.InclinationDeg, 0, performance, design.Name));
+                }
+                else
+                {
+                    Finances.Spend(LedgerCategory.LaunchCosts, cashNeeded, $"{rocketName}: {payloadName} (lost)");
+                    Finances.WriteOffInventory(stored, $"{count} \u00d7 {design.Name} lost with {rocketName}");
+                }
+            }
+            else if (!outcome.Succeeded)
             {
                 Finances.Spend(LedgerCategory.LaunchCosts, total, $"{rocketName}: {payloadName} (lost)");
             }
