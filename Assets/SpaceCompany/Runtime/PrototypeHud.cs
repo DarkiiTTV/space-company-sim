@@ -39,6 +39,7 @@ namespace SpaceCompany.Runtime
         public ResearchPanel Research { get; private set; }
         public MarketPanel Market { get; private set; }
         public ProgrammesPanel Programmes { get; private set; }
+        public CrewPanel Crew { get; private set; }
         public CompaniesPanel Companies { get; private set; }
         public NetworkPanel Network { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
@@ -111,6 +112,7 @@ namespace SpaceCompany.Runtime
             Research = Add(new ResearchPanel(this));
             Market = Add(new MarketPanel(this));
             Programmes = Add(new ProgrammesPanel(this));
+            Crew = Add(new CrewPanel(this));
             Companies = Add(new CompaniesPanel(this));
             Network = Add(new NetworkPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
@@ -126,6 +128,9 @@ namespace SpaceCompany.Runtime
             GlobeCameraController.IsPointerOverUi = _pointerCheck;
             InputAdapter.KeyboardCaptured = _typingCheck;
             Game.SatelliteDeployed += OnSatelliteDeployed;
+            Game.BoosterFlown += OnBoosterFlown;
+            Game.CrewInOrbit += OnCrewInOrbit;
+            Game.CrewFlightEnded += OnCrewFlightEnded;
             Game.LaunchFailed += OnLaunchFailed;
             Game.CompanyFounded += OnCompanyFounded;
             Game.ResearchCompleted += OnResearchCompleted;
@@ -161,6 +166,9 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes the big programmes. Only one big panel is open at a time.</summary>
         public void ShowProgrammes(bool open) => ShowCenterPanel(Programmes, open);
 
+        /// <summary>Opens or closes crewed flights. Only one big panel is open at a time.</summary>
+        public void ShowCrew(bool open) => ShowCenterPanel(Crew, open);
+
         /// <summary>Opens or closes the list of companies. Only one big panel is open at a time.</summary>
         public void ShowCompanies(bool open) => ShowCenterPanel(Companies, open);
 
@@ -174,7 +182,7 @@ namespace SpaceCompany.Runtime
         public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
 
         private bool AnyCenterPanel => Hangar.Visible || SatelliteDesigner.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
-                                       Programmes.Visible || Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
+                                       Programmes.Visible || Crew.Visible || Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
@@ -185,6 +193,7 @@ namespace SpaceCompany.Runtime
             Research.Visible = false;
             Market.Visible = false;
             Programmes.Visible = false;
+            Crew.Visible = false;
             Companies.Visible = false;
             Network.Visible = false;
             Facilities.Visible = false;
@@ -245,6 +254,52 @@ namespace SpaceCompany.Runtime
 
         private void OnSatelliteDeployed(Core.World.SatelliteInfo satellite) =>
             Status.Toast($"{satellite.Name} reached orbit.");
+
+        private void OnBoosterFlown(Core.Business.LaunchRecord record)
+        {
+            string booster = $"{record.RocketName} booster B{record.BoosterSerial}";
+            string flight = record.BoosterFlight == 1 ? "on its first flight" : $"after flight {record.BoosterFlight}";
+            Status.Toast(record.BoosterLanded == true
+                ? $"{booster} landed {flight}. It can fly again for the cost of refurbishment."
+                : $"{booster} was lost trying to land {flight}. The next flight needs a new booster.", 7f);
+        }
+
+        private void OnCrewInOrbit(Core.Market.CrewFlightResult flight)
+        {
+            var info = flight.Info;
+            string who = flight.Test ? "The empty capsule" : $"{flight.Passengers} passenger{(flight.Passengers == 1 ? "" : "s")}";
+            string paid = flight.Test ? "" : $" Tickets paid: {Format.Price(flight.RevenueMillions)}.";
+            Status.Toast($"{who} reached orbit on the {info.Name.ToLowerInvariant()}. Back on Earth in {info.MissionDays:0} days.{paid}", 8f);
+        }
+
+        private void OnCrewFlightEnded(Core.Market.CrewFlightResult flight)
+        {
+            var info = flight.Info;
+            string name = info.Name.ToLowerInvariant();
+            string message;
+            if (flight.ReachedSpace)
+            {
+                message = flight.Test
+                    ? $"The {name} test capsule landed safely. Every good flight brings the rocket closer to carrying people."
+                    : $"The {name} is home: {flight.Passengers} happy passenger{(flight.Passengers == 1 ? "" : "s")}" +
+                      (info.IsSuborbital ? $" paid {Format.Price(flight.RevenueMillions)} in tickets." : " landed safely.");
+            }
+            else if (flight.Test)
+            {
+                message = $"The {name} test flight was lost with its rocket. No one was aboard.";
+            }
+            else if (flight.CrewSafe)
+            {
+                message = $"The rocket failed, but the launch escape system pulled the capsule clear: all {flight.Passengers} aboard are safe. " +
+                          "Your reputation suffers and some people leave the waiting lists.";
+            }
+            else
+            {
+                message = $"Disaster: the {name} was lost with all {flight.Passengers} aboard. Your crewed flights are grounded for " +
+                          $"{Core.Market.ContractMarket.CrewGroundingMonths} months, the waiting lists are empty and your reputation is badly hurt.";
+            }
+            Status.Toast(message, flight.CrewSafe ? 9f : 15f);
+        }
 
         private Core.Finance.CompanyFinances _watchedBooks;
 
@@ -413,9 +468,19 @@ namespace SpaceCompany.Runtime
         private void OnResearchCompleted(Core.Research.TechNode node) =>
             Status.Toast(node.IsFuture ? $"Research complete: {node.Name}." : $"Research complete: {node.Name}. {node.Effect}", 7f);
 
-        private void OnQuarterClosed(Core.Finance.QuarterReport report) =>
+        private void OnQuarterClosed(Core.Finance.QuarterReport report)
+        {
+            var books = Game.Company.Finances;
+            double runway = books.RunwayMonths;
+            string warning = runway < RunwayWarningMonths
+                ? $" At this rate the cash lasts about {System.Math.Max(0, runway):0} month{(runway >= 0.5 && runway < 1.5 ? "" : "s")}: investors and lenders have offers in Finances."
+                : "";
             Status.Toast($"{report.Label} closed: revenue {Format.Money(report.Revenue)}, net income {Format.Change(report.NetIncome)}. " +
-                         $"Cash {Format.Money(report.CashEnd)}.", 7f);
+                         $"Cash {Format.Money(report.CashEnd)}.{warning}", warning.Length > 0 ? 12f : 7f);
+        }
+
+        /// <summary>Below this many months of cash, the quarter report and the top bar warn the player.</summary>
+        public const double RunwayWarningMonths = 12;
 
         /// <summary>True when the mouse is over a panel or button (screen position, bottom-left origin).</summary>
         private bool IsPointerOverUi(Vector2 screenPosition)
@@ -445,6 +510,9 @@ namespace SpaceCompany.Runtime
             if (Game != null)
             {
                 Game.SatelliteDeployed -= OnSatelliteDeployed;
+                Game.BoosterFlown -= OnBoosterFlown;
+                Game.CrewInOrbit -= OnCrewInOrbit;
+                Game.CrewFlightEnded -= OnCrewFlightEnded;
                 Game.LaunchFailed -= OnLaunchFailed;
                 Game.CompanyFounded -= OnCompanyFounded;
                 Game.ResearchCompleted -= OnResearchCompleted;

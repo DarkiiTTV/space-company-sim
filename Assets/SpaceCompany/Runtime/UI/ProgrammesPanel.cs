@@ -283,8 +283,21 @@ namespace SpaceCompany.Runtime.UI
             card.Add(outlook);
         }
 
-        /// <summary>What winning at this price would mean for the company.</summary>
-        private static string Outlook(ContractMarket market, ProgrammeLot lot, double price)
+        /// <summary>What winning at this price would mean for the company, and how it compares with what rivals usually bid.</summary>
+        private static string Outlook(ContractMarket market, ProgrammeLot lot, double price) => Chances(market, lot, price) + Terms(market, lot, price);
+
+        private static string Chances(ContractMarket market, ProgrammeLot lot, double price)
+        {
+            double? toWin = market.LotWinningBidEstimate(lot);
+            if (toWin == null) return "No rival can do this work yet, so any fair bid should win.  ";
+            if (toWin.Value < lot.GuideMillions * ContractMarket.MinLotBidShare)
+                return "Rivals here are hard to beat on price for a newcomer; reputation and expertise will help.  ";
+            return price <= toWin.Value
+                ? $"Likely to win: bids under about {Format.Money(toWin.Value)} usually beat the rivals.  "
+                : $"Probably too high: bids under about {Format.Money(toWin.Value)} usually beat the rivals.  ";
+        }
+
+        private static string Terms(ContractMarket market, ProgrammeLot lot, double price)
         {
             if (lot.Kind == LotKind.Launches)
             {

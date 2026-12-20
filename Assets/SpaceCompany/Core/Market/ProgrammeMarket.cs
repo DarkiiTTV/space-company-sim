@@ -17,7 +17,10 @@ namespace SpaceCompany.Core.Market
     public sealed partial class ContractMarket
     {
         /// <summary>Share of a development lot's yearly budget that its work costs the player (less with expertise).</summary>
-        public const double ProgrammeWorkCostShare = 0.65;
+        public const double ProgrammeWorkCostShare = 0.6;
+
+        /// <summary>Expertise rivals bring to a lot's technologies when judged (the player's own is measured).</summary>
+        public const double RivalLotExpertise = 0.5;
 
         /// <summary>Rivals' cost of their own programme work, as a share of their price.</summary>
         public const double RivalProgrammeCostShare = 0.72;
@@ -293,12 +296,13 @@ namespace SpaceCompany.Core.Market
             foreach (var rival in _rivals)
             {
                 double? price = RivalLotBid(rival, lot);
-                if (price != null) bids.Add((rival.Id, rival.Name, price.Value, Score(price.Value, lot.GuideMillions, rival.Reputation), rival));
+                if (price != null)
+                    bids.Add((rival.Id, rival.Name, price.Value, LotScore(price.Value, lot, rival.Reputation, RivalLotExpertise), rival));
             }
             if (lot.PlayerBidMillions is double mine)
             {
                 bids.Add((PlayerId, _player.Name, mine,
-                    Score(mine, lot.GuideMillions, PlayerReputation) * _player.Facilities.BidScoreMultiplier, null));
+                    LotScore(mine, lot, PlayerReputation, PlayerLotExpertise(lot)) * _player.Facilities.BidScoreMultiplier, null));
             }
             lot.BidCount = bids.Count;
             if (bids.Count == 0)
@@ -339,6 +343,39 @@ namespace SpaceCompany.Core.Market
                 if (lot.PlayerAward != null) PlayerWonLot?.Invoke(lot);
                 else PlayerLostLot?.Invoke(lot);
             }
+        }
+
+        /// <summary>
+        /// How an agency ranks a bid on a lot (lower wins): price against its budget, then track record, then how well the
+        /// company knows the lot's technologies. Agencies want more than one supplier, so reputation counts for less here than
+        /// on ordinary contracts: a newcomer at reputation 25 beats a reputation-95 giant by bidding about a sixth less.
+        /// </summary>
+        public static double LotScore(double bidMillions, ProgrammeLot lot, double reputation, double expertise) =>
+            bidMillions / lot.GuideMillions * (1.1 - 0.2 * reputation / 100) * (1 - 0.08 * Math.Max(0, Math.Min(1, expertise)));
+
+        /// <summary>How well the player knows a lot's technologies, 0 to 1 (0 for launch lots).</summary>
+        public double PlayerLotExpertise(ProgrammeLot lot) =>
+            lot.RequiredTech.Count == 0 ? 0 : lot.RequiredTech.Average(t => _player.Research.ExpertiseOf(t));
+
+        /// <summary>
+        /// The highest bid that would rank ahead of the rivals' likely bids, or null when no rival can bid (or the lot is
+        /// shut). A guide for the player, from what rivals usually ask; their real bids vary a little.
+        /// </summary>
+        public double? LotWinningBidEstimate(ProgrammeLot lot)
+        {
+            if (lot == null || !lot.IsOpen) return null;
+            var scores = new List<double>();
+            foreach (var rival in _rivals)
+            {
+                if (!RivalCanDo(rival, lot, out double floor)) continue;
+                double typical = Math.Max(floor, lot.GuideMillions * 0.875 * rival.PriceFactor);
+                scores.Add(LotScore(Math.Min(lot.GuideMillions, typical), lot, rival.Reputation, RivalLotExpertise));
+            }
+            if (scores.Count < lot.Winners) return null;
+            scores.Sort();
+            double toBeat = scores[lot.Winners - 1];
+            double perBudget = LotScore(lot.GuideMillions, lot, PlayerReputation, PlayerLotExpertise(lot)) * _player.Facilities.BidScoreMultiplier;
+            return Math.Round(lot.GuideMillions * toBeat / perBudget * 0.99, 1);
         }
 
         /// <summary>A won launch lot becomes one launch contract per flight, a few months apart, with the advances paid now.</summary>

@@ -129,7 +129,7 @@ namespace SpaceCompany.Core.Save
             var launches = Json.Array();
             foreach (var l in company.Launches)
             {
-                launches.Add(Json.Object()
+                var launch = Json.Object()
                     .Set("flight", l.FlightNumber)
                     .Set("rocket", l.RocketName)
                     .Set("site", l.SiteName)
@@ -138,7 +138,17 @@ namespace SpaceCompany.Core.Save
                     .Set("cost", l.CostMillions)
                     .Set("success", l.Success)
                     .Set("cause", l.FailureCause)
-                    .Set("own", l.OwnRocket));
+                    .Set("own", l.OwnRocket);
+                if (l.BoosterSerial > 0)
+                {
+                    launch.Set("booster", l.BoosterSerial).Set("boosterFlight", l.BoosterFlight).Set("landed", l.BoosterLanded == true);
+                }
+                launches.Add(launch);
+            }
+            var boosters = Json.Array();
+            foreach (var b in company.Boosters)
+            {
+                boosters.Add(Json.Object().Set("serial", b.Serial).Set("rocket", b.RocketName).Set("flights", b.Flights).Set("lost", b.Lost));
             }
             var satellites = Json.Array();
             foreach (var s in company.Satellites)
@@ -190,6 +200,7 @@ namespace SpaceCompany.Core.Save
                     .Set("projects", projects))
                 .Set("facilities", Json.Object().Set("buildings", buildings).Set("startModules", startModules))
                 .Set("launches", launches)
+                .Set("boosters", boosters)
                 .Set("satellites", satellites)
                 .Set("satelliteDesigns", designs)
                 .Set("engineMakers", Strings(company.EngineMakers.OrderBy(m => m, StringComparer.Ordinal)))
@@ -339,7 +350,9 @@ namespace SpaceCompany.Core.Save
                 {
                     stages.Add(Json.Object().Set("engine", s.EngineId).Set("engines", s.EngineCount).Set("tonnes", s.PropellantTonnes));
                 }
-                list.Add(Json.Object().Set("name", bp.Name).Set("stages", stages));
+                var blueprint = Json.Object().Set("name", bp.Name).Set("stages", stages);
+                if (bp.RecoverFirstStage) blueprint.Set("recover", true);
+                list.Add(blueprint);
             }
             return list;
         }
@@ -418,7 +431,40 @@ namespace SpaceCompany.Core.Save
                 .Set("engineSales", market.PlayerEngineSalesMillions)
                 .Set("enginePurchases", market.PlayerEnginePurchasesMillions)
                 .Set("programmes", WriteProgrammes(market))
+                .Set("crew", WriteCrew(market))
                 .Set("network", market.Network != null ? WriteNetwork(market.Network) : Json.Null);
+        }
+
+        private static Json WriteCrew(ContractMarket market)
+        {
+            var sales = Json.Array();
+            foreach (var s in market.CrewSales)
+            {
+                sales.Add(Json.Object()
+                    .Set("mission", s.Mission.ToString())
+                    .Set("ticket", s.TicketMillions)
+                    .Set("waiting", s.WaitingList)
+                    .Set("flights", s.Flights)
+                    .Set("passengers", s.Passengers));
+            }
+            return Json.Object()
+                .Set("confidence", market.CrewConfidence)
+                .Set("groundedUntil", market.CrewGroundedUntilUtc)
+                .Set("lost", market.CrewLost)
+                .Set("sales", sales);
+        }
+
+        private static void ReadCrew(Json m, ContractMarket market)
+        {
+            if (!m.Has("crew")) return;
+            var crew = m["crew"];
+            var sales = new List<(CrewMission, double, double, int, int)>();
+            foreach (var s in crew["sales"].Items)
+            {
+                if (!Enum.TryParse(s["mission"].AsString(""), out CrewMission mission)) continue;
+                sales.Add((mission, s["ticket"].AsDouble(), s["waiting"].AsDouble(), s["flights"].AsInt(), s["passengers"].AsInt()));
+            }
+            market.RestoreCrew(crew["confidence"].AsDouble(1), crew["groundedUntil"].AsNullableDate(), crew["lost"].AsInt(), sales);
         }
 
         private static Json WriteProgrammes(ContractMarket market)
@@ -887,7 +933,14 @@ namespace SpaceCompany.Core.Save
             {
                 company.RestoreLaunch(new LaunchRecord(l["flight"].AsInt(), l["rocket"].AsString(""), l["site"].AsString(""),
                     l["payload"].AsString(""), l["time"].AsDate(), l["cost"].AsDouble(), l["success"].AsBool(true),
-                    l["cause"].AsString(), l["own"].AsBool(true)));
+                    l["cause"].AsString(), l["own"].AsBool(true), l["booster"].AsInt(), l["boosterFlight"].AsInt(),
+                    l.Has("booster") ? l["landed"].AsBool() : (bool?)null));
+            }
+            foreach (var b in c["boosters"].Items)
+            {
+                int serial = b["serial"].AsInt();
+                if (serial <= 0) continue;
+                company.RestoreBooster(new Booster(serial, b["rocket"].AsString(""), System.Math.Max(0, b["flights"].AsInt()), b["lost"].AsBool()));
             }
             foreach (var s in c["satellites"].Items)
             {
@@ -967,7 +1020,10 @@ namespace SpaceCompany.Core.Save
                     if (engine == null || !EngineCatalog.All.Any(e => e.Id == engine)) continue; // an engine this version doesn't have
                     stages.Add(new StageBlueprint(engine, s["engines"].AsInt(1), s["tonnes"].AsDouble(10)));
                 }
-                if (stages.Count > 0) yield return new RocketBlueprint(b["name"].AsString("Rocket"), stages);
+                if (stages.Count > 0)
+                {
+                    yield return new RocketBlueprint(b["name"].AsString("Rocket"), stages) { RecoverFirstStage = b["recover"].AsBool() };
+                }
             }
         }
 
@@ -1056,6 +1112,7 @@ namespace SpaceCompany.Core.Save
             market.PlayerEngineSalesMillions = m["engineSales"].AsDouble();
             market.PlayerEnginePurchasesMillions = m["enginePurchases"].AsDouble();
             ReadProgrammes(m, market);
+            ReadCrew(m, market);
             return market;
         }
 

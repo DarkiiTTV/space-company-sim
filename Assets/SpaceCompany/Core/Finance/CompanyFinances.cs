@@ -39,8 +39,11 @@ namespace SpaceCompany.Core.Finance
         /// <summary>How much of the gap to its target the existing business's growth closes each month.</summary>
         public const double GrowthAdjustPerMonth = 0.1;
 
-        /// <summary>When the existing business grows, its costs grow by this share of the rate (it gets more efficient as it grows).</summary>
-        public const double CostShareOfGrowth = 0.75;
+        /// <summary>
+        /// When the existing business grows, its costs grow by this share of the rate: a growing business gets more efficient,
+        /// so a company whose revenue climbs fast (like Firefly's) heads for break-even.
+        /// </summary>
+        public const double CostShareOfGrowth = 0.5;
 
         private static readonly string[] Lenders =
         {
@@ -268,6 +271,29 @@ namespace SpaceCompany.Core.Finance
                 return Clamp(-0.03 + 0.8 * System.Math.Min(ResearchShare, 0.4), -0.1, cap);
             }
         }
+
+        /// <summary>
+        /// Cash the standing items burn each month: running revenue less running costs, R&D and loan payments. 0 when they
+        /// pay for themselves. (Launches, contracts and one-off spending come on top.)
+        /// </summary>
+        public double MonthlyBurn
+        {
+            get
+            {
+                double net = 0;
+                foreach (var r in _recurring)
+                {
+                    var kind = LedgerCategoryInfo.Kind(r.Category);
+                    if (kind == LedgerKind.Revenue) net += r.MonthlyMillions;
+                    else if (kind == LedgerKind.Cost) net -= r.MonthlyMillions;
+                }
+                net -= _loans.Sum(l => l.QuarterlyPaymentMillions) / 3;
+                return net < 0 ? -net : 0;
+            }
+        }
+
+        /// <summary>Months until the cash runs out at <see cref="MonthlyBurn"/>, or infinity if the company isn't burning cash.</summary>
+        public double RunwayMonths => MonthlyBurn > 1e-6 ? System.Math.Max(0, Cash) / MonthlyBurn : double.PositiveInfinity;
 
         /// <summary>Total debt lenders will accept: half the net worth plus 1.5 years of revenue.</summary>
         public double BorrowingCapacity => System.Math.Max(0, 0.5 * System.Math.Max(0, NetWorth) + 1.5 * AnnualRevenue);

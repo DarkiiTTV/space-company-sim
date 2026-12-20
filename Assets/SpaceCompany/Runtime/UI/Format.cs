@@ -14,6 +14,15 @@ namespace SpaceCompany.Runtime.UI
             return $"{sign}${m:N1}M";
         }
 
+        /// <summary>A price that can be well under a million: $750k, $2.40M, $55.0M.</summary>
+        public static string Price(double millions)
+        {
+            double m = System.Math.Abs(millions);
+            if (m < 1) return $"{(millions < 0 ? "-" : "")}${m * 1000:N0}k";
+            if (m < 10) return $"{(millions < 0 ? "-" : "")}${m:N2}M";
+            return Money(millions);
+        }
+
         /// <summary>Short money for chart axes: $250M, $1.2B, $2T.</summary>
         public static string MoneyShort(double millions)
         {

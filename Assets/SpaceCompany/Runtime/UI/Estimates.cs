@@ -43,7 +43,7 @@ namespace SpaceCompany.Runtime.UI
         /// <summary>A string that changes whenever the design changes, used to cache calculations.</summary>
         public static string Signature(RocketBlueprint blueprint)
         {
-            var sb = new StringBuilder(blueprint.Name).Append('|').Append(blueprint.Tech.Signature);
+            var sb = new StringBuilder(blueprint.Name).Append('|').Append(blueprint.Tech.Signature).Append(blueprint.RecoverFirstStage ? "|R" : "");
             foreach (var st in blueprint.Stages)
             {
                 sb.Append('|').Append(st.EngineId).Append('x').Append(st.EngineCount)

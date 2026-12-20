@@ -14,23 +14,23 @@ programs, all on a realistic 3D globe.
   clicking the globe; pick your starting money. The HQ shows on the globe with your logo
 - **Company types**: launch provider, satellite manufacturer, satellite operator, Earth observation or
   propulsion company. Each starts with its own science-tree knowledge, a strength (cheaper launches,
-  cheaper satellites, more income, cheaper engines), starting kit and research team. Space tourism,
-  in-space services and ground networks are listed as coming later
+  cheaper satellites, more income, cheaper engines), starting kit and research team. In-space services and
+  ground networks are listed as coming later
 - **Logo maker**: badge (5 shapes, 13 symbols including your initials as a monogram, colours, inner ring)
   plus the name in your choice of lettering (geometric, bold, light, slanted, wide, outline), letter
   spacing, accent (underline, swoosh, orbit) and colour, laid out beside or under the badge, or name only.
   The lettering is a stroke font drawn for this game
-- **Research**: a science tree of 65 technologies in 6 branches (propulsion, structures and reuse, guidance and
-  operations, satellites, payloads, human flight) over 3 eras. Science comes from your research team each month
+- **Research**: a science tree of 75 technologies in 6 branches (propulsion, structures and reuse, guidance and
+  operations, satellites, payloads, human flight) over 4 eras. Science comes from your research team each month
   and from every launch; a project costs science up front and takes months. The team runs one project at a
   time; project wings in the research lab let it run more side by side, and test labs shorten a field's
   projects. What you know decides which engines you can use, how many stages you can stack, tank mass and
   cost, engine cost and efficiency (staged combustion, full-flow), structure mass, assembly and launch
   operations cost, ascent losses, how often rockets fail, satellite sizes, types, cost and lifespan, imaging
-  income, network capacity, support and dish costs, and which programme work you can bid for. 75 nodes in four
-  eras; the fourth, Interplanetary, holds Mars landing, nuclear thermal propulsion, inflatable habitats,
-  solar-electric tugs, deep-space optical links, a Mars propellant plant and artificial gravity. Only four nodes
-  (reuse, landing, tourism) are placeholders for later systems. The screen shows branch colours, an
+  income, network capacity, support and dish costs, and which programme work you can bid for. The
+  fourth era, Interplanetary, holds Mars landing, nuclear thermal propulsion, inflatable habitats,
+  solar-electric tugs, deep-space optical links, a Mars propellant plant and artificial gravity. Every node now does
+  something: no placeholders are left. The screen shows branch colours, an
   expertise bar on every known node, a side panel with what a node needs, what it leads to and the programme
   work it opens, and filters for "ready to research" and "known"
 - **Expertise**: what you know gets better with use. Each technology's effect grows from what its card says to a
@@ -62,6 +62,31 @@ programs, all on a realistic 3D globe.
   with their flight record. A failure loses the rocket and its payload (shown on the globe where it happens),
   earns half the science, wears the pad more and costs reputation; a client's payload also pays nothing
   more than its advance. The Hangar and the Launch planner show the chance of reaching orbit
+- **Reusable rockets**: research booster landing legs and autonomous landing, then switch on "Land the first stage"
+  for a design in the Hangar. The booster keeps a little propellant for the landing and carries legs and fins, so
+  the rocket lifts roughly 15-25% less (a recovered Falcon 9 lifts about its published 17.5 t to low orbit). Each
+  booster gets a serial number (B1, B2...) and flies again for a tenth of its cost plus the recovery (a ship for a
+  big booster, a flight back to the pad for a small one); rapid reuse halves refurbishment again and stretches a
+  booster's life from 15 to 40 flights. Landings go wrong often at first and get safer with every one; a booster
+  lost on landing, or with a failing first stage, is gone. The Hangar lists the boosters ready to fly, the Launch
+  planner says which one flies next, and a message tells you when it lands. SpaceX starts with its real fleet and
+  hundreds of landings behind it, Blue Origin with New Glenn's first landed booster
+- **Crewed flights** (Crew in the top bar): sell seats on suborbital hops (6 seats, past 100 km and back, about
+  $750,000 a seat), three-day trips to orbit (4 seats, about $55M) and two-week station visits (4 seats, about
+  $70M, with docking). Set the ticket prices; people sign up each month, more when tickets are cheaper, your
+  reputation higher and your record clean, and rivals flying the same trips (SpaceX, Blue Origin) take part of
+  the market. Pick a crewed flight as the payload in the Launch planner: a hop flies straight up and back down on
+  the globe, an orbital capsule circles until its crew comes home. Crews fly only on your own human-rated rockets
+  (three flights of the design and under 4% failure chance; uncrewed test flights of the capsule count). If the
+  rocket fails, the launch escape system saves the crew nine times in ten; if not, the crew is lost, you are
+  grounded for a year, the waiting lists empty and your reputation crashes. A small single-stage hopper that lands
+  itself makes suborbital hops pay. Prices follow today's tickets; demand numbers are game estimates
+- **Cash warnings**: the top bar shows how many months your cash lasts while you lose money (amber under a year),
+  and each quarter's report warns you in time to borrow or sell shares in Finances. Growing businesses get cheaper
+  to run as they grow, so Firefly's losses close over a few years; Isar starts with its June 2026 Series D money
+  but needs investors within about two years. Programme agencies weigh price more against reputation, and
+  experience with a lot's technologies helps, so a newcomer can win station work at about three quarters of the
+  budget; the Programmes screen estimates what bid would win
 - **Hired launches**: companies without their own rockets buy rides on three fictional launchers
 - Or run a real company: SpaceX (Falcon 9), Rocket Lab (Electron), Blue Origin (New Glenn), Firefly
   Aerospace (Alpha) or Isar Aerospace (Spectrum), each with its real headquarters, launch sites and
@@ -216,7 +241,7 @@ After the first open, commit the `.meta` files and settings Unity generates (`As
 | --- | --- |
 | `Assets/SpaceCompany/Core` | Engine-free simulation: WGS84 geodesy, Kepler orbits, ground tracks, Sun position, game clock, rocket equation, engine catalog, rocket blueprints, launch delta-v budget and launch planner, company, company types and finances, science tree and research, buildings, contracts and rival companies, save files, logo rendering and lettering, interface icons, launch sites, star catalogue and planet positions, sky pictures, generated music |
 | `Assets/SpaceCompany/Runtime` | Unity scripts: globe camera, markers, orbit lines, ascent animation, Sun light, sky and atmosphere glow, music player |
-| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Programmes, Companies, Facilities, Save and load, Music, marker labels |
+| `Assets/SpaceCompany/Runtime/UI` | The interface (UI Toolkit, built in code): start menu, top bar, site and satellite cards, lists, Hangar, Launch planner, Finances, Research, Market, Programmes, Crew, Companies, Facilities, Save and load, Music, marker labels |
 | `Assets/SpaceCompany/Resources/SpaceCompanyUI` | Interface style sheet (`SpaceCompany.uss`) and runtime theme |
 | `Assets/SpaceCompany/Editor` | One-click project and scene setup (Space Company menu) |
 | `Sim.Tests` | NUnit tests for the Core library, run with plain .NET |
@@ -237,8 +262,8 @@ These also run on every push through GitHub Actions.
 - Launch site coordinates are approximate; land costs, the starter rocket and the 1,700 m/s ascent-loss
   allowance are gameplay placeholders.
 - Real engines use approximate public thrust and Isp figures; unpublished masses and all costs are
-  estimates. Real rockets are tuned so their expendable payload to a 300 km orbit lands near the
-  published figure. Real-company finances are rough estimates from late-2026 public reporting.
+  estimates. Real rockets are tuned so their payload to a 300 km orbit lands near the published figure
+  (with the booster landed for Falcon 9 and New Glenn). Real-company finances are rough estimates from late-2026 public reporting.
 - The globe uses Cesium World Terrain (ion asset 1) with Bing Maps Aerial imagery (ion asset 2).
 - Country shapes, land borders and cities come from [Natural Earth](https://www.naturalearthdata.com)
   (public domain), packed into `Assets/SpaceCompany/Resources/SpaceCompanyData` by

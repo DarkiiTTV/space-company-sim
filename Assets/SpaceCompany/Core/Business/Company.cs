@@ -15,8 +15,12 @@ namespace SpaceCompany.Core.Business
     public sealed class LaunchRecord
     {
         public LaunchRecord(int flightNumber, string rocketName, string siteName, string payloadName, DateTime launchUtc,
-            double costMillions, bool success, string failureCause = null, bool ownRocket = true)
+            double costMillions, bool success, string failureCause = null, bool ownRocket = true, int boosterSerial = 0,
+            int boosterFlight = 0, bool? boosterLanded = null)
         {
+            BoosterSerial = boosterSerial;
+            BoosterFlight = boosterFlight;
+            BoosterLanded = boosterSerial == 0 ? null : boosterLanded;
             FailureCause = success ? null : failureCause;
             OwnRocket = ownRocket;
             FlightNumber = flightNumber;
@@ -41,6 +45,15 @@ namespace SpaceCompany.Core.Business
 
         /// <summary>The company's own rocket, not a launch bought from another company.</summary>
         public bool OwnRocket { get; }
+
+        /// <summary>The recovered booster that flew (see <see cref="Booster.Serial"/>), or 0 for an expendable first stage.</summary>
+        public int BoosterSerial { get; }
+
+        /// <summary>Which flight of that booster this was (1 = its first).</summary>
+        public int BoosterFlight { get; }
+
+        /// <summary>Whether the booster came back: true landed, false lost, null for no recovery.</summary>
+        public bool? BoosterLanded { get; }
     }
 
     /// <summary>
@@ -114,7 +127,7 @@ namespace SpaceCompany.Core.Business
     }
 
     /// <summary>The player's company: its books, knowledge, profile and launch history.</summary>
-    public sealed class Company
+    public sealed partial class Company
     {
         /// <summary>Day one of the modern-era game.</summary>
         public static readonly DateTime DefaultStartUtc = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -564,6 +577,18 @@ namespace SpaceCompany.Core.Business
             }
         }
 
+        /// <summary>
+        /// A number from 0 to 1 that decides whether the launch escape system saves the crew of the flight just recorded, if its
+        /// rocket fails. Like the launch, it depends on the game and the flight number.
+        /// </summary>
+        public double CrewEscapeRoll()
+        {
+            unchecked
+            {
+                return new Random(Finances.Seed * 4253 + _launches.Count * 7717).NextDouble();
+            }
+        }
+
         // ----- Satellite designs ----------------------------------------------------------------------
 
         private readonly List<SatelliteDesign> _satelliteDesigns = new List<SatelliteDesign>();
@@ -654,9 +679,12 @@ namespace SpaceCompany.Core.Business
         /// <param name="count">Identical satellites sharing the payload mass (a batch for a constellation).</param>
         /// <param name="design">The satellite design the payload is built to (its kind wins over <paramref name="kind"/>), or null for a
         /// basic satellite of that kind.</param>
+        /// <param name="rocket">The design that flew, so a recovered booster can be tracked; null for none.</param>
+        /// <param name="payloadCostMillions">What the payload costs when the company doesn't build it as a satellite or test mass
+        /// (a crew capsule's flight: refurbishing it, training, mission control); null to work it out from the payload.</param>
         public LaunchRecord RecordLaunch(LaunchPlan plan, string rocketName, string payloadName, double rocketCostMillions,
             PayloadKind kind = PayloadKind.TestMass, bool ownRocket = false, LaunchOutcome outcome = null, int count = 1,
-            SatelliteDesign design = null)
+            SatelliteDesign design = null, RocketBlueprint rocket = null, double? payloadCostMillions = null)
         {
             outcome = outcome ?? LaunchOutcome.Success;
             if (design != null) kind = design.Kind;
@@ -671,7 +699,8 @@ namespace SpaceCompany.Core.Business
             string problem = design != null ? DesignProblem(design, eachKg) : PayloadProblem(kind, eachKg);
             if (problem != null) throw new InvalidOperationException(problem);
             var performance = design != null ? DesignPerformance(design, plan.Target.AltitudeM / 1000) : SatellitePerformance.Standard;
-            double total = rocketCostMillions + (design != null ? DesignCostMillions(design, count, eachKg) : PayloadCostMillions(kind, plan.PayloadKg, count));
+            double total = rocketCostMillions + (payloadCostMillions ??
+                (design != null ? DesignCostMillions(design, count, eachKg) : PayloadCostMillions(kind, plan.PayloadKg, count)));
             if (!CanAfford(total)) throw new InvalidOperationException("Not enough funds.");
 
             Advance(plan.LaunchUtc);
@@ -718,8 +747,12 @@ namespace SpaceCompany.Core.Business
                 Research.AddScience(FocusInfo.SciencePerLaunch / 2);
             }
 
+            // A recovered booster flies back; it may not make it.
+            var (boosterSerial, boosterFlight, landed) = ownRocket ? FlyBooster(rocket, outcome) : (0, 0, (bool?)null);
+            if (landed == true && !_launches.Any(l => l.BoosterLanded == true)) Research.AddScience(FirstLandingScience);
+
             var record = new LaunchRecord(_launches.Count + 1, rocketName, plan.Site.Name, payloadName, plan.LaunchUtc,
-                total, outcome.Succeeded, outcome.Cause, ownRocket);
+                total, outcome.Succeeded, outcome.Cause, ownRocket, boosterSerial, boosterFlight, landed);
             _launches.Add(record);
             if (ownRocket) Facilities.UsePad(plan.Site, plan.LaunchUtc, failed: !outcome.Succeeded);
             return record;

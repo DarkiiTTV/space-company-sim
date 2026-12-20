@@ -74,6 +74,16 @@ namespace SpaceCompany.Core.Business
             facilities.MarkStart();
         }
 
+        /// <summary>Recovered boosters the company already has on day one: the design, a serial number and flights flown.</summary>
+        public IReadOnlyList<(string rocket, int serial, int flights)> StartingBoosters { get; set; } = new (string, int, int)[0];
+
+        /// <summary>Sets up the company as it is on day one: buildings, pads and its fleet of boosters.</summary>
+        public void SetUpCompany(Company company)
+        {
+            SetUpFacilities(company.Facilities);
+            foreach (var (rocket, serial, flights) in StartingBoosters) company.AddBooster(rocket, serial, flights);
+        }
+
         /// <summary>Fresh copies of the company's rockets, ready for the Hangar.</summary>
         public List<RocketBlueprint> CreateRockets() => _rockets();
 
@@ -96,7 +106,7 @@ namespace SpaceCompany.Core.Business
                 new LogoDesign(LogoShape.Square, LogoSymbol.Delta, C(11), C(10), false),
                 new GeodeticPosition(25.997, -97.157, 0), "Starbase, Texas", "United States", "USA",
                 new[] { "cape-canaveral", "vandenberg" },
-                () => new List<RocketBlueprint> { Falcon9() },
+                () => new List<RocketBlueprint> { Recovered(Falcon9()) },
                 () =>
                 {
                     var f = new FinancialStart
@@ -117,7 +127,14 @@ namespace SpaceCompany.Core.Business
                     return f;
                 })
             {
-                KnownTech = Known(Era1(TechBranch.Satellites), Tech.MethaneEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.AutonomousDocking, Tech.CrewCapsule),
+                KnownTech = Known(Era1(TechBranch.Satellites), Tech.MethaneEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding, Tech.RapidReuse, Tech.AutonomousDocking, Tech.CrewCapsule),
+                // The Falcon 9 fleet: boosters and the flights each has flown (rough game estimates of the late-2026 fleet).
+                StartingBoosters = new[]
+                {
+                    ("Falcon 9", 1067, 33), ("Falcon 9", 1071, 31), ("Falcon 9", 1077, 26), ("Falcon 9", 1078, 25), ("Falcon 9", 1080, 24),
+                    ("Falcon 9", 1081, 21), ("Falcon 9", 1083, 17), ("Falcon 9", 1085, 14), ("Falcon 9", 1088, 12), ("Falcon 9", 1090, 9),
+                    ("Falcon 9", 1093, 6), ("Falcon 9", 1095, 3),
+                },
                 Team = ResearchTeam.Large,
                 FactoryLevel = 3, MissionControlLevel = 3, LabLevel = 2, PadLevel = 3,
             },
@@ -159,7 +176,7 @@ namespace SpaceCompany.Core.Business
                 new LogoDesign(LogoShape.Circle, LogoSymbol.Globe, C(1), C(10), true),
                 new GeodeticPosition(47.41, -122.25, 0), "Kent, Washington", "United States", "USA",
                 new[] { "cape-canaveral" },
-                () => new List<RocketBlueprint> { NewGlenn() },
+                () => new List<RocketBlueprint> { Recovered(NewGlenn()) },
                 () =>
                 {
                     var f = new FinancialStart
@@ -180,13 +197,15 @@ namespace SpaceCompany.Core.Business
                 })
             {
                 KnownTech = Known(Era1(TechBranch.Satellites), Tech.MethaneEngines, Tech.HydrogenEngines, Tech.ThrottleRestart, Tech.AlLiTanks, Tech.LandingLegs, Tech.AutonomousLanding),
+                // New Glenn's first booster to land, in November 2025.
+                StartingBoosters = new[] { ("New Glenn", 2, 1) },
                 Team = ResearchTeam.Large,
                 FactoryLevel = 3, MissionControlLevel = 2, LabLevel = 2, PadLevel = 3,
             },
 
             new CompanyPreset("firefly", "Firefly Aerospace",
                 "Small-launch and lunar company. Flies Alpha from Vandenberg; revenue is climbing fast but it still burns cash.",
-                "Hard: about a year and a half of cash",
+                "Hard: burning cash while revenue grows fast; raise money or fly a lot",
                 new LogoDesign(LogoShape.Diamond, LogoSymbol.Star, C(11), C(6), false),
                 new GeodeticPosition(30.50, -97.82, 0), "Cedar Park, Texas", "United States", "USA",
                 new[] { "vandenberg" },
@@ -215,8 +234,9 @@ namespace SpaceCompany.Core.Business
             },
 
             new CompanyPreset("isar", "Isar Aerospace",
-                "Europe's private launch hopeful. Spectrum reached orbit on its second flight in September 2026, flying from Andøya in Norway.",
-                "Hard: one young rocket and tight cash",
+                "Europe's private launch hopeful. Spectrum reached orbit on its second flight in September 2026, flying from Andøya in Norway. " +
+                "Raised a €270M Series D in June 2026.",
+                "Hard: one young rocket and two years of cash; investors are keen",
                 new LogoDesign(LogoShape.Shield, LogoSymbol.Chevrons, C(0), C(10), true),
                 new GeodeticPosition(48.06, 11.67, 0), "Ottobrunn, near Munich", "Germany", "DEU",
                 new[] { "andoya" },
@@ -225,7 +245,7 @@ namespace SpaceCompany.Core.Business
                 {
                     var f = new FinancialStart
                     {
-                        CashMillions = 300, MarketPremiumMillions = 1_600, IsPublic = false,
+                        CashMillions = 420, MarketPremiumMillions = 1_600, IsPublic = false,
                         HistoryQuarters = 4, HistoryGrowthPerQuarter = 1.03,
                     };
                     f.Recurring.Add(new RecurringItem("Launch contracts and studies", LedgerCategory.ExistingBusinessRevenue, 1.5));
@@ -284,6 +304,24 @@ namespace SpaceCompany.Core.Business
         /// Flights a real company's rocket has behind it when the game starts, so a proven rocket is as reliable as it is in
         /// life (rough game estimates of each record by late 2026). 0 for anything else.
         /// </summary>
+        /// <summary>Booster landings a real company has behind it when the game starts (rough game estimates). 0 for anything else.</summary>
+        public static int HeritageLandings(string presetId)
+        {
+            switch (presetId)
+            {
+                case "spacex": return 450;
+                case "blueorigin": return 30;
+                default: return 0;
+            }
+        }
+
+        /// <summary>The design with its first stage landing after each flight, as a reusable rocket flies.</summary>
+        private static RocketBlueprint Recovered(RocketBlueprint rocket)
+        {
+            rocket.RecoverFirstStage = true;
+            return rocket;
+        }
+
         public static int HeritageFlights(string presetId, string rocketName)
         {
             if (presetId == null || rocketName == null) return 0;

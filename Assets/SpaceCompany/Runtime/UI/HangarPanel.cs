@@ -24,6 +24,9 @@ namespace SpaceCompany.Runtime.UI
         private readonly ScrollView _stageList;
         private readonly List<StageView> _stageViews = new List<StageView>();
         private readonly VisualElement _performance;
+        private readonly VisualElement _recovery;
+        private readonly Toggle _recover;
+        private readonly Label _recoveryNote;
         private readonly Button _useForEstimates;
         private readonly Estimates _estimates = new Estimates();
 
@@ -65,6 +68,18 @@ namespace SpaceCompany.Runtime.UI
             _stageList = new ScrollView(ScrollViewMode.Vertical);
             _stageList.AddToClassList("stage-list");
             _editor.Add(_stageList);
+
+            // Reuse: land the first stage and fly it again.
+            _recovery = Ui.Row("recovery-row");
+            _recover = Ui.Toggle("Land the first stage and fly it again", false, e =>
+            {
+                Current.RecoverFirstStage = e.newValue;
+                _performanceKey = null;
+            });
+            _recovery.Add(_recover);
+            _recoveryNote = Ui.Label("", "muted", "wrap", "recovery-note");
+            _recovery.Add(_recoveryNote);
+            _editor.Add(_recovery);
 
             _editor.Add(Ui.Label("PERFORMANCE", "section"));
             _performance = Ui.Element("performance");
@@ -118,9 +133,35 @@ namespace SpaceCompany.Runtime.UI
             if (NeedsRebuild(bp)) BuildStages(bp);
             foreach (var view in _stageViews) view.Refresh();
 
+            RefreshRecovery(bp);
             Ui.SetClass(_useForEstimates, "btn--active", Game.ActiveBlueprint == bp);
             Ui.SetText(_useForEstimates, Game.ActiveBlueprint == bp ? "Used for site estimates" : "Use for site estimates");
             RefreshPerformance(bp);
+        }
+
+        /// <summary>The recovery switch: shown once the company can land boosters (or the design already lands one).</summary>
+        private void RefreshRecovery(RocketBlueprint bp)
+        {
+            var company = Game.Company;
+            bool can = company.CanRecoverBoosters;
+            Ui.Show(_recovery, (can || bp.RecoverFirstStage) && !bp.IsHired);
+            if (_recover.value != bp.RecoverFirstStage) _recover.SetValueWithoutNotify(bp.RecoverFirstStage);
+            _recover.SetEnabled(can || bp.RecoverFirstStage);
+            string note;
+            if (!can) note = "Research Booster landing legs to land boosters.";
+            else if (!bp.RecoverFirstStage)
+                note = $"Keeps {RocketBlueprint.RecoveryReserveShare:P0} of the first stage's propellant for the landing and adds legs and fins: " +
+                       "less payload, but a landed booster flies again for a fraction of its cost.";
+            else
+            {
+                var fleet = company.FlyableBoosters(bp.Name).ToList();
+                string boosters = fleet.Count == 0
+                    ? "No boosters yet: the next flight builds one."
+                    : $"Boosters ready: {string.Join(", ", fleet.Take(6).Select(b => $"{b.Name} ({b.Flights} flight{(b.Flights == 1 ? "" : "s")})"))}" +
+                      (fleet.Count > 6 ? $" and {fleet.Count - 6} more" : "") + ".";
+                note = $"{boosters} Each lasts {company.BoosterLife} flights. Landing success {(1 - company.LandingFailureChance) * 100:0}%.";
+            }
+            Ui.SetText(_recoveryNote, note);
         }
 
         private void BuildTabs()
@@ -227,7 +268,7 @@ namespace SpaceCompany.Runtime.UI
             var site = Game.SelectedSite ?? Game.HomeSite ?? LaunchSiteCatalog.All[0];
             bp.Tech = Game.Company.RocketTech;
             string key = Estimates.Signature(bp) + "|" + site.Id + "|" + Game.Company.MaxStages + "|" + Game.Company.Facilities.Version + "|" +
-                         Game.Company.Launches.Count + "|" + Game.Company.Research.Version;
+                         Game.Company.Launches.Count + "|" + Game.Company.Research.Version + "|" + bp.RecoverFirstStage;
             if (key == _performanceKey) return;
             _performanceKey = key;
 
@@ -260,7 +301,16 @@ namespace SpaceCompany.Runtime.UI
             twr.text = twrOk ? $"{report.LiftoffTwr:F2}" : $"{report.LiftoffTwr:F2}  (needs {PayloadCalculator.MinimumLiftoffTwr:F2})";
             if (!twrOk) twr.AddToClassList("warn");
 
-            Ui.Stat(_performance, "Cost per launch").text = Format.Money(bp.CostMillions);
+            var company = Game.Company;
+            if (bp.RecoverFirstStage && !bp.IsHired)
+            {
+                Ui.Stat(_performance, "Cost per launch").text =
+                    $"{Format.Money(company.ReflightCostMillions(bp))} with a landed booster, {Format.Money(company.NewBoosterFlightCostMillions(bp))} with a new one";
+            }
+            else
+            {
+                Ui.Stat(_performance, "Cost per launch").text = Format.Money(bp.CostMillions);
+            }
             AddReliability(bp);
 
             _estimates.Update(site, bp, Game.AscentLossesFor(bp));

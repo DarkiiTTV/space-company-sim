@@ -44,7 +44,17 @@ namespace SpaceCompany.Runtime
             var siteEcef = Wgs84.ToEcef(plan.Site.Position);
             view._siteRadius = siteEcef.Magnitude;
             view._siteUp = siteEcef.Normalized;
-            view._insertionUp = GroundTrack.EarthFixedPosition(plan.Orbit, plan.InsertionUtc).Normalized;
+            if (plan.Orbit != null)
+            {
+                view._insertionUp = GroundTrack.EarthFixedPosition(plan.Orbit, plan.InsertionUtc).Normalized;
+            }
+            else
+            {
+                // A hop lands a little east of the pad.
+                var east = Vector3d.Cross(new Vector3d(0, 0, 1), view._siteUp);
+                east = east.Magnitude < 1e-9 ? new Vector3d(1, 0, 0) : east.Normalized;
+                view._insertionUp = (view._siteUp + east * SuborbitalDownrange).Normalized;
+            }
 
             var color = new Color(1f, 0.85f, 0.5f);
             view.Marker = GlobeMarker.Create(flightName, color, go.transform, 0.01f);
@@ -91,9 +101,18 @@ namespace SpaceCompany.Runtime
             Finished = s >= 1 || Failed;
         }
 
-        /// <summary>Point along the ascent: climbs steeply first, then turns towards horizontal flight.</summary>
+        /// <summary>How far east of the pad a hop comes down, as a fraction of the Earth's radius (about 25 km).</summary>
+        private const double SuborbitalDownrange = 0.004;
+
+        /// <summary>Point along the ascent: climbs steeply first, then turns towards horizontal flight. A hop goes up and comes back down.</summary>
         private Vector3d PathPoint(double s)
         {
+            if (Plan.IsSuborbital)
+            {
+                double up = System.Math.Sin(s * System.Math.PI);
+                double r = _siteRadius + (Plan.Target.AltitudeM + Earth.RadiusM - _siteRadius) * up;
+                return Slerp(_siteUp, _insertionUp, s) * r;
+            }
             double heightFraction = System.Math.Pow(System.Math.Sin(s * System.Math.PI / 2), 0.7);
             double radius = _siteRadius + (Plan.Target.AltitudeM + Earth.RadiusM - _siteRadius) * heightFraction;
             double along = s * s; // downrange distance grows slowly at first

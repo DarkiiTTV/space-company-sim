@@ -89,7 +89,8 @@ namespace SpaceCompany.Runtime.UI
             if (Game.Ascents.Count > 0)
             {
                 var ascent = Game.Ascents[Game.Ascents.Count - 1];
-                message = $"{ascent.FlightName} climbing to orbit  \u00b7  {ascent.Progress(Game.Clock.NowUtc):P0}";
+                string what = ascent.Plan.IsSuborbital ? "flying to the edge of space and back" : "climbing to orbit";
+                message = $"{ascent.FlightName} {what}  \u00b7  {ascent.Progress(Game.Clock.NowUtc):P0}";
             }
             else if (_toastMessage != null && Time.unscaledTime < _toastUntil)
             {

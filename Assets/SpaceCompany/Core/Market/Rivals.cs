@@ -378,6 +378,8 @@ namespace SpaceCompany.Core.Market
                 if (id == playerPresetId) return;
                 var preset = CompanyPresets.Get(id);
                 var rockets = preset.CreateRockets();
+                // Rivals' prices are fixed; their rockets count as flown expendable, at full lift, when matched to payloads.
+                foreach (var r in rockets) r.RecoverFirstStage = false;
                 var vehicles = rockets.Select(r => new RivalVehicle(r, price, preset.HomeSiteIds.ToArray())
                 {
                     HeritageFlights = CompanyPresets.HeritageFlights(id, r.Name),

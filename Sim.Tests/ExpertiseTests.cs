@@ -37,7 +37,7 @@ namespace SpaceCompany.Tests
             }
             Assert.That(TechTree.Unlocks(TechTree.Get(Tech.SteelTanks)).Select(n => n.Id), Does.Contain(Tech.FrictionStirWelding));
             int future = TechTree.All.Count(n => n.IsFuture);
-            Assert.That(future, Is.LessThanOrEqualTo(8), "nearly every node does something now");
+            Assert.That(future, Is.EqualTo(0), "every node does something now");
         }
 
         [Test]

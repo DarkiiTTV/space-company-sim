@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Finance;
 using SpaceCompany.Core.Geo;
@@ -45,10 +46,20 @@ namespace SpaceCompany.Runtime
 
         private static readonly Color CompanySatelliteColor = new Color(1f, 0.82f, 0.3f);
         private static readonly Color ClientSatelliteColor = new Color(0.75f, 0.9f, 1f);
+        private static readonly Color CrewCapsuleColor = new Color(0.55f, 1f, 0.7f);
 
         private readonly List<GlobeMarker> _siteMarkers = new List<GlobeMarker>();
         private readonly List<OrbitView> _orbitViews = new List<OrbitView>();
         private readonly List<AscentView> _ascents = new List<AscentView>();
+        private readonly Dictionary<AscentView, LaunchRecord> _ascentBoosters = new Dictionary<AscentView, LaunchRecord>();
+        /// <summary>Crewed flights on their way up (or, for a hop, up and back down).</summary>
+        private readonly Dictionary<AscentView, CrewFlightResult> _crewAscents = new Dictionary<AscentView, CrewFlightResult>();
+        /// <summary>Capsules in orbit with people aboard, and when they come home. Not saved: the flight is booked at launch.</summary>
+        private readonly Dictionary<OrbitView, (CrewFlightResult flight, DateTime returnUtc)> _capsules =
+            new Dictionary<OrbitView, (CrewFlightResult, DateTime)>();
+
+        /// <summary>How far through the climb a recovered booster is back on the ground (it lands while the upper stage still burns).</summary>
+        private const double BoosterReturnProgress = 0.55;
         private readonly Dictionary<AscentView, string> _ascentOwners = new Dictionary<AscentView, string>();
         private readonly List<RocketBlueprint> _blueprints = new List<RocketBlueprint>();
         private readonly List<RocketBlueprint> _hired = LaunchMarket.Vehicles();
@@ -155,6 +166,15 @@ namespace SpaceCompany.Runtime
         public IReadOnlyList<AscentView> Ascents => _ascents;
 
         /// <summary>Raised when a payload reaches orbit.</summary>
+        /// <summary>A recovered booster flew: it landed, or was lost (see <see cref="LaunchRecord.BoosterLanded"/>).</summary>
+        public event Action<LaunchRecord> BoosterFlown;
+
+        /// <summary>A crewed capsule reached orbit; it comes home after its mission.</summary>
+        public event Action<CrewFlightResult> CrewInOrbit;
+
+        /// <summary>A crewed flight is over: the capsule landed, the crew escaped a failing rocket, or the crew was lost.</summary>
+        public event Action<CrewFlightResult> CrewFlightEnded;
+
         public event Action<SatelliteInfo> SatelliteDeployed;
 
         /// <summary>A rocket was lost on the way up: flight name, payload, the client it flew for (null for your own), what went wrong.</summary>
@@ -252,7 +272,8 @@ namespace SpaceCompany.Runtime
             if (kind == PayloadKind.TestMass || kind == PayloadKind.Customer || count < 1) count = 1;
             // The dice are rolled now; the rocket is lost on screen when it gets that far.
             var outcome = Company.RollLaunch(blueprint);
-            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, blueprint.CostMillions, kind, ownRocket: !blueprint.IsHired, outcome, count, design);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, Company.FlightCostMillions(blueprint), kind,
+                ownRocket: !blueprint.IsHired, outcome, count, design, blueprint);
             // A hired launch pays the company that flies it; bought engines pay their maker.
             Market?.RecordPlayerFlight(blueprint, outcome.Succeeded, Clock.NowUtc);
             if (contract != null)
@@ -271,6 +292,8 @@ namespace SpaceCompany.Runtime
             var view = AscentView.Create(plan, flightName, shownName, _satellitesRoot, outcome);
             _ascents.Add(view);
             _ascentOwners[view] = contract != null ? contract.ClientName : Company.Name;
+            // The booster's fate is told when it gets back, a few minutes into the flight.
+            if (record.BoosterLanded != null && outcome.FailedStage != 1) _ascentBoosters[view] = record;
 
             // Slow time down while the rocket climbs so it can be watched; the speed buttons skip it.
             _skipLaunchWatch = false;
@@ -281,6 +304,63 @@ namespace SpaceCompany.Runtime
             }
             return view;
         }
+
+        /// <summary>Plans a crewed flight (or a test flight of its capsule) on one of the company's rockets from a site, right now.</summary>
+        public LaunchPlan PlanCrewFlight(LaunchSite site, RocketBlueprint blueprint, CrewMissionInfo mission)
+        {
+            if (!blueprint.IsHired) blueprint.Tech = Company.RocketTech;
+            if (mission.IsSuborbital)
+            {
+                return LaunchPlanner.PlanSuborbital(site, blueprint.ToDesign(), mission.CapsuleKg, mission.AltitudeKm * 1000, Clock.NowUtc,
+                    AscentLossesFor(blueprint));
+            }
+            return LaunchPlanner.Plan(site, blueprint.ToDesign(), mission.CapsuleKg, CrewTarget(site, mission), Clock.NowUtc, AscentLossesFor(blueprint));
+        }
+
+        /// <summary>A station's orbit, or for a trip to orbit, the lowest inclination the site launches into.</summary>
+        public static LaunchTarget CrewTarget(LaunchSite site, CrewMissionInfo mission) =>
+            new LaunchTarget(mission.Name, mission.AltitudeKm * 1000,
+                mission.InclinationDeg ?? System.Math.Ceiling(site.MinimumInclinationDeg * 10) / 10);
+
+        /// <summary>
+        /// Pays for and starts a crewed flight, or an uncrewed test flight of the capsule (which helps human-rate the rocket).
+        /// The passengers pay if it gets there; the capsule comes home when the mission is over.
+        /// </summary>
+        public AscentView LaunchCrew(LaunchSite site, RocketBlueprint blueprint, CrewMission mission, bool test)
+        {
+            var info = CrewMissions.Get(mission);
+            string problem = Market?.CrewFlightProblem(mission, blueprint, test) ?? "No market.";
+            if (problem != null) throw new InvalidOperationException(problem);
+            var plan = PlanCrewFlight(site, blueprint, info);
+            if (!plan.CanReachOrbit) throw new InvalidOperationException(plan.Problem);
+
+            int passengers = test ? 0 : Market.PassengersForNextFlight(mission);
+            string payloadName = test ? $"{info.Name} test flight" : $"{info.Name}, {passengers} aboard";
+            var outcome = Company.RollLaunch(blueprint);
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, Company.FlightCostMillions(blueprint), PayloadKind.TestMass,
+                ownRocket: true, outcome, 1, null, blueprint, CrewOperationsMillions(info, test));
+            Market.RecordPlayerFlight(blueprint, outcome.Succeeded, Clock.NowUtc);
+            // The launch escape is decided now too, from the game and flight number, like the launch itself.
+            var result = Market.FlyCrew(mission, outcome, test, Clock.NowUtc, Company.CrewEscapeRoll());
+
+            string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
+            var view = AscentView.Create(plan, flightName, payloadName, _satellitesRoot, outcome);
+            _ascents.Add(view);
+            _ascentOwners[view] = Company.Name;
+            _crewAscents[view] = result;
+            if (record.BoosterLanded != null && outcome.FailedStage != 1) _ascentBoosters[view] = record;
+
+            _skipLaunchWatch = false;
+            if (Clock.IsPaused) Clock.TogglePause();
+            if (globeCamera != null)
+            {
+                globeCamera.FlyTo(plan.Site.Position.LatitudeDeg, plan.Site.Position.LongitudeDeg, mission == CrewMission.Suborbital ? 1_500_000 : 4_000_000);
+            }
+            return view;
+        }
+
+        /// <summary>A test flight needs the capsule and mission control, but no passengers to train and no station to pay.</summary>
+        public static double CrewOperationsMillions(CrewMissionInfo mission, bool test) => mission.OperationsMillions * (test ? 0.5 : 1);
 
         public OrbitView AddSatellite(SatelliteInfo satellite, Color color)
         {
@@ -331,13 +411,13 @@ namespace SpaceCompany.Runtime
             var info = CompanyFocusInfo.Get(focus);
             var finances = StartingCapitalInfo.FinancialStart(capital);
             finances.Assets.AddRange(info.Assets);
-            StartCompany(profile, finances, info.CreateRockets(), focus, null, null, facilities =>
+            StartCompany(profile, finances, info.CreateRockets(), focus, null, null, company =>
             {
                 // A launch company starts with a small pad at the launch site nearest its headquarters.
                 if (focus == CompanyFocus.LaunchProvider)
                 {
-                    facilities.AddPad(LaunchSiteCatalog.Nearest(profile.Headquarters).Id, 1);
-                    facilities.MarkStart();
+                    company.Facilities.AddPad(LaunchSiteCatalog.Nearest(profile.Headquarters).Id, 1);
+                    company.Facilities.MarkStart();
                 }
             });
         }
@@ -345,10 +425,10 @@ namespace SpaceCompany.Runtime
         /// <summary>Starts the game running a real company.</summary>
         public void TakeOver(CompanyPreset preset) =>
             StartCompany(preset.CreateProfile(), preset.CreateFinances(), preset.CreateRockets(),
-                CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team, preset.SetUpFacilities);
+                CompanyFocus.LaunchProvider, preset.KnownTech, preset.Team, preset.SetUpCompany);
 
         private void StartCompany(CompanyProfile profile, FinancialStart finances, List<RocketBlueprint> rockets,
-            CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team, Action<Core.Buildings.Facilities> setUpFacilities)
+            CompanyFocus focus, IEnumerable<string> knownTech, ResearchTeam? team, Action<Company> setUp)
         {
             var books = finances.Create(Clock.NowUtc, seed: Environment.TickCount);
             Company = new Company(profile.Name, books, focus, knownTech, team)
@@ -356,7 +436,7 @@ namespace SpaceCompany.Runtime
                 Profile = profile,
                 RealRocketsPricedIn = profile.PresetId != null,
             };
-            setUpFacilities?.Invoke(Company.Facilities);
+            setUp?.Invoke(Company);
             Company.Research.Completed += OnResearchCompleted;
             Market = new ContractMarket(Company, Clock.NowUtc, Environment.TickCount, RivalCatalog.Create(profile.PresetId),
                 RivalCatalog.StartingReputation(profile.PresetId));
@@ -407,7 +487,10 @@ namespace SpaceCompany.Runtime
             SelectSatellite(null);
             foreach (var ascent in _ascents) Destroy(ascent.gameObject);
             _ascents.Clear();
+            _ascentBoosters.Clear();
             _ascentOwners.Clear();
+            _crewAscents.Clear();
+            _capsules.Clear();
             for (int i = _orbitViews.Count - 1; i >= 0; i--)
             {
                 if (_demoViews.Contains(_orbitViews[i])) continue;
@@ -437,12 +520,13 @@ namespace SpaceCompany.Runtime
             data.Blueprints.AddRange(_blueprints);
             foreach (var view in _orbitViews)
             {
-                if (!_demoViews.Contains(view)) data.Orbits.Add(view.Satellite);
+                if (!_demoViews.Contains(view) && !_capsules.ContainsKey(view)) data.Orbits.Add(view.Satellite);
             }
             // Rockets still climbing are saved with their payload already in orbit (or lost, if this flight fails).
+            // Crewed flights are already booked; their capsules aren't kept.
             foreach (var ascent in _ascents)
             {
-                if (!ascent.Outcome.Succeeded) continue;
+                if (!ascent.Outcome.Succeeded || _crewAscents.ContainsKey(ascent)) continue;
                 string owner = _ascentOwners.TryGetValue(ascent, out var o) ? o : Company.Name;
                 data.Orbits.Add(new SatelliteInfo(ascent.PayloadName, owner, ascent.Plan.Orbit));
             }
@@ -567,6 +651,7 @@ namespace SpaceCompany.Runtime
             Camera cam = globeCamera != null ? globeCamera.Camera : Camera.main;
             foreach (var view in _orbitViews) view.Refresh(now, cam);
             UpdateAscents(now, cam);
+            UpdateCapsules(now);
 
             UpdateCursor(cam);
             HandleClick(cam);
@@ -724,10 +809,32 @@ namespace SpaceCompany.Runtime
             {
                 var ascent = _ascents[i];
                 ascent.Refresh(now, cam);
+                if (_ascentBoosters.TryGetValue(ascent, out var flown) && (ascent.Progress(now) >= BoosterReturnProgress || ascent.Finished))
+                {
+                    _ascentBoosters.Remove(ascent);
+                    BoosterFlown?.Invoke(flown);
+                }
                 if (!ascent.Finished) continue;
 
                 string owner = _ascentOwners.TryGetValue(ascent, out var o) ? o : Company.Name;
                 _ascentOwners.Remove(ascent);
+                if (_crewAscents.TryGetValue(ascent, out var crew))
+                {
+                    _crewAscents.Remove(ascent);
+                    _ascents.RemoveAt(i);
+                    Destroy(ascent.gameObject);
+                    if (ascent.Failed || ascent.Plan.Orbit == null)
+                    {
+                        // A hop is over when it lands; a failure is over when the rocket goes.
+                        CrewFlightEnded?.Invoke(crew);
+                        continue;
+                    }
+                    var capsule = AddSatellite(new SatelliteInfo(ascent.PayloadName, owner, ascent.Plan.Orbit), CrewCapsuleColor);
+                    _capsules[capsule] = (crew, now.AddDays(System.Math.Max(0.1, crew.Info.MissionDays)));
+                    SelectSatellite(capsule);
+                    CrewInOrbit?.Invoke(crew);
+                    continue;
+                }
                 if (ascent.Failed)
                 {
                     _ascents.RemoveAt(i);
@@ -741,6 +848,20 @@ namespace SpaceCompany.Runtime
                 Destroy(ascent.gameObject);
                 SelectSatellite(view);
                 SatelliteDeployed?.Invoke(satellite);
+            }
+        }
+
+        /// <summary>Brings crewed capsules home when their mission is over.</summary>
+        private void UpdateCapsules(DateTime now)
+        {
+            if (_capsules.Count == 0) return;
+            foreach (var pair in _capsules.Where(p => now >= p.Value.returnUtc).ToList())
+            {
+                _capsules.Remove(pair.Key);
+                if (SelectedSatellite == pair.Key) SelectSatellite(null);
+                _orbitViews.Remove(pair.Key);
+                Destroy(pair.Key.gameObject);
+                CrewFlightEnded?.Invoke(pair.Value.flight);
             }
         }
 

@@ -134,9 +134,9 @@ namespace SpaceCompany.Core.Research
     }
 
     /// <summary>
-    /// The science tree: six branches across three eras. Nearly every node changes what the company can build or
-    /// what its things cost and do; the human flight and deep-space nodes open bids on the big programmes.
-    /// A few nodes marked "Later:" are placeholders for later builds.
+    /// The science tree: six branches across four eras. Every node changes what the company can build or what its
+    /// things cost and do; the human flight and deep-space nodes also open bids on the big programmes. (A node whose effect
+    /// starts with "Later:" would be a placeholder for a later build; none is left.)
     /// </summary>
     public static class TechTree
     {
@@ -250,8 +250,8 @@ namespace SpaceCompany.Core.Research
             Add(Tech.CompositeTanks, "Carbon-composite tanks", S, 2, 100, 6, "Tanks weigh 25% less.", Tech.AlLiTanks);
             Add(Tech.CompositeStructures, "Composite interstages", S, 2, 90, 5, "Interstages, plumbing and avionics bays weigh 30% less.", Tech.AlLiTanks);
             Add(Tech.AutomatedProduction, "Automated rocket production", S, 2, 110, 6, "Robots on the line: rockets cost 12% less to build.", Tech.Staging, Tech.FrictionStirWelding);
-            Add(Tech.LandingLegs, "Booster landing legs", S, 2, 120, 8, "Later: land and refly first stages.", Tech.AlLiTanks, Tech.ThrottleRestart);
-            Add(Tech.RapidReuse, "Rapid full reuse", S, 3, 300, 18, "Later: fly whole rockets again within days.", Tech.LandingLegs);
+            Add(Tech.LandingLegs, "Booster landing legs", S, 2, 120, 8, "Legs and grid fins: land the first stage after staging and fly it again. Unlocks booster recovery in the Hangar (roughly 15-25% less payload; a reflight costs a tenth of a new booster).", Tech.AlLiTanks, Tech.ThrottleRestart, Tech.AutonomousLanding);
+            Add(Tech.RapidReuse, "Rapid reuse", S, 3, 300, 18, "Boosters built to fly again within days: refurbishment costs less than half as much, and a booster lasts 40 flights instead of 15.", Tech.LandingLegs);
             Add(Tech.OrbitalRefuelling, "Orbital refuelling", S, 3, 280, 16, "Move propellant between spacecraft in orbit. Needed for fuel depot and Mars transport work.", Tech.CompositeTanks, Tech.AutonomousDocking);
             Add(Tech.InSpaceManufacturing, "In-space manufacturing", S, 3, 260, 14, "Factories that work in weightlessness: fibre, crystals, printed parts. Needed for the orbital factory station.", Tech.AutomatedProduction, Tech.StationModules);
             Add(Tech.InflatableHabitats, "Inflatable habitats", S, 4, 380, 20, "Soft-walled modules that pack small and open up huge in space. Needed for Mars habitats, the lunar settlement and the rotating station.", Tech.CompositeStructures, Tech.StationModules);
@@ -262,8 +262,8 @@ namespace SpaceCompany.Core.Research
             Add(Tech.ClosedLoopGuidance, "Closed-loop guidance", G, 2, 80, 4, "Steer by what the rocket is actually doing: lose another 50 m/s on the way up.", Tech.AscentProfiles);
             Add(Tech.FaultTolerantAvionics, "Fault-tolerant avionics", G, 2, 90, 5, "Triple computers that outvote a fault: your rockets fail 15% less often.", Tech.Telemetry);
             Add(Tech.RangeAutomation, "Automated range operations", G, 2, 70, 4, "Autonomous flight safety and a smaller launch crew: launch operations cost 25% less.", Tech.Telemetry);
-            Add(Tech.AutonomousDocking, "Autonomous docking", G, 2, 160, 9, "Spacecraft that find and dock with a station by themselves. Needed for station and gateway work.", Tech.AscentProfiles);
-            Add(Tech.AutonomousLanding, "Autonomous landing", G, 2, 110, 8, "Later: guide boosters back to a pad or a ship.", Tech.AscentProfiles, Tech.ThrottleRestart);
+            Add(Tech.AutonomousDocking, "Autonomous docking", G, 2, 160, 9, "Spacecraft that find and dock with a station by themselves. Needed for station and gateway work, and for station visits in Crew.", Tech.AscentProfiles);
+            Add(Tech.AutonomousLanding, "Autonomous landing", G, 2, 110, 8, "Guidance that flies a spent booster back to a landing zone or a ship. Needed for booster recovery; landings go wrong 40% less often.", Tech.AscentProfiles, Tech.ThrottleRestart);
             Add(Tech.DeepSpaceNavigation, "Deep-space navigation", G, 3, 300, 18, "Find your way to the Moon and back. Needed for Lunar Gateway and Moon base work.", Tech.AutonomousDocking);
             Add(Tech.MarsLanding, "Mars entry, descent and landing", G, 4, 420, 22, "Heat shields, supersonic retro-rockets and a precise touchdown on Mars. Needed for Mars landers.", Tech.LunarLander, Tech.DeepSpaceNavigation);
 
@@ -304,9 +304,9 @@ namespace SpaceCompany.Core.Research
 
             // Human flight: what the big station and Moon programmes ask for.
             Add(Tech.LifeSupport, "Life support basics", H, 1, 40, 4, "Keep people alive in a sealed cabin. Needed for station life-support work.");
-            Add(Tech.SuborbitalCapsule, "Suborbital capsule", H, 1, 70, 6, "Later: short tourist flights to the edge of space.", Tech.LifeSupport);
+            Add(Tech.SuborbitalCapsule, "Suborbital capsule", H, 1, 70, 6, "A capsule that carries six tourists past 100 km and back under parachutes. Sell suborbital hops in Crew.", Tech.LifeSupport);
             Add(Tech.CargoSpacecraft, "Cargo spacecraft", H, 2, 140, 8, "Uncrewed supply ships that dock with a station. Needed for station and gateway cargo work.", Tech.AutonomousDocking);
-            Add(Tech.CrewCapsule, "Orbital crew capsule", H, 2, 180, 12, "Fly crews to orbit. Needed for station crew transport work.", Tech.SuborbitalCapsule, Tech.AscentProfiles);
+            Add(Tech.CrewCapsule, "Orbital crew capsule", H, 2, 180, 12, "Fly crews to orbit: sell trips to orbit in Crew (station visits too, with autonomous docking). Needed for station crew transport work.", Tech.SuborbitalCapsule, Tech.AscentProfiles);
             Add(Tech.StationModules, "Station modules", H, 2, 180, 10, "Pressurised modules people live and work in. Needed to build station and gateway modules.", Tech.LifeSupport, Tech.MediumBus);
             Add(Tech.LunarLander, "Lunar lander", H, 3, 350, 20, "Land cargo on the Moon. Needed for Moon base lander work.", Tech.DeepSpaceNavigation, Tech.ThrottleRestart);
             Add(Tech.SurfaceHabitats, "Surface habitats", H, 3, 400, 24, "Shelters for crews on the Moon. Needed for the Moon base habitat.", Tech.LunarLander, Tech.StationModules);

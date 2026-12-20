@@ -65,10 +65,21 @@ namespace SpaceCompany.Core.Rockets
 
         public StageDesign ToStageDesign(string name) => ToStageDesign(name, RocketTech.Baseline);
 
-        public StageDesign ToStageDesign(string name, RocketTech tech)
+        public StageDesign ToStageDesign(string name, RocketTech tech) => ToStageDesign(name, tech, recovered: false);
+
+        /// <param name="recovered">A booster that lands after staging: it carries legs and grid fins, and keeps some
+        /// propellant back for the boostback and landing burns, so less of it pushes the rocket upward.</param>
+        public StageDesign ToStageDesign(string name, RocketTech tech, bool recovered)
         {
             var e = Engine;
-            return new StageDesign(name, DryMass(tech), PropellantKg, EngineCount,
+            double dry = DryMass(tech), propellant = PropellantKg;
+            if (recovered)
+            {
+                double reserve = propellant * RocketBlueprint.RecoveryReserveShare;
+                dry = dry * (1 + RocketBlueprint.LandingHardwareShare) + reserve;
+                propellant -= reserve;
+            }
+            return new StageDesign(name, dry, propellant, EngineCount,
                 e.ThrustVacuumN, e.ThrustSeaLevelN, e.IspVacuumS * tech.IspMultiplier, e.IspSeaLevelS * tech.IspMultiplier);
         }
     }
@@ -82,6 +93,13 @@ namespace SpaceCompany.Core.Rockets
 
         /// <summary>Launch operations (pad, range, recovery crews) per flight, in millions of dollars.</summary>
         public const double LaunchOperationsMillions = 2.0;
+
+        /// <summary>Share of a recovered booster's propellant held back for the landing burns (tuned so a recovered Falcon 9 lifts
+        /// about its published 17.5 t to low orbit, against about 20 t expendable).</summary>
+        public const double RecoveryReserveShare = 0.04;
+
+        /// <summary>Legs, grid fins and their systems, as a share of the booster's dry mass.</summary>
+        public const double LandingHardwareShare = 0.04;
 
         public RocketBlueprint(string name, IEnumerable<StageBlueprint> stages)
         {
@@ -104,6 +122,16 @@ namespace SpaceCompany.Core.Rockets
         /// <summary>Who sells a hired launch.</summary>
         public string Provider { get; set; }
 
+        /// <summary>
+        /// Land the first stage after staging and fly it again (needs booster landing know-how). Costs payload; a reflown
+        /// booster costs only its refurbishment. A single-stage rocket can land too: a suborbital hopper that flies the capsule
+        /// up, then comes back to the pad (it is too small to reach orbit anyway).
+        /// </summary>
+        public bool RecoverFirstStage { get; set; }
+
+        /// <summary>Building the first stage alone, with the factory's savings: what a reflight saves.</summary>
+        public double BoosterCostMillions => IsHired || Stages.Count == 0 ? 0 : Stages[0].Cost(Tech) * Tech.ProductionCostMultiplier;
+
         public double CostMillions => HirePriceMillions
             ?? (Stages.Sum(s => s.Cost(Tech)) + LaunchOperationsMillions * Tech.LaunchOperationsMultiplier) * Tech.ProductionCostMultiplier;
 
@@ -123,7 +151,7 @@ namespace SpaceCompany.Core.Rockets
             var stages = new List<StageDesign>();
             for (int i = 0; i < Stages.Count; i++)
             {
-                stages.Add(Stages[i].ToStageDesign($"{Name} stage {i + 1}", Tech));
+                stages.Add(Stages[i].ToStageDesign($"{Name} stage {i + 1}", Tech, recovered: i == 0 && RecoverFirstStage));
             }
             return new RocketDesign(Name, stages);
         }
@@ -133,6 +161,7 @@ namespace SpaceCompany.Core.Rockets
             Tech = Tech,
             HirePriceMillions = HirePriceMillions,
             Provider = Provider,
+            RecoverFirstStage = RecoverFirstStage,
         };
 
         /// <summary>The starter two-stage medium launcher.</summary>

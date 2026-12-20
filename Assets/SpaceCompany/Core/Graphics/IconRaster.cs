@@ -24,6 +24,7 @@ namespace SpaceCompany.Core.Graphics
         Music,
         Network,
         Programmes,
+        Crew,
     }
 
     /// <summary>
@@ -110,6 +111,8 @@ namespace SpaceCompany.Core.Graphics
                     return Antenna(p);
                 case UiIcon.Programmes:
                     return Station(p);
+                case UiIcon.Crew:
+                    return Helmet(p);
                 default:
                     return 1;
             }
@@ -143,6 +146,18 @@ namespace SpaceCompany.Core.Graphics
                 wings = Math.Min(wings, Box(p, new V2(x, -0.43), 0.2, 0.3, 0.03));
             }
             return Math.Min(Math.Min(truss, Math.Min(module, node)), wings);
+        }
+
+        private static double Helmet(V2 p)
+        {
+            // An astronaut's helmet with its visor cut out, on a collar ring.
+            var centre = new V2(0, 0.14);
+            double shell = Circle(p - centre, 0.7);
+            double visor = Box(p, new V2(0, 0.2), 0.44, 0.26, 0.22);
+            double helmet = Math.Max(shell, -(visor + 0.0));
+            double glint = Box(p, new V2(-0.16, 0.28), 0.08, 0.05, 0.04);
+            double collar = Box(p, new V2(0, -0.72), 0.56, 0.13, 0.08);
+            return Math.Min(Math.Min(helmet, glint), collar);
         }
 
         private static double Antenna(V2 p)

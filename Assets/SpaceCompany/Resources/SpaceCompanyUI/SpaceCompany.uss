@@ -844,7 +844,11 @@
 .logo-preview--small { width: 96px; height: 96px; }
 .sc-root Label.preset-note { font-size: 12px; margin-top: 8px; }
 
-.sc-root Label.funds--negative { color: rgb(241, 138, 89); }
+.sc-root Label.topbar-caption--warn {
+    color: rgb(255, 190, 92);
+}
+
+.funds--negative { color: rgb(241, 138, 89); }
 
 /* Finances */
 
@@ -1946,3 +1950,29 @@
 
 /* Launch planner: which of your regions a communications launch covers */
 .sc-root Label.launch-coverage { white-space: normal; color: rgb(160, 210, 255); font-size: 12px; margin: 2px 0 6px 0; }
+
+/* Hangar: booster recovery */
+.recovery-row {
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 6px 0 2px 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.recovery-note {
+    margin-top: 3px;
+    font-size: 12px;
+}
+
+/* Crew flights: ticket prices, waiting lists and human-rated rockets */
+.crew { width: 760px; }
+.crew-content { max-height: 600px; margin-top: 6px; }
+.sc-root Label.crew-status { margin: 0 0 6px 0; white-space: normal; }
+.crew-card-top { flex-direction: row; align-items: center; margin-bottom: 4px; }
+.crew-locked { flex-direction: row; align-items: center; margin-top: 6px; }
+.sc-root Label.crew-price { min-width: 230px; }
+.crew-rocket { flex-direction: row; align-items: center; margin-top: 4px; }
+.sc-root Label.crew-rocket-name { min-width: 150px; -unity-font-style: bold; color: rgb(246, 248, 252); }
+.sc-root Label.crew-note { white-space: normal; color: rgb(200, 226, 210); }

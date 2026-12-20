@@ -39,6 +39,9 @@ namespace SpaceCompany.Runtime.UI
         private readonly Button _launch;
         private readonly VisualElement _presets, _altitudePresets;
         private readonly Label _contractNote;
+        private readonly Label _orbitSection, _crewNote;
+        private readonly VisualElement _altitudeRow, _inclinationRow;
+        private readonly Toggle _crewTestToggle;
 
         private const string TestMassLabel = "Test mass";
 
@@ -57,6 +60,9 @@ namespace SpaceCompany.Runtime.UI
         private string _kindChoicesKey;
         private ClientContract _contract;
         private readonly List<ClientContract> _contractChoices = new List<ClientContract>();
+        /// <summary>A crewed flight (or a test flight of its capsule) instead of a satellite.</summary>
+        private CrewMission? _crew;
+        private bool _crewTest;
 
         private string _planKey;
         private LaunchPlan _plan;
@@ -90,7 +96,8 @@ namespace SpaceCompany.Runtime.UI
             _rocketHint = Ui.Label("", "muted", "hint");
             _form.Add(_rocketHint);
 
-            _form.Add(Ui.Label("TARGET ORBIT", "section"));
+            _orbitSection = Ui.Label("TARGET ORBIT", "section");
+            _form.Add(_orbitSection);
             var presets = Ui.Row("presets");
             _presets = presets;
             presets.Add(Ui.Button("Lowest", () => _inclinationDeg = MinInclination, "btn--small"));
@@ -104,6 +111,7 @@ namespace SpaceCompany.Runtime.UI
             _form.Add(presets);
 
             var altitudeRow = Ui.Field(_form, "Altitude");
+            _altitudeRow = altitudeRow;
             // A log scale: low orbits get most of the track, and medium orbits still fit.
             _altitude = Ui.Slider(Mathf.Log10(MinAltitudeKm), Mathf.Log10(MaxAltitudeKm), Mathf.Log10(_altitudeKm),
                 e => _altitudeKm = NiceAltitude(Mathf.Pow(10, e.newValue)));
@@ -124,6 +132,7 @@ namespace SpaceCompany.Runtime.UI
             _form.Add(_coverage);
 
             var inclinationRow = Ui.Field(_form, "Inclination");
+            _inclinationRow = inclinationRow;
             _inclination = Ui.Slider(0, 180, 0, e => _inclinationDeg = Mathf.Round(e.newValue * 10) / 10);
             inclinationRow.Add(_inclination);
             _inclinationValue = Ui.Label("", "value-label");
@@ -138,6 +147,11 @@ namespace SpaceCompany.Runtime.UI
                     _design = null;
                     _payloadChosen = true;
                     SelectContract(null);
+                    SelectCrew(null);
+                }
+                foreach (var info in CrewMissions.All)
+                {
+                    if (CrewLabel(info) == e.newValue) SelectCrew(info.Mission);
                 }
                 foreach (var design in Game.Company.SatelliteDesigns)
                 {
@@ -151,6 +165,14 @@ namespace SpaceCompany.Runtime.UI
             kindRow.Add(_payloadKind);
             _contractNote = Ui.Label("", "muted", "hint");
             _form.Add(_contractNote);
+            _crewNote = Ui.Label("", "hint", "crew-note");
+            _form.Add(_crewNote);
+            _crewTestToggle = Ui.Toggle("Test flight: ballast instead of passengers (counts toward human-rating the rocket)", false, e =>
+            {
+                _crewTest = e.newValue;
+                _planKey = null;
+            });
+            _form.Add(_crewTestToggle);
 
             var nameRow = Ui.Field(_form, "Name");
             _payloadName = Ui.TextField(40);
@@ -212,6 +234,7 @@ namespace SpaceCompany.Runtime.UI
         {
             _payloadChosen = true;
             if (_contract != null) SelectContract(null);
+            _crew = null;
             _design = design;
             _planKey = null;
         }
@@ -234,6 +257,7 @@ namespace SpaceCompany.Runtime.UI
             _contract = contract;
             _planKey = null;
             if (contract == null) return;
+            _crew = null;
             _altitudeKm = (float)contract.AltitudeKm;
             _inclinationDeg = (float)contract.InclinationDeg;
             _payloadTonnes = (float)(contract.PayloadKg / 1000.0);
@@ -241,6 +265,38 @@ namespace SpaceCompany.Runtime.UI
         }
 
         private static string ContractLabel(ClientContract contract) => $"Contract: {contract.PayloadName} for {contract.ClientName}";
+
+        /// <summary>Plans a crewed flight: the capsule's mass and the mission's orbit (or hop) are fixed. Null goes back to a test mass.</summary>
+        public void SelectCrew(CrewMission? mission)
+        {
+            if (mission == _crew) return;
+            _planKey = null;
+            if (mission == null)
+            {
+                if (_crew != null) _payloadName.SetValueWithoutNotify(_autoName);
+                _crew = null;
+                return;
+            }
+            if (_contract != null) SelectContract(null);
+            _design = null;
+            _payloadChosen = true;
+            _crew = mission;
+            _crewTest = Game.Market != null && Game.Market.CrewFlightProblem(mission.Value, CurrentRocket(), test: false) != null &&
+                        Game.Market.CrewFlightProblem(mission.Value, CurrentRocket(), test: true) == null &&
+                        Game.Market.HumanRatingProblem(CurrentRocket()) != null;
+            _crewTestToggle.SetValueWithoutNotify(_crewTest);
+        }
+
+        private static string CrewLabel(CrewMissionInfo info) => $"Crew: {info.Name} ({info.Seats} seats)";
+
+        private CrewMissionInfo CrewInfo => _crew.HasValue ? CrewMissions.Get(_crew.Value) : null;
+
+        private string CrewPayloadName(CrewMissionInfo info)
+        {
+            if (_crewTest) return $"{info.Name} test flight";
+            int aboard = Game.Market?.PassengersForNextFlight(info.Mission) ?? 0;
+            return $"{info.Name}, {aboard} aboard";
+        }
 
         private PayloadKind PayloadKindNow => _contract != null ? PayloadKind.Customer : _design?.Kind ?? PayloadKind.TestMass;
 
@@ -293,8 +349,15 @@ namespace SpaceCompany.Runtime.UI
             var bp = CurrentRocket();
             if (bp == null) return;
             RefreshRocketChoices(bp);
-            Ui.SetText(_rocketCost, Format.Money(bp.CostMillions));
+            Ui.SetText(_rocketCost, Format.Money(Game.Company.FlightCostMillions(bp)));
             string hint = bp.IsHired ? $"A launch bought from {bp.Provider}." : "";
+            if (!bp.IsHired && bp.RecoverFirstStage)
+            {
+                var booster = Game.Company.NextBooster(bp);
+                hint = booster != null
+                    ? $"Flies booster {booster.Name} again (flight {booster.Flights + 1} of {Game.Company.BoosterLife}); it lands after staging."
+                    : "Builds a new booster, which lands after staging and can fly again.";
+            }
             if (!Game.Company.CanFlyOwnRockets && Game.Blueprints.Count > 0)
             {
                 hint = (hint + " Your own designs can fly once you research Telemetry and range safety.").Trim();
@@ -309,18 +372,37 @@ namespace SpaceCompany.Runtime.UI
                 _inclinationDeg = (float)_contract.InclinationDeg;
                 _payloadTonnes = (float)(_contract.PayloadKg / 1000.0);
             }
-            DefaultPayload();
+            var crew = CrewInfo;
+            if (crew != null && (Game.Market == null || !Game.Market.CanSellCrew(crew.Mission))) SelectCrew(null);
+            crew = CrewInfo;
+            if (crew == null) DefaultPayload();
             if (_contract == null && _design != null) _payloadTonnes = (float)(_design.MassKg / 1000.0);
-            string kindLabel = _contract != null ? ContractLabel(_contract) : _design != null ? DesignLabel(_design) : TestMassLabel;
+            if (crew != null)
+            {
+                _altitudeKm = (float)crew.AltitudeKm;
+                _inclinationDeg = (float)SpaceCompanyGame.CrewTarget(site, crew).InclinationDeg;
+                _payloadTonnes = (float)(crew.CapsuleKg / 1000.0);
+                string crewName = CrewPayloadName(crew);
+                if (_payloadName.value != crewName) _payloadName.SetValueWithoutNotify(crewName);
+            }
+            string kindLabel = _contract != null ? ContractLabel(_contract) : crew != null ? CrewLabel(crew) : _design != null ? DesignLabel(_design) : TestMassLabel;
             if (_payloadKind.value != kindLabel) _payloadKind.SetValueWithoutNotify(kindLabel);
 
             // Keep the suggested payload name in step with the payload type until the player types their own.
             string autoName = AutoName();
-            if (_contract == null && _payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
+            if (_contract == null && crew == null && _payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
             _autoName = autoName;
 
-            // A contract fixes the orbit and the mass; otherwise the player sets them.
-            bool free = _contract == null;
+            // A contract or a crewed flight fixes the orbit and the mass; otherwise the player sets them.
+            bool free = _contract == null && crew == null;
+            // A hop has no orbit to set.
+            bool orbital = crew == null || !crew.IsSuborbital;
+            Ui.Show(_orbitSection, orbital);
+            Ui.Show(_altitudeRow, orbital);
+            Ui.Show(_inclinationRow, orbital);
+            Ui.Show(_presets, orbital);
+            Ui.Show(_altitudePresets, orbital);
+            RefreshCrewNote(crew);
             if (_altitude.enabledSelf != free)
             {
                 _altitude.SetEnabled(free);
@@ -364,7 +446,9 @@ namespace SpaceCompany.Runtime.UI
             if (!Mathf.Approximately(_mass.highValue, massMax)) _mass.highValue = massMax;
             _mass.SetValueWithoutNotify(_payloadTonnes);
             Ui.SetText(_massValue, count > 1 ? $"{_payloadTonnes:N2} t  ({_payloadTonnes * count:N1} t in all)" : $"{_payloadTonnes:N2} t");
-            Ui.SetText(_maxPayload, $"This rocket can lift up to {Format.Tonnes(_maxPayloadKg)} to this orbit.");
+            Ui.SetText(_maxPayload, crew != null && crew.IsSuborbital
+                ? $"This rocket can lift up to {Format.Tonnes(_maxPayloadKg)} to {crew.AltitudeKm:N0} km and back. The capsule weighs {Format.Tonnes(crew.CapsuleKg)}."
+                : $"This rocket can lift up to {Format.Tonnes(_maxPayloadKg)} to this orbit.");
             if (batch) RefreshCountHint(count);
 
             RefreshSummary(bp);
@@ -377,10 +461,13 @@ namespace SpaceCompany.Runtime.UI
             _contractChoices.Clear();
             if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerLaunchesDueNext.OrderBy(c => c.LaunchByUtc));
             var designs = Game.Company.SatelliteDesigns;
-            string key = string.Join("|", _contractChoices.Select(c => c.Id)) + "#" + string.Join("|", designs.Select(DesignLabel));
+            var crew = CrewMissions.All.Where(m => Game.Market != null && Game.Market.CanSellCrew(m.Mission)).ToList();
+            string key = string.Join("|", _contractChoices.Select(c => c.Id)) + "#" + string.Join("|", designs.Select(DesignLabel)) +
+                         "#" + string.Join("|", crew.Select(m => m.Mission));
             if (key == _kindChoicesKey) return;
             _kindChoicesKey = key;
-            _payloadKind.choices = new[] { TestMassLabel }.Concat(designs.Select(DesignLabel)).Concat(_contractChoices.Select(ContractLabel)).ToList();
+            _payloadKind.choices = new[] { TestMassLabel }.Concat(designs.Select(DesignLabel)).Concat(crew.Select(CrewLabel))
+                .Concat(_contractChoices.Select(ContractLabel)).ToList();
         }
 
         private void RefreshRocketChoices(RocketBlueprint selected)
@@ -398,7 +485,7 @@ namespace SpaceCompany.Runtime.UI
         private void Recalculate(LaunchSite site, RocketBlueprint bp)
         {
             // Re-plan a few times a second: the orbit's orientation moves with the clock.
-            string key = $"{site.Id}|{Estimates.Signature(bp)}|{_altitudeKm}|{_inclinationDeg}|{_payloadTonnes}|{CountNow}|{(int)(Time.unscaledTime * 4)}";
+            string key = $"{site.Id}|{Estimates.Signature(bp)}|{_altitudeKm}|{_inclinationDeg}|{_payloadTonnes}|{CountNow}|{_crew}|{_crewTest}|{(int)(Time.unscaledTime * 4)}";
             if (key == _planKey) return;
             _planKey = key;
 
@@ -416,6 +503,13 @@ namespace SpaceCompany.Runtime.UI
                 return;
             }
 
+            var crew = CrewInfo;
+            if (crew != null)
+            {
+                _plan = Game.PlanCrewFlight(site, bp, crew);
+                _maxPayloadKg = _plan.Ascent.Reachable ? PayloadCalculator.MaxPayloadKg(_plan.Rocket, _plan.Ascent.DeltaVMps) : 0;
+                return;
+            }
             var target = new LaunchTarget("Target", _altitudeKm * 1000.0, _inclinationDeg);
             _plan = Game.PlanLaunch(site, bp, _payloadTonnes * 1000.0 * CountNow, target);
             _maxPayloadKg = _plan.Ascent.Reachable ? PayloadCalculator.MaxPayloadKg(_plan.Rocket, _plan.Ascent.DeltaVMps) : 0;
@@ -423,7 +517,8 @@ namespace SpaceCompany.Runtime.UI
 
         /// <summary>Factory and pad checks for the company's own rocket at the selected site.</summary>
         private string OwnLaunchProblem(RocketBlueprint bp) =>
-            _plan == null ? null : Game.Company.OwnLaunchProblem(_plan.Site, _plan.Rocket.WetMassKg + _plan.PayloadKg, Game.Clock.NowUtc);
+            _plan == null ? null : Game.Company.RecoveryProblem(bp) ??
+                                   Game.Company.OwnLaunchProblem(_plan.Site, _plan.Rocket.WetMassKg + _plan.PayloadKg, Game.Clock.NowUtc);
 
         /// <summary>A site can launch straight into inclinations between its latitude and 180 minus its latitude.</summary>
         private static bool Reaches(LaunchSite site, double inclinationDeg) =>
@@ -435,12 +530,22 @@ namespace SpaceCompany.Runtime.UI
             var kind = PayloadKindNow;
             int count = CountNow;
             double eachKg = _payloadTonnes * 1000.0;
-            double payloadCost = _design != null ? company.DesignCostMillions(_design, count) : company.PayloadCostMillions(kind, eachKg * count, count);
-            double total = bp.CostMillions + payloadCost;
+            var crew = CrewInfo;
+            double payloadCost = crew != null ? SpaceCompanyGame.CrewOperationsMillions(crew, _crewTest)
+                : _design != null ? company.DesignCostMillions(_design, count) : company.PayloadCostMillions(kind, eachKg * count, count);
+            double total = company.FlightCostMillions(bp) + payloadCost;
             bool affordable = company.CanAfford(total);
-            string payloadProblem = _design != null ? company.DesignProblem(_design, eachKg) : company.PayloadProblem(kind, eachKg);
+            string payloadProblem = crew != null ? Game.Market?.CrewFlightProblem(crew.Mission, bp, _crewTest)
+                : _design != null ? company.DesignProblem(_design, eachKg) : company.PayloadProblem(kind, eachKg);
             double income = _design != null && kind == PayloadKind.EarthImaging ? company.DesignIncomeMillions(_design) * count : 0;
-            if (_contract != null)
+            if (crew != null)
+            {
+                var sales = Game.Market?.CrewSalesFor(crew.Mission);
+                int aboard = _crewTest || sales == null ? 0 : Game.Market.PassengersForNextFlight(crew.Mission);
+                string tickets = _crewTest ? "no tickets on a test flight" : $"{aboard} × {Format.Money(sales?.TicketMillions ?? 0)} = {Format.Money(aboard * (sales?.TicketMillions ?? 0))}";
+                Ui.SetText(_satellite, $"capsule and crew {Format.Price(payloadCost)} / {tickets}");
+            }
+            else if (_contract != null)
             {
                 Ui.SetText(_satellite, $"client's / {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} on arrival");
             }
@@ -458,7 +563,9 @@ namespace SpaceCompany.Runtime.UI
             double odds = company.Reliability(bp);
             int flights = bp.IsHired ? -1 : company.FlightsOf(bp);
             string record = bp.IsHired ? "proven rocket" : flights == 0 ? "first flight" : flights == 1 ? "1 flight so far" : $"{flights:N0} flights so far";
-            Ui.SetText(_odds, $"{odds * 100:0.0}%  ({record})");
+            string escape = crew != null && !_crewTest && Game.Market != null
+                ? $"; launch escape saves the crew {Game.Market.CrewAbortSurvival * 100:0}% of the time" : "";
+            Ui.SetText(_odds, $"{odds * 100:0.0}%  ({record}{escape})");
             Ui.SetClass(_odds, "good", odds >= 0.97);
             Ui.SetClass(_odds, "warn", odds < 0.92);
 
@@ -472,6 +579,11 @@ namespace SpaceCompany.Runtime.UI
             else if (_contract != null && bp.IsHired)
             {
                 verdict = "Launch contracts fly on your own rockets. Pick one of your designs.";
+                SetPlanStats(_plan);
+            }
+            else if (crew != null && bp.IsHired)
+            {
+                verdict = "Crews and capsules fly on your own rockets. Pick one of your designs.";
                 SetPlanStats(_plan);
             }
             else if (_contract != null && !Reaches(Game.SelectedSite, _inclinationDeg))
@@ -604,9 +716,57 @@ namespace SpaceCompany.Runtime.UI
                 return;
             }
             Ui.SetText(_deltaV, $"{plan.Ascent.DeltaVMps:N0} / {plan.Performance.TotalDeltaVMps:N0} m/s");
+            if (plan.IsSuborbital)
+            {
+                Ui.SetText(_heading, "straight up");
+                Ui.SetText(_climb, $"{Format.Duration(plan.AscentDurationS)} up and back");
+                Ui.SetText(_period, "no orbit");
+                return;
+            }
             Ui.SetText(_heading, $"{plan.Ascent.LaunchAzimuthDeg:F0}\u00b0");
             Ui.SetText(_climb, Format.Duration(plan.AscentDurationS));
             Ui.SetText(_period, Format.Duration(plan.Orbit.PeriodSeconds));
+        }
+
+        private void LaunchCrew(RocketBlueprint bp)
+        {
+            var crew = CrewInfo;
+            var company = Game.Company;
+            if (bp == null || crew == null || Game.Market == null) return;
+            if (Game.Market.CrewFlightProblem(crew.Mission, bp, _crewTest) != null) return;
+            if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
+            if (OwnLaunchProblem(bp) != null) return;
+            if (!company.CanAfford(company.FlightCostMillions(bp) + SpaceCompanyGame.CrewOperationsMillions(crew, _crewTest))) return;
+            try
+            {
+                Game.LaunchCrew(_plan.Site, bp, crew.Mission, _crewTest);
+            }
+            catch (System.InvalidOperationException e)
+            {
+                Hud.Status.Toast(e.Message);
+                return;
+            }
+            _planKey = null;
+            Visible = false;
+        }
+
+        /// <summary>What the crewed flight sells, who is waiting, and whether the rocket may carry people.</summary>
+        private void RefreshCrewNote(CrewMissionInfo crew)
+        {
+            Ui.Show(_crewNote, crew != null);
+            Ui.Show(_crewTestToggle, crew != null);
+            if (crew == null || Game.Market == null) return;
+            var market = Game.Market;
+            var sales = market.CrewSalesFor(crew.Mission);
+            var bp = CurrentRocket();
+            string rating = bp == null ? "" : market.HumanRatingProblem(bp) ?? $"{bp.Name} is human-rated.";
+            string where = crew.IsSuborbital ? $"Up to {crew.AltitudeKm:N0} km and back." :
+                crew.InclinationDeg.HasValue ? $"To {crew.AltitudeKm:N0} km at {crew.InclinationDeg:0.#}\u00b0, {crew.MissionDays:0} days." :
+                $"To {crew.AltitudeKm:N0} km, {crew.MissionDays:0} days.";
+            string waiting = sales.Ready == 1 ? "1 person is waiting" : $"{sales.Ready} people are waiting";
+            Ui.SetText(_crewNote, $"{where} {waiting} at {Format.Price(sales.TicketMillions)} a seat (set prices in Crew). {rating}" +
+                                  (market.CrewGrounded ? $" Grounded until {market.CrewGroundedUntilUtc.Value:MMMM yyyy}." : ""));
+            if (_crewTestToggle.value != _crewTest) _crewTestToggle.SetValueWithoutNotify(_crewTest);
         }
 
         private void DoLaunch()
@@ -614,6 +774,11 @@ namespace SpaceCompany.Runtime.UI
             if (_plan == null || !_plan.CanReachOrbit) return;
             var bp = CurrentRocket();
             var company = Game.Company;
+            if (_crew != null)
+            {
+                LaunchCrew(bp);
+                return;
+            }
             var kind = PayloadKindNow;
             int count = CountNow;
             var design = _contract == null ? _design : null;
@@ -623,7 +788,7 @@ namespace SpaceCompany.Runtime.UI
             if (!bp.IsHired && OwnLaunchProblem(bp) != null) return;
             if (_contract != null && bp.IsHired) return;
             double payloadCost = design != null ? company.DesignCostMillions(design, count) : company.PayloadCostMillions(kind, _plan.PayloadKg, count);
-            if (!company.CanAfford(bp.CostMillions + payloadCost)) return;
+            if (!company.CanAfford(company.FlightCostMillions(bp) + payloadCost)) return;
             string name = _payloadName.value.Trim();
             if (name.Length == 0) return;
 

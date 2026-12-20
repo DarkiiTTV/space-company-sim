@@ -30,9 +30,10 @@ namespace SpaceCompany.Runtime.UI
         private readonly VisualElement _pauseIcon;
         private readonly Label _warp;
         private readonly Label _cash;
+        private readonly Label _cashCaption;
         private readonly Label _netCaption, _net;
         private readonly Label _reputation;
-        private readonly NavButton _finance, _research, _market, _programmes, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
+        private readonly NavButton _finance, _research, _market, _programmes, _crew, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -74,7 +75,9 @@ namespace SpaceCompany.Runtime.UI
 
             // Money
             var money = Ui.Element("topbar-section", "topbar-stack", "topbar-cash");
-            money.Add(Ui.Label("CASH", "topbar-caption"));
+            _cashCaption = Ui.Label("CASH", "topbar-caption");
+            money.Add(_cashCaption);
+            money.RegisterCallback<ClickEvent>(_ => Hud.ShowFinance(!Hud.Finance.Visible));
             _cash = Ui.Label("", "funds");
             money.Add(_cash);
             Root.Add(money);
@@ -102,6 +105,7 @@ namespace SpaceCompany.Runtime.UI
             _research = Nav(nav, UiIcon.Research, "Research", () => Hud.ShowResearch(!Hud.Research.Visible));
             _market = Nav(nav, UiIcon.Market, "Market", () => Hud.ShowMarket(!Hud.Market.Visible));
             _programmes = Nav(nav, UiIcon.Programmes, "Programmes", () => Hud.ShowProgrammes(!Hud.Programmes.Visible));
+            _crew = Nav(nav, UiIcon.Crew, "Crew", () => Hud.ShowCrew(!Hud.Crew.Visible));
             _network = Nav(nav, UiIcon.Network, "Network", () => Hud.ShowNetwork(!Hud.Network.Visible));
             _companies = Nav(nav, UiIcon.Companies, "Companies", () => Hud.ShowCompanies(!Hud.Companies.Visible));
             nav.Add(Ui.Element("nav-divider"));
@@ -176,6 +180,11 @@ namespace SpaceCompany.Runtime.UI
 
             Ui.SetText(_cash, Format.Money(Game.Company.FundsMillions));
             Ui.SetClass(_cash, "funds--negative", Game.Company.FundsMillions < 0);
+            // Running out: the caption says how long the cash lasts at the current burn.
+            double runway = Game.Company.Finances.RunwayMonths;
+            bool short_ = runway < PrototypeHud.RunwayWarningMonths;
+            Ui.SetText(_cashCaption, short_ ? $"CASH · {System.Math.Max(0, runway):0} MO LEFT" : "CASH");
+            Ui.SetClass(_cashCaption, "topbar-caption--warn", short_);
             RefreshNet();
             if (Game.Market != null)
             {
@@ -188,6 +197,7 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_research, Hud.Research.Visible);
             SetActive(_market, Hud.Market.Visible);
             SetActive(_programmes, Hud.Programmes.Visible);
+            SetActive(_crew, Hud.Crew.Visible);
             RefreshProgrammes();
             SetActive(_network, Hud.Network.Visible);
             SetActive(_companies, Hud.Companies.Visible);
