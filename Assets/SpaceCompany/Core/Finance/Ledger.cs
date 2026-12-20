@@ -44,6 +44,12 @@ namespace SpaceCompany.Core.Finance
         LoanRepaid,
         EquityRaised,
         OwnerSupport,
+
+        // Revenue added later (kept at the end so saved games keep their meaning)
+        /// <summary>Servicer work: debris removed, satellites refuelled, towed away or kept alive.</summary>
+        InSpaceServices,
+        /// <summary>Antenna time rented to other companies' satellites.</summary>
+        GroundServices,
     }
 
     public enum LedgerKind
@@ -68,6 +74,8 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.ProgrammeRevenue:
                 case LedgerCategory.CrewFlights:
                 case LedgerCategory.ExistingBusinessRevenue:
+                case LedgerCategory.InSpaceServices:
+                case LedgerCategory.GroundServices:
                     return LedgerKind.Revenue;
                 case LedgerCategory.CapitalSpending:
                 case LedgerCategory.AssetSales:
@@ -112,6 +120,8 @@ namespace SpaceCompany.Core.Finance
                 case LedgerCategory.EngineSales: return "Engine sales";
                 case LedgerCategory.ProgrammeRevenue: return "Programme contracts";
                 case LedgerCategory.CrewFlights: return "Crew flights";
+                case LedgerCategory.InSpaceServices: return "In-space services";
+                case LedgerCategory.GroundServices: return "Ground station services";
                 case LedgerCategory.ProgrammeWork: return "Programme work";
                 case LedgerCategory.ExistingBusinessRevenue: return "Other business";
                 case LedgerCategory.StaffAndFacilities: return "Staff and facilities";

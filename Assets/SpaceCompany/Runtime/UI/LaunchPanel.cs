@@ -64,6 +64,8 @@ namespace SpaceCompany.Runtime.UI
         /// <summary>A crewed flight (or a test flight of its capsule) instead of a satellite.</summary>
         private CrewMission? _crew;
         private bool _crewTest;
+        /// <summary>One of the company's servicers, built and waiting for a rocket.</summary>
+        private Servicer _servicer;
 
         private string _planKey;
         private LaunchPlan _plan;
@@ -149,6 +151,11 @@ namespace SpaceCompany.Runtime.UI
                     _payloadChosen = true;
                     SelectContract(null);
                     SelectCrew(null);
+                    SelectServicer(null);
+                }
+                foreach (var servicer in ReadyServicers)
+                {
+                    if (ServicerLabel(servicer) == e.newValue) SelectServicer(servicer);
                 }
                 foreach (var info in CrewMissions.All)
                 {
@@ -243,6 +250,7 @@ namespace SpaceCompany.Runtime.UI
             _payloadChosen = true;
             if (_contract != null) SelectContract(null);
             _crew = null;
+            _servicer = null;
             _design = design;
             _planKey = null;
         }
@@ -266,6 +274,7 @@ namespace SpaceCompany.Runtime.UI
             _planKey = null;
             if (contract == null) return;
             _crew = null;
+            _servicer = null;
             _altitudeKm = (float)contract.AltitudeKm;
             _inclinationDeg = (float)contract.InclinationDeg;
             _payloadTonnes = (float)(contract.PayloadKg / 1000.0);
@@ -287,6 +296,7 @@ namespace SpaceCompany.Runtime.UI
             }
             if (_contract != null) SelectContract(null);
             _design = null;
+            _servicer = null;
             _payloadChosen = true;
             _crew = mission;
             _crewTest = Game.Market != null && Game.Market.CrewFlightProblem(mission.Value, CurrentRocket(), test: false) != null &&
@@ -296,6 +306,66 @@ namespace SpaceCompany.Runtime.UI
         }
 
         private static string CrewLabel(CrewMissionInfo info) => $"Crew: {info.Name} ({info.Seats} seats)";
+
+        /// <summary>
+        /// Launches one of the company's servicers. A low-orbit one goes to the plane of <paramref name="job"/> if given (it can
+        /// only work near the plane it is launched into); a geostationary one goes to geostationary orbit. Null goes back to a test mass.
+        /// </summary>
+        public void SelectServicer(Servicer servicer, ServiceJob job = null)
+        {
+            if (servicer == null)
+            {
+                if (_servicer != null) _payloadName.SetValueWithoutNotify(_autoName);
+                _servicer = null;
+                _planKey = null;
+                return;
+            }
+            if (_contract != null) SelectContract(null);
+            _crew = null;
+            _design = null;
+            _payloadChosen = true;
+            _servicer = servicer;
+            _planKey = null;
+            if (servicer.Info.Geostationary)
+            {
+                _altitudeKm = (float)Core.Network.Coverage.GeostationaryAltitudeKm;
+                _inclinationDeg = MinInclination;
+            }
+            else if (job != null && !job.Geostationary)
+            {
+                _altitudeKm = (float)job.AltitudeKm;
+                _inclinationDeg = (float)job.InclinationDeg;
+            }
+            else if (_altitudeKm > Core.Network.Coverage.LowOrbitMaxKm)
+            {
+                _altitudeKm = (float)servicer.Info.DefaultAltitudeKm;
+            }
+        }
+
+        private IEnumerable<Servicer> ReadyServicers =>
+            Game.Market?.PlayerServicers.Where(s => s.Status == ServicerStatus.Ready) ?? Enumerable.Empty<Servicer>();
+
+        private static string ServicerLabel(Servicer servicer) => $"Servicer: {servicer.Name} ({servicer.Info.Name.ToLowerInvariant()})";
+
+        /// <summary>For a servicer: the open jobs it could work on from the chosen plane, and where the others are.</summary>
+        private string ServicerNote()
+        {
+            var market = Game.Market;
+            if (_servicer == null || market == null) return "";
+            var jobs = market.OpenServiceJobs.Where(j => j.NeededType == _servicer.Type).ToList();
+            if (_servicer.Info.Geostationary)
+            {
+                return $"Already paid for. In geostationary orbit it can serve any client on the belt: {jobs.Count} open " +
+                       $"job{(jobs.Count == 1 ? "" : "s")} for it now (see Servicing).";
+            }
+            int here = jobs.Count(j => System.Math.Abs(j.InclinationDeg - _inclinationDeg) <= ContractMarket.PlaneToleranceDeg);
+            var planes = jobs.GroupBy(j => System.Math.Round(j.InclinationDeg, 1)).OrderByDescending(g => g.Count())
+                .Select(g => $"{g.Key:0.#}\u00b0 ({g.Count()})").ToList();
+            string where = planes.Count == 0 ? "No open jobs for it yet; most work is in sun-synchronous orbits near 98\u00b0."
+                : $"Open jobs for it by plane: {string.Join(", ", planes)}.";
+            return $"Already paid for. It can only work within {ContractMarket.PlaneToleranceDeg:0}\u00b0 of the plane it is launched into: " +
+                   $"{here} open job{(here == 1 ? "" : "s")} in this one. {where}";
+        }
 
         private CrewMissionInfo CrewInfo => _crew.HasValue ? CrewMissions.Get(_crew.Value) : null;
 
@@ -383,8 +453,16 @@ namespace SpaceCompany.Runtime.UI
             var crew = CrewInfo;
             if (crew != null && (Game.Market == null || !Game.Market.CanSellCrew(crew.Mission))) SelectCrew(null);
             crew = CrewInfo;
-            if (crew == null) DefaultPayload();
+            if (_servicer != null && _servicer.Status != ServicerStatus.Ready) SelectServicer(null);
+            if (crew == null && _servicer == null) DefaultPayload();
             if (_contract == null && _design != null) _payloadTonnes = (float)(_design.MassKg / 1000.0);
+            if (_servicer != null)
+            {
+                _payloadTonnes = (float)(_servicer.Info.MassKg / 1000.0);
+                if (_servicer.Info.Geostationary) _altitudeKm = (float)Core.Network.Coverage.GeostationaryAltitudeKm;
+                string servicerName = $"{_servicer.Info.Name} {_servicer.Name}";
+                if (_payloadName.value != servicerName) _payloadName.SetValueWithoutNotify(servicerName);
+            }
             if (crew != null)
             {
                 _altitudeKm = (float)crew.AltitudeKm;
@@ -393,12 +471,13 @@ namespace SpaceCompany.Runtime.UI
                 string crewName = CrewPayloadName(crew);
                 if (_payloadName.value != crewName) _payloadName.SetValueWithoutNotify(crewName);
             }
-            string kindLabel = _contract != null ? ContractLabel(_contract) : crew != null ? CrewLabel(crew) : _design != null ? DesignLabel(_design) : TestMassLabel;
+            string kindLabel = _contract != null ? ContractLabel(_contract) : crew != null ? CrewLabel(crew) : _servicer != null ? ServicerLabel(_servicer)
+                : _design != null ? DesignLabel(_design) : TestMassLabel;
             if (_payloadKind.value != kindLabel) _payloadKind.SetValueWithoutNotify(kindLabel);
 
             // Keep the suggested payload name in step with the payload type until the player types their own.
             string autoName = AutoName();
-            if (_contract == null && crew == null && _payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
+            if (_contract == null && crew == null && _servicer == null && _payloadName.value == _autoName && autoName != _autoName) _payloadName.SetValueWithoutNotify(autoName);
             _autoName = autoName;
 
             // A contract or a crewed flight fixes the orbit and the mass; otherwise the player sets them.
@@ -411,23 +490,33 @@ namespace SpaceCompany.Runtime.UI
             Ui.Show(_presets, orbital);
             Ui.Show(_altitudePresets, orbital);
             RefreshCrewNote(crew);
-            if (_altitude.enabledSelf != free)
+            // A geostationary servicer's altitude is fixed; a servicer keeps its own name.
+            bool altitudeFree = free && (_servicer == null || !_servicer.Info.Geostationary);
+            bool nameFree = free && _servicer == null;
+            if (_altitude.enabledSelf != altitudeFree)
             {
-                _altitude.SetEnabled(free);
+                _altitude.SetEnabled(altitudeFree);
+                _altitudePresets.SetEnabled(altitudeFree);
+            }
+            if (_inclination.enabledSelf != free)
+            {
                 _inclination.SetEnabled(free);
                 _presets.SetEnabled(free);
-                _altitudePresets.SetEnabled(free);
-                _payloadName.SetEnabled(free);
             }
-            // A design fixes each satellite's mass (change it in the satellite designer); a test mass can be anything.
-            bool freeMass = free && _design == null;
+            if (_payloadName.enabledSelf != nameFree) _payloadName.SetEnabled(nameFree);
+            // A design or a servicer fixes each satellite's mass (change a design in the satellite designer); a test mass can be anything.
+            bool freeMass = free && _design == null && _servicer == null;
             if (_mass.enabledSelf != freeMass) _mass.SetEnabled(freeMass);
             if (_contract != null)
             {
                 Ui.SetText(_contractNote, $"{_contract.ClientName} pays {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} once it's in orbit. " +
                                           $"Launch by {_contract.LaunchByUtc:d MMM yyyy}. You pay only for the rocket.");
             }
-            Ui.Show(_contractNote, _contract != null);
+            else if (_servicer != null)
+            {
+                Ui.SetText(_contractNote, ServicerNote());
+            }
+            Ui.Show(_contractNote, _contract != null || _servicer != null);
 
             if (free) _inclinationDeg = Mathf.Clamp(_inclinationDeg, MinInclination, 180);
             _altitude.SetValueWithoutNotify(Mathf.Log10(Mathf.Clamp(_altitudeKm, MinAltitudeKm, MaxAltitudeKm)));
@@ -458,7 +547,7 @@ namespace SpaceCompany.Runtime.UI
             // The mass slider is for each satellite; together they must fit on the rocket.
             float massMax = Mathf.Max(0.01f, (float)(_maxPayloadKg / 1000 * 1.25 / count));
             // A contract or a design fixes the mass: the slider just shows it, even if it's more than the rocket can lift.
-            if (_contract == null && _design == null) _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
+            if (_contract == null && _design == null && _servicer == null) _payloadTonnes = Mathf.Clamp(_payloadTonnes, 0.01f, massMax);
             else massMax = Mathf.Max(massMax, _payloadTonnes);
             if (!Mathf.Approximately(_mass.highValue, massMax)) _mass.highValue = massMax;
             _mass.SetValueWithoutNotify(_payloadTonnes);
@@ -479,12 +568,13 @@ namespace SpaceCompany.Runtime.UI
             if (Game.Market != null) _contractChoices.AddRange(Game.Market.PlayerLaunchesDueNext.OrderBy(c => c.LaunchByUtc));
             var designs = Game.Company.SatelliteDesigns;
             var crew = CrewMissions.All.Where(m => Game.Market != null && Game.Market.CanSellCrew(m.Mission)).ToList();
+            var servicers = ReadyServicers.ToList();
             string key = string.Join("|", _contractChoices.Select(c => c.Id)) + "#" + string.Join("|", designs.Select(DesignLabel)) +
-                         "#" + string.Join("|", crew.Select(m => m.Mission));
+                         "#" + string.Join("|", crew.Select(m => m.Mission)) + "#" + string.Join("|", servicers.Select(sv => sv.Id));
             if (key == _kindChoicesKey) return;
             _kindChoicesKey = key;
             _payloadKind.choices = new[] { TestMassLabel }.Concat(designs.Select(DesignLabel)).Concat(crew.Select(CrewLabel))
-                .Concat(_contractChoices.Select(ContractLabel)).ToList();
+                .Concat(servicers.Select(ServicerLabel)).Concat(_contractChoices.Select(ContractLabel)).ToList();
         }
 
         private void RefreshRocketChoices(RocketBlueprint selected)
@@ -502,7 +592,7 @@ namespace SpaceCompany.Runtime.UI
         private void Recalculate(LaunchSite site, RocketBlueprint bp)
         {
             // Re-plan a few times a second: the orbit's orientation moves with the clock.
-            string key = $"{site.Id}|{Estimates.Signature(bp)}|{_altitudeKm}|{_inclinationDeg}|{_payloadTonnes}|{CountNow}|{_crew}|{_crewTest}|{(int)(Time.unscaledTime * 4)}";
+            string key = $"{site.Id}|{Estimates.Signature(bp)}|{_altitudeKm}|{_inclinationDeg}|{_payloadTonnes}|{CountNow}|{_crew}|{_crewTest}|{_servicer?.Id}|{(int)(Time.unscaledTime * 4)}";
             if (key == _planKey) return;
             _planKey = key;
 
@@ -550,11 +640,12 @@ namespace SpaceCompany.Runtime.UI
             var crew = CrewInfo;
             // Satellites of a design were paid for when they were ordered: a launch takes them from storage.
             int ready = _design != null ? company.StoredCount(_design) : 0;
-            double payloadCost = crew != null ? SpaceCompanyGame.CrewOperationsMillions(crew, _crewTest)
-                : _design != null ? 0 : company.PayloadCostMillions(kind, eachKg * count, count);
+            double payloadCost = crew != null ? Game.Company.CrewOperationsMillions(crew, _crewTest)
+                : _design != null || _servicer != null ? 0 : company.PayloadCostMillions(kind, eachKg * count, count);
             double total = company.FlightCostMillions(bp) + payloadCost;
             bool affordable = company.CanAfford(total);
             string payloadProblem = crew != null ? Game.Market?.CrewFlightProblem(crew.Mission, bp, _crewTest)
+                : _servicer != null ? Game.Market?.ServicerLaunchProblem(_servicer, _altitudeKm)
                 : _design != null ? company.DesignProblem(_design, eachKg) ?? StorageProblem(company, count)
                 : company.PayloadProblem(kind, eachKg);
             double income = _design != null && kind == PayloadKind.EarthImaging ? company.DesignIncomeMillions(_design) * count : 0;
@@ -568,6 +659,10 @@ namespace SpaceCompany.Runtime.UI
             else if (_contract != null)
             {
                 Ui.SetText(_satellite, $"client's / {Format.Money(_contract.PriceMillions - _contract.AdvanceMillions)} on arrival");
+            }
+            else if (_servicer != null)
+            {
+                Ui.SetText(_satellite, $"built, already paid ({Format.Money(_servicer.ValueMillions)}) / paid per job (see Servicing)");
             }
             else
             {
@@ -778,7 +873,7 @@ namespace SpaceCompany.Runtime.UI
             if (Game.Market.CrewFlightProblem(crew.Mission, bp, _crewTest) != null) return;
             if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
             if (OwnLaunchProblem(bp) != null) return;
-            if (!company.CanAfford(company.FlightCostMillions(bp) + SpaceCompanyGame.CrewOperationsMillions(crew, _crewTest))) return;
+            if (!company.CanAfford(company.FlightCostMillions(bp) + Game.Company.CrewOperationsMillions(crew, _crewTest))) return;
             try
             {
                 Game.LaunchCrew(_plan.Site, bp, crew.Mission, _crewTest);
@@ -788,6 +883,30 @@ namespace SpaceCompany.Runtime.UI
                 Hud.Status.Toast(e.Message);
                 return;
             }
+            _planKey = null;
+            Visible = false;
+        }
+
+        private void LaunchServicer(RocketBlueprint bp)
+        {
+            var company = Game.Company;
+            if (bp == null || _servicer == null || Game.Market == null) return;
+            if (Game.Market.ServicerLaunchProblem(_servicer, _altitudeKm) != null) return;
+            if (!bp.IsHired && bp.Stages.Count > company.MaxStages) return;
+            if (!bp.IsHired && OwnLaunchProblem(bp) != null) return;
+            if (Game.Market.GroundingProblem(bp) != null) return;
+            if (!company.CanAfford(company.FlightCostMillions(bp))) return;
+            try
+            {
+                Game.LaunchServicer(_plan, bp, _servicer);
+            }
+            catch (System.InvalidOperationException e)
+            {
+                Hud.Status.Toast(e.Message);
+                return;
+            }
+            _servicer = null;
+            _payloadName.SetValueWithoutNotify(_autoName);
             _planKey = null;
             Visible = false;
         }
@@ -819,6 +938,11 @@ namespace SpaceCompany.Runtime.UI
             if (_crew != null)
             {
                 LaunchCrew(bp);
+                return;
+            }
+            if (_servicer != null)
+            {
+                LaunchServicer(bp);
                 return;
             }
             var kind = PayloadKindNow;

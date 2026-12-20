@@ -41,6 +41,8 @@ namespace SpaceCompany.Runtime
         public ProgrammesPanel Programmes { get; private set; }
         public CrewPanel Crew { get; private set; }
         public StaffPanel Staff { get; private set; }
+        public ServicingPanel Servicing { get; private set; }
+        public GroundPanel Ground { get; private set; }
         public CompaniesPanel Companies { get; private set; }
         public NetworkPanel Network { get; private set; }
         public FacilitiesPanel Facilities { get; private set; }
@@ -115,6 +117,8 @@ namespace SpaceCompany.Runtime
             Programmes = Add(new ProgrammesPanel(this));
             Crew = Add(new CrewPanel(this));
             Staff = Add(new StaffPanel(this));
+            Servicing = Add(new ServicingPanel(this));
+            Ground = Add(new GroundPanel(this));
             Companies = Add(new CompaniesPanel(this));
             Network = Add(new NetworkPanel(this));
             Facilities = Add(new FacilitiesPanel(this));
@@ -174,6 +178,12 @@ namespace SpaceCompany.Runtime
         /// <summary>Opens or closes key staff. Only one big panel is open at a time.</summary>
         public void ShowStaff(bool open) => ShowCenterPanel(Staff, open);
 
+        /// <summary>Opens or closes servicers and their jobs. Only one big panel is open at a time.</summary>
+        public void ShowServicing(bool open) => ShowCenterPanel(Servicing, open);
+
+        /// <summary>Opens or closes the ground station network. Only one big panel is open at a time.</summary>
+        public void ShowGround(bool open) => ShowCenterPanel(Ground, open);
+
         /// <summary>Opens or closes the list of companies. Only one big panel is open at a time.</summary>
         public void ShowCompanies(bool open) => ShowCenterPanel(Companies, open);
 
@@ -187,7 +197,8 @@ namespace SpaceCompany.Runtime
         public void ShowSaves(bool open) => ShowCenterPanel(Saves, open);
 
         private bool AnyCenterPanel => Hangar.Visible || SatelliteDesigner.Visible || Launch.Visible || Finance.Visible || Research.Visible || Market.Visible ||
-                                       Programmes.Visible || Crew.Visible || Staff.Visible || Companies.Visible || Network.Visible || Facilities.Visible || Saves.Visible;
+                                       Programmes.Visible || Crew.Visible || Staff.Visible || Servicing.Visible || Ground.Visible || Companies.Visible ||
+                                       Network.Visible || Facilities.Visible || Saves.Visible;
 
         private void CloseCenterPanels()
         {
@@ -200,6 +211,8 @@ namespace SpaceCompany.Runtime
             Programmes.Visible = false;
             Crew.Visible = false;
             Staff.Visible = false;
+            Servicing.Visible = false;
+            Ground.Visible = false;
             Companies.Visible = false;
             Network.Visible = false;
             Facilities.Visible = false;
@@ -437,6 +450,11 @@ namespace SpaceCompany.Runtime
                 _watchedMarket.PlayerFinishedLot -= OnLotFinished;
                 _watchedMarket.WorldEventStarted -= OnWorldEventStarted;
                 _watchedMarket.WorldEventEnded -= OnWorldEventEnded;
+                _watchedMarket.ServicerBuilt -= OnServicerBuilt;
+                _watchedMarket.ServicerRetired -= OnServicerRetired;
+                _watchedMarket.ServiceJobDone -= OnServiceJobDone;
+                _watchedMarket.ServiceJobFailed -= OnServiceJobFailed;
+                _watchedMarket.GroundStationReady -= OnGroundStationReady;
             }
             _watchedMarket = market;
             if (market == null) return;
@@ -452,7 +470,36 @@ namespace SpaceCompany.Runtime
             market.PlayerFinishedLot += OnLotFinished;
             market.WorldEventStarted += OnWorldEventStarted;
             market.WorldEventEnded += OnWorldEventEnded;
+            market.ServicerBuilt += OnServicerBuilt;
+            market.ServicerRetired += OnServicerRetired;
+            market.ServiceJobDone += OnServiceJobDone;
+            market.ServiceJobFailed += OnServiceJobFailed;
+            market.GroundStationReady += OnGroundStationReady;
         }
+
+        private void OnServicerBuilt(Core.Market.Servicer s) =>
+            Status.Toast($"{s.Info.Name} {s.Name} is built and waiting for a rocket. Launch it from Servicing.", 7f);
+
+        private void OnServicerRetired(Core.Market.Servicer s)
+        {
+            Game.RemoveCompanySatellite(s.Name);
+            if (s.Status == Core.Market.ServicerStatus.Retired) Status.Toast($"{s.Name} {s.RetiredWhy}.", 7f);
+        }
+
+        private void OnServiceJobDone(Core.Market.ServiceJob job)
+        {
+            string paid = job.Kind == Core.Market.ServiceJobKind.LifeExtension
+                ? $"Its {job.Months / 12} years of life extension are over."
+                : $"{job.ClientName} paid {Format.Money(job.PaymentMillions)}.";
+            Status.Toast($"{job.KindName} done: {job.Target}. {paid}", 8f);
+        }
+
+        private void OnServiceJobFailed(Core.Market.ServiceJob job) =>
+            Status.Toast($"{job.KindName} for {job.ClientName} went wrong: the servicer had to back away, burning propellant. " +
+                         "The client went elsewhere and your reputation suffers.", 10f);
+
+        private void OnGroundStationReady(Core.Market.GroundStation station) =>
+            Status.Toast($"Your ground station at {station.Name} now has {station.Antennas} working antenna{(station.Antennas == 1 ? "" : "s")}.", 6f);
 
         private void OnProgrammeAnnounced(Core.Market.Programme p)
         {

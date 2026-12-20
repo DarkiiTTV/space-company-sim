@@ -2005,3 +2005,28 @@
 .news-row { flex-direction: row; align-items: flex-start; margin: 2px 0; }
 .sc-root Label.news-date { min-width: 76px; }
 .sc-root Label.news-text { flex-shrink: 1; white-space: normal; }
+
+/* In-space services */
+.servicing { width: 780px; }
+.servicing-content { max-height: 600px; margin-top: 6px; }
+.sc-root Label.servicing-status { margin: 0 0 6px 0; white-space: normal; }
+.servicing-card { margin-bottom: 6px; }
+.servicing-card--job { border-left-width: 3px; border-left-color: rgba(120, 220, 200, 0.5); }
+.servicing-card-top { flex-direction: row; align-items: center; margin-bottom: 2px; }
+.servicing-actions { flex-direction: row; align-items: center; margin-top: 4px; }
+.servicing-actions > Button { margin-right: 6px; }
+.sc-root Label.servicing-value { -unity-font-style: bold; color: rgb(255, 214, 120); }
+
+/* Ground stations */
+.ground { width: 780px; }
+.ground-content { max-height: 600px; margin-top: 6px; }
+.sc-root Label.ground-status { margin: 0 0 6px 0; white-space: normal; }
+.ground-locked { flex-direction: row; align-items: center; margin-top: 6px; }
+.sc-root Label.ground-price { min-width: 230px; }
+.ground-segment { flex-direction: row; align-items: center; margin: 2px 0; }
+.sc-root Label.ground-segment-name { min-width: 250px; color: rgb(232, 238, 246); }
+.ground-card { margin-bottom: 6px; }
+.ground-card-top { flex-direction: row; align-items: center; margin-bottom: 2px; }
+.ground-site { flex-direction: row; align-items: center; margin: 2px 0; padding: 3px 6px; border-radius: 4px; background-color: rgba(255, 255, 255, 0.03); }
+.sc-root Label.ground-site-name { min-width: 200px; color: rgb(232, 238, 246); }
+.sc-root Label.marker-label--ground { color: rgb(130, 255, 220); }

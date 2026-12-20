@@ -125,7 +125,7 @@ namespace SpaceCompany.Runtime.UI
             string flown = sales.Flights == 0 ? "No flights yet."
                 : $"Flown {sales.Flights} time{(sales.Flights == 1 ? "" : "s")}, {sales.Passengers} passenger{(sales.Passengers == 1 ? "" : "s")}.";
             card.Add(Ui.Label($"A full flight sells {Format.Price(full)} of tickets; the capsule and crew cost " +
-                              $"{Format.Price(SpaceCompanyGame.CrewOperationsMillions(info, false))}, plus the rocket. {flown}", "muted", "wrap"));
+                              $"{Format.Price(Game.Company.CrewOperationsMillions(info, false))}, plus the rocket. {flown}", "muted", "wrap"));
             return card;
         }
 

@@ -13,10 +13,11 @@ namespace SpaceCompany.Core.Business
         SatelliteOperator,
         EarthObservation,
         PropulsionMaker,
-
-        // Not playable yet: shown as "coming later" in the setup.
+        /// <summary>Sells seats on its own suborbital hops, later trips to orbit and station visits.</summary>
         SpaceTourism,
+        /// <summary>Builds servicer spacecraft that clear debris, refuel satellites and keep old ones going.</summary>
         InSpaceServices,
+        /// <summary>Builds ground stations around the world and rents antenna time to other companies' satellites.</summary>
         GroundNetwork,
     }
 
@@ -51,6 +52,31 @@ namespace SpaceCompany.Core.Business
         public double LaunchOperationsMultiplier { get; private set; } = 1;
         public double SciencePerLaunch { get; private set; } = 5;
 
+        /// <summary>People signing up for the company's crewed flights, against an ordinary company's.</summary>
+        public double CrewDemandMultiplier { get; private set; } = 1;
+
+        /// <summary>What a crewed flight costs to run besides the rocket (capsule, training, recovery), against an ordinary company's.</summary>
+        public double CrewOperationsMultiplier { get; private set; } = 1;
+
+        /// <summary>Share of the ticket a passenger pays when signing up (refunded if they give up), or 0 for none.</summary>
+        public double CrewDepositShare { get; private set; }
+
+        /// <summary>What servicer spacecraft cost to build, against an ordinary company's.</summary>
+        public double ServicerCostMultiplier { get; private set; } = 1;
+
+        /// <summary>What a ground station network charges stays the same; this is how much more passes its antennas fit in a day.</summary>
+        public double AntennaPassMultiplier { get; private set; } = 1;
+
+        /// <summary>
+        /// The business only exists in the modern day (nobody bought a ticket to space, a satellite tow or rented antenna time in
+        /// 1961): the type can't be picked for a space-race start.
+        /// </summary>
+        public bool ModernOnly { get; private set; }
+
+        /// <summary>Why the type can't start in an era, or null if it can.</summary>
+        public string EraProblem(World.GameEra era) =>
+            ModernOnly && era == World.GameEra.SpaceRace ? $"{Name} is a modern business: pick it for a game that starts today." : null;
+
         /// <summary>Kit the company owns on day one besides its workshop.</summary>
         public List<StartingAsset> Assets { get; } = new List<StartingAsset>();
 
@@ -64,6 +90,7 @@ namespace SpaceCompany.Core.Business
                     var testVehicle = RocketBlueprint.Pathfinder();
                     testVehicle.Name = "Pathfinder test vehicle";
                     return new List<RocketBlueprint> { testVehicle };
+                case CompanyFocus.SpaceTourism: return new List<RocketBlueprint> { RocketBlueprint.Wayfarer() };
                 default: return new List<RocketBlueprint>();
             }
         }
@@ -135,12 +162,47 @@ namespace SpaceCompany.Core.Business
             propulsion.Assets.Add(new StartingAsset("Engine test complex", AssetKind.LaunchInfrastructure, 20, 20));
             list.Add(propulsion);
 
-            list.Add(new CompanyFocusInfo(CompanyFocus.SpaceTourism, "Space tourism",
-                "Fly paying passengers to the edge of space and later to orbit.", "Coming later.", false));
-            list.Add(new CompanyFocusInfo(CompanyFocus.InSpaceServices, "In-space services",
-                "Refuel, repair and move satellites, and clear debris.", "Coming later.", false));
-            list.Add(new CompanyFocusInfo(CompanyFocus.GroundNetwork, "Ground station network",
-                "Rent antenna time to other companies' satellites.", "Coming later.", false));
+            var tourism = new CompanyFocusInfo(CompanyFocus.SpaceTourism, "Space tourism",
+                "Fly paying passengers to the edge of space, and later to orbit and space stations.",
+                "Starts with a suborbital capsule, a launch pad and the Wayfarer, a small hopper; three test flights human-rate " +
+                "it. People sign up from day one and pay a 10% deposit; tickets sell 50% better and each crewed flight costs 25% " +
+                "less to run. Research booster landing to fly the hopper again for a fraction of the price.", true)
+            {
+                HomeBranch = TechBranch.HumanFlight, CrewDemandMultiplier = 1.5, CrewOperationsMultiplier = 0.75, CrewDepositShare = 0.1,
+                ModernOnly = true,
+            };
+            tourism.StartingTech.AddRange(new[]
+            {
+                Tech.KeroseneEngines, Tech.Telemetry, Tech.AscentProfiles, Tech.LifeSupport, Tech.SuborbitalCapsule,
+            });
+            tourism.Assets.Add(new StartingAsset("Passenger training centre", AssetKind.Facility, 12, 20));
+            list.Add(tourism);
+
+            var services = new CompanyFocusInfo(CompanyFocus.InSpaceServices, "In-space services",
+                "Tow away debris, refuel satellites and dock with old ones to keep them working.",
+                "Knows rendezvous and docking and builds servicers 25% cheaper. Its first debris remover is built and waiting for " +
+                "a rocket. Agencies pay to clear debris; operators pay to remove dead satellites, refuel and extend their lives. " +
+                "Hires launches; no rocket of its own.", true)
+            {
+                HomeBranch = TechBranch.Satellites, ServicerCostMultiplier = 0.75, ModernOnly = true,
+            };
+            services.StartingTech.AddRange(new[]
+            {
+                Tech.CubeSats, Tech.SmallBus, Tech.ElectricPropulsion, Tech.Telemetry, Tech.AscentProfiles, Tech.AutonomousDocking,
+            });
+            services.Assets.Add(new StartingAsset("Rendezvous and docking test lab", AssetKind.Equipment, 10, 12));
+            list.Add(services);
+
+            var ground = new CompanyFocusInfo(CompanyFocus.GroundNetwork, "Ground station network",
+                "Build antennas around the world and rent their time to other companies' satellites.",
+                "Starts with two ground stations, one near home and one in the far north where polar satellites pass every orbit. " +
+                "Earns from every satellite that rents ground time, so it grows with the industry; its antennas fit 20% more passes " +
+                "a day. Needs no rockets.", true)
+            {
+                HomeBranch = TechBranch.Payloads, AntennaPassMultiplier = 1.2, ModernOnly = true,
+            };
+            ground.StartingTech.AddRange(new[] { Tech.GroundStations, Tech.CubeSats, Tech.SmallBus });
+            list.Add(ground);
             return list;
         }
     }

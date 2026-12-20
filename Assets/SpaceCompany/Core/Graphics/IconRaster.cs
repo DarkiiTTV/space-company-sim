@@ -26,6 +26,10 @@ namespace SpaceCompany.Core.Graphics
         Programmes,
         Crew,
         Staff,
+        /// <summary>A wrench: servicer spacecraft and their jobs.</summary>
+        Servicing,
+        /// <summary>A satellite dish: the company's ground stations.</summary>
+        Dish,
     }
 
     /// <summary>
@@ -116,6 +120,10 @@ namespace SpaceCompany.Core.Graphics
                     return Helmet(p);
                 case UiIcon.Staff:
                     return People(p);
+                case UiIcon.Servicing:
+                    return Wrench(Rotate(p, -Math.PI / 4));
+                case UiIcon.Dish:
+                    return Dish(p);
                 default:
                     return 1;
             }
@@ -177,6 +185,29 @@ namespace SpaceCompany.Core.Graphics
             // A thin gap where the front person overlaps the one behind.
             back = Math.Max(back, -(front - 0.09));
             return Math.Min(front, back);
+        }
+
+        private static double Wrench(V2 p)
+        {
+            // An open-ended spanner, standing upright before it is turned: a round head with a jaw cut into it, and a handle.
+            double handle = Box(p, new V2(0, -0.3), 0.13, 0.55, 0.12);
+            double head = Circle(p - new V2(0, 0.42), 0.36);
+            double jaw = Box(p, new V2(0, 0.66), 0.14, 0.26, 0.02);
+            return Math.Min(handle, Math.Max(head, -jaw));
+        }
+
+        private static double Dish(V2 p)
+        {
+            // A ground-station dish on its stand, pointing up and to the right, with the feed at its focus.
+            var centre = new V2(-0.12, 0.2);
+            var q = Rotate(p - centre, Math.PI / 4);
+            double bowl = Math.Max(Circle(q, 0.58), q.Y);
+            var axis = new V2(Math.Cos(Math.PI / 4), Math.Sin(Math.PI / 4));
+            var focus = centre + axis * 0.52;
+            double feed = Math.Min(Segment(p, centre, focus) - 0.045, Circle(p - focus, 0.09));
+            double stand = Segment(p, centre, new V2(-0.12, -0.62)) - 0.08;
+            double foot = Box(p, new V2(-0.12, -0.76), 0.46, 0.08, 0.05);
+            return Math.Min(Math.Min(bowl, feed), Math.Min(stand, foot));
         }
 
         private static double Antenna(V2 p)

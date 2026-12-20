@@ -363,7 +363,7 @@ namespace SpaceCompany.Core.Market
             { "Netherlands", "Dutch" }, { "Sweden", "Swedish" },
         };
 
-        private static string Demonym(string country) => Demonyms.TryGetValue(country, out var d) ? d : country;
+        internal static string Demonym(string country) => Demonyms.TryGetValue(country, out var d) ? d : country;
 
         private static string Initials(string country)
         {

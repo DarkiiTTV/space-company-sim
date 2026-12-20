@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using SpaceCompany.Core.Business;
 using SpaceCompany.Core.Geo;
 using SpaceCompany.Core.Graphics;
@@ -767,12 +768,24 @@ namespace SpaceCompany.Runtime.UI
 
             Ui.Show(_globeHint, !_presetMode && !_hq.HasValue);
             foreach (var (capital, button) in _capitalOptions) Ui.SetClass(button, "btn--active", capital == _capital);
-            foreach (var (focus, button) in _focusButtons) Ui.SetClass(button, "focus-card--selected", focus == _focus);
+            // Some businesses only exist today: in a 1961 game their cards are greyed out.
+            if (CompanyFocusInfo.Get(_focus).EraProblem(_era) != null) _focus = CompanyFocus.LaunchProvider;
+            foreach (var (focus, button) in _focusButtons)
+            {
+                Ui.SetClass(button, "focus-card--selected", focus == _focus);
+                var info = CompanyFocusInfo.Get(focus);
+                bool enabled = info.IsPlayable && info.EraProblem(_era) == null;
+                if (button.enabledSelf != enabled) button.SetEnabled(enabled);
+            }
             if (_focusShown != _focus || _eraShown != _era)
             {
                 ShowFocus(CompanyFocusInfo.Get(_focus));
                 _eraShown = _era;
-                Ui.SetText(_eraDetail, Eras.Describe(_era) + (_era == GameEra.SpaceRace ? " Real companies can only be run in the modern day." : ""));
+                var modernOnly = CompanyFocusInfo.All.Where(i => i.EraProblem(GameEra.SpaceRace) != null).Select(i => i.Name.ToLowerInvariant()).ToList();
+                Ui.SetText(_eraDetail, Eras.Describe(_era) + (_era == GameEra.SpaceRace
+                    ? " Real companies can only be run in the modern day." +
+                      (modernOnly.Count > 0 ? $" So can {string.Join(", ", modernOnly.Take(modernOnly.Count - 1))} and {modernOnly.Last()} companies: nobody paid for them in 1961." : "")
+                    : ""));
             }
             Ui.SetClass(_modernEra, "btn--active", _era == GameEra.Modern);
             Ui.SetClass(_spaceRaceEra, "btn--active", _era == GameEra.SpaceRace);

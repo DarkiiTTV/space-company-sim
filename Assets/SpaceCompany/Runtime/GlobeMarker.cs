@@ -68,6 +68,13 @@ namespace SpaceCompany.Runtime
             if (_billboard) _renderer.sharedMaterial.mainTexture = texture;
         }
 
+        /// <summary>Changes a dot's colour (a billboard keeps its picture).</summary>
+        public void SetColor(Color color)
+        {
+            _baseColor = color;
+            if (!_billboard && !_highlighted) _renderer.sharedMaterial.color = color;
+        }
+
         public void SetHighlighted(bool highlighted)
         {
             if (_highlighted == highlighted) return;

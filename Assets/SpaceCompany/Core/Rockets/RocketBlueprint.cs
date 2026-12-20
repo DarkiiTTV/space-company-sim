@@ -171,6 +171,15 @@ namespace SpaceCompany.Core.Rockets
             new StageBlueprint("corvid-v", 1, 78),
         });
 
+        /// <summary>
+        /// A small single-stage hopper for space tourism: three Pip engines push a six-seat capsule past 100 km. With booster
+        /// landing researched it can land on its legs and fly again.
+        /// </summary>
+        public static RocketBlueprint Wayfarer() => new RocketBlueprint("Wayfarer", new[]
+        {
+            new StageBlueprint("pip", 3, 8),
+        });
+
         /// <summary>A small launcher for light satellites.</summary>
         public static RocketBlueprint Skylark() => new RocketBlueprint("Skylark", new[]
         {

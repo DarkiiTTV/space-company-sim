@@ -33,7 +33,7 @@ namespace SpaceCompany.Runtime.UI
         private readonly Label _cashCaption;
         private readonly Label _netCaption, _net;
         private readonly Label _reputation;
-        private readonly NavButton _finance, _research, _market, _programmes, _crew, _staff, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
+        private readonly NavButton _finance, _research, _market, _programmes, _crew, _staff, _servicing, _ground, _network, _companies, _facilities, _sites, _satellites, _hangar, _launch, _saves, _music;
         private readonly HashSet<int> _seenContracts = new HashSet<int>();
         private string _researchKey;
         private bool _researchReady;
@@ -107,6 +107,8 @@ namespace SpaceCompany.Runtime.UI
             _programmes = Nav(nav, UiIcon.Programmes, "Programmes", () => Hud.ShowProgrammes(!Hud.Programmes.Visible));
             _crew = Nav(nav, UiIcon.Crew, "Crew", () => Hud.ShowCrew(!Hud.Crew.Visible));
             _staff = Nav(nav, UiIcon.Staff, "Staff", () => Hud.ShowStaff(!Hud.Staff.Visible));
+            _servicing = Nav(nav, UiIcon.Servicing, "Servicing", () => Hud.ShowServicing(!Hud.Servicing.Visible));
+            _ground = Nav(nav, UiIcon.Dish, "Ground", () => Hud.ShowGround(!Hud.Ground.Visible));
             _network = Nav(nav, UiIcon.Network, "Network", () => Hud.ShowNetwork(!Hud.Network.Visible));
             _companies = Nav(nav, UiIcon.Companies, "Companies", () => Hud.ShowCompanies(!Hud.Companies.Visible));
             nav.Add(Ui.Element("nav-divider"));
@@ -200,6 +202,12 @@ namespace SpaceCompany.Runtime.UI
             SetActive(_programmes, Hud.Programmes.Visible);
             SetActive(_crew, Hud.Crew.Visible);
             SetActive(_staff, Hud.Staff.Visible);
+            SetActive(_servicing, Hud.Servicing.Visible);
+            SetActive(_ground, Hud.Ground.Visible);
+            // Only companies that can do the work see these: servicers need docking know-how, stations need ground-station know-how.
+            var research = Game.Company.Research;
+            Ui.Show(_servicing.Button, research.Knows(Core.Research.Tech.AutonomousDocking) && Game.Market != null && Game.Market.ServicingVisible);
+            Ui.Show(_ground.Button, research.Knows(Core.Research.Tech.GroundStations) || (Game.Market?.GroundStations.Count ?? 0) > 0);
             RefreshProgrammes();
             SetActive(_network, Hud.Network.Visible);
             SetActive(_companies, Hud.Companies.Visible);

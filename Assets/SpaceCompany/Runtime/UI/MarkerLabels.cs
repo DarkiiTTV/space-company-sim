@@ -44,6 +44,11 @@ namespace SpaceCompany.Runtime.UI
                 Place(cam, panel, marker, marker.Label, zoomedIn || selected || marker == hovered, "marker-label--site", selected);
             }
 
+            foreach (var marker in Game.GroundMarkers)
+            {
+                Place(cam, panel, marker, marker.Label, zoomedIn || Game.ShowGroundSiteChoices || marker == hovered, "marker-label--ground", false);
+            }
+
             foreach (var view in Game.OrbitViews)
             {
                 bool selected = Game.SelectedSatellite == view;

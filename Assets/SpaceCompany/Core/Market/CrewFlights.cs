@@ -130,6 +130,15 @@ namespace SpaceCompany.Core.Market
 
         /// <summary>Whole people ready to fly now.</summary>
         public int Ready => (int)Math.Floor(WaitingList + 1e-9);
+
+        /// <summary>
+        /// Deposits the people on the waiting list have paid (a space tourism company takes them at sign-up). They are
+        /// already in the books; a passenger who flies pays the rest, one who gives up gets theirs back.
+        /// </summary>
+        public double DepositsMillions { get; internal set; }
+
+        /// <summary>The deposit each person on the list has paid, on average.</summary>
+        public double DepositPerPerson => WaitingList > 1e-9 ? DepositsMillions / WaitingList : 0;
     }
 
     /// <summary>How a crewed flight went, decided at launch and told when the capsule comes home (or doesn't).</summary>
@@ -264,7 +273,8 @@ namespace SpaceCompany.Core.Market
             double market = sales.Info.MarketSeatsPerMonth * Math.Pow(1 + CrewMarketGrowthPerYear, years);
             double price = Math.Pow(sales.Info.ReferenceTicketMillions / sales.TicketMillions, CrewPriceElasticity);
             double reputation = 0.5 + PlayerReputation / 100;
-            return market * price * reputation * CrewConfidence * CrewMarketShare(mission) * _player.StaffCrewDemandFactor;
+            return market * price * reputation * CrewConfidence * CrewMarketShare(mission) * _player.StaffCrewDemandFactor *
+                   _player.FocusInfo.CrewDemandMultiplier;
         }
 
         /// <summary>Months of sign-ups already waiting when a new game starts, for a company that flies people from day one.</summary>
@@ -276,15 +286,27 @@ namespace SpaceCompany.Core.Market
             foreach (var sales in _crew.Values) sales.WaitingList = StartingWaitMonths * CrewSignUpsPerMonth(sales.Mission);
         }
 
+        /// <summary>Share of the ticket people pay when they sign up (only a space tourism company asks for one).</summary>
+        public double CrewDepositShare => _player.FocusInfo.CrewDepositShare;
+
         /// <summary>The month's sign-ups and drop-outs; public confidence slowly comes back.</summary>
         private void StepCrew(DateTime monthUtc)
         {
+            double deposits = 0, refunds = 0;
             foreach (var sales in _crew.Values)
             {
                 double signUps = CrewSignUpsPerMonth(sales.Mission);
                 if (signUps <= 0 && sales.WaitingList <= 0) continue;
+                // Those who give up get their deposit back; new names on the list pay theirs.
+                double refund = sales.DepositsMillions * CrewDropOutPerMonth;
+                double deposit = signUps * sales.TicketMillions * CrewDepositShare;
                 sales.WaitingList = sales.WaitingList * (1 - CrewDropOutPerMonth) + signUps;
+                sales.DepositsMillions = Math.Max(0, sales.DepositsMillions - refund + deposit);
+                deposits += deposit;
+                refunds += refund;
             }
+            if (deposits > 1e-6) _player.Earn(deposits, LedgerCategory.CrewFlights, "Ticket deposits from new sign-ups");
+            if (refunds > 1e-6) _player.Spend(refunds, LedgerCategory.CrewFlights, "Deposits refunded to people who gave up");
             CrewConfidence = Math.Min(1, CrewConfidence + ConfidenceRecoveryPerMonth);
             CrewVersion++;
         }
@@ -363,13 +385,20 @@ namespace SpaceCompany.Core.Market
             }
             else
             {
+                // The passengers' deposits are already in the books: the flight brings in the rest of their tickets.
+                double deposits = Math.Min(sales.DepositsMillions, passengers * sales.DepositPerPerson);
                 sales.WaitingList = Math.Max(0, sales.WaitingList - passengers);
                 if (reached)
                 {
                     sales.Flights++;
                     sales.Passengers += passengers;
-                    _player.Earn(result.RevenueMillions, LedgerCategory.CrewFlights,
-                        $"{sales.Info.Name}: {passengers} passenger{(passengers == 1 ? "" : "s")}");
+                    sales.DepositsMillions -= deposits;
+                    double due = result.RevenueMillions - deposits;
+                    if (due > 1e-9)
+                    {
+                        _player.Earn(due, LedgerCategory.CrewFlights,
+                            $"{sales.Info.Name}: {passengers} passenger{(passengers == 1 ? "" : "s")}" + (deposits > 1e-6 ? " (less deposits)" : ""));
+                    }
                     PlayerReputation = Math.Min(99, PlayerReputation + ReputationForCrewFlight);
                     if (commander != null) _player.CommanderFlew(commander);
                 }
@@ -379,7 +408,10 @@ namespace SpaceCompany.Core.Market
                     PlayerReputation = Math.Max(5, PlayerReputation - ReputationForCrewAbort);
                     CrewConfidence *= ConfidenceAfterAbort;
                     foreach (var s in _crew.Values) s.WaitingList *= 0.7;
-                    sales.WaitingList += passengers; // they still want to fly
+                    sales.WaitingList += passengers; // they still want to fly, and keep their deposits in
+                    sales.DepositsMillions -= deposits;
+                    RefundCrewDeposits(0.3, "Deposits refunded to people who gave up after the abort");
+                    sales.DepositsMillions += deposits;
                 }
                 else
                 {
@@ -392,6 +424,7 @@ namespace SpaceCompany.Core.Market
                     PlayerReputation = Math.Max(5, PlayerReputation - ReputationForCrewLoss);
                     CrewConfidence = ConfidenceAfterLoss;
                     CrewGroundedUntilUtc = launchUtc.AddMonths(CrewGroundingMonths);
+                    RefundCrewDeposits(1, "Every deposit refunded after the accident");
                     foreach (var s in _crew.Values) s.WaitingList = 0;
                 }
             }
@@ -400,14 +433,27 @@ namespace SpaceCompany.Core.Market
             return result;
         }
 
+        /// <summary>Gives back a share of every deposit on the waiting lists (people leaving after an accident).</summary>
+        private void RefundCrewDeposits(double share, string note)
+        {
+            double refund = 0;
+            foreach (var s in _crew.Values)
+            {
+                double back = s.DepositsMillions * share;
+                s.DepositsMillions -= back;
+                refund += back;
+            }
+            if (refund > 1e-6) _player.Spend(refund, LedgerCategory.CrewFlights, note);
+        }
+
         /// <summary>Puts the crewed flight business back as it was saved.</summary>
         internal void RestoreCrew(double confidence, DateTime? groundedUntil, int lost,
-            IEnumerable<(CrewMission mission, double ticket, double waiting, int flights, int passengers)> sales)
+            IEnumerable<(CrewMission mission, double ticket, double waiting, int flights, int passengers, double deposits)> sales)
         {
             CrewConfidence = Math.Max(0, Math.Min(1, confidence));
             CrewGroundedUntilUtc = groundedUntil;
             CrewLost = Math.Max(0, lost);
-            foreach (var (mission, ticket, waiting, flights, passengers) in sales)
+            foreach (var (mission, ticket, waiting, flights, passengers, deposits) in sales)
             {
                 if (!_crew.TryGetValue(mission, out var s)) continue;
                 double reference = s.Info.ReferenceTicketMillions;
@@ -415,6 +461,7 @@ namespace SpaceCompany.Core.Market
                 s.WaitingList = Math.Max(0, waiting);
                 s.Flights = Math.Max(0, flights);
                 s.Passengers = Math.Max(0, passengers);
+                s.DepositsMillions = Math.Max(0, deposits);
             }
             CrewVersion++;
         }

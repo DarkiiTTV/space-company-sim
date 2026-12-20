@@ -542,6 +542,8 @@ namespace SpaceCompany.Core.Save
                 .Set("enginePurchases", market.PlayerEnginePurchasesMillions)
                 .Set("programmes", WriteProgrammes(market))
                 .Set("crew", WriteCrew(market))
+                .Set("servicing", WriteServicing(market))
+                .Set("ground", WriteGround(market))
                 .Set("era", Eras.Id(market.Era))
                 .Set("events", WriteEvents(market))
                 .Set("network", market.Network != null ? WriteNetwork(market.Network) : Json.Null);
@@ -604,7 +606,8 @@ namespace SpaceCompany.Core.Save
                     .Set("ticket", s.TicketMillions)
                     .Set("waiting", s.WaitingList)
                     .Set("flights", s.Flights)
-                    .Set("passengers", s.Passengers));
+                    .Set("passengers", s.Passengers)
+                    .Set("deposits", s.DepositsMillions));
             }
             return Json.Object()
                 .Set("confidence", market.CrewConfidence)
@@ -617,13 +620,134 @@ namespace SpaceCompany.Core.Save
         {
             if (!m.Has("crew")) return;
             var crew = m["crew"];
-            var sales = new List<(CrewMission, double, double, int, int)>();
+            var sales = new List<(CrewMission, double, double, int, int, double)>();
             foreach (var s in crew["sales"].Items)
             {
                 if (!Enum.TryParse(s["mission"].AsString(""), out CrewMission mission)) continue;
-                sales.Add((mission, s["ticket"].AsDouble(), s["waiting"].AsDouble(), s["flights"].AsInt(), s["passengers"].AsInt()));
+                sales.Add((mission, s["ticket"].AsDouble(), s["waiting"].AsDouble(), s["flights"].AsInt(), s["passengers"].AsInt(),
+                    s["deposits"].AsDouble()));
             }
             market.RestoreCrew(crew["confidence"].AsDouble(1), crew["groundedUntil"].AsNullableDate(), crew["lost"].AsInt(), sales);
+        }
+
+        private static Json WriteServicing(ContractMarket market)
+        {
+            var servicers = Json.Array();
+            foreach (var s in market.PlayerServicers)
+            {
+                servicers.Add(Json.Object()
+                    .Set("id", s.Id)
+                    .Set("type", s.Type.ToString())
+                    .Set("name", s.Name)
+                    .Set("status", s.Status.ToString())
+                    .Set("ready", s.ReadyUtc)
+                    .Set("launched", s.LaunchedUtc)
+                    .Set("retire", s.RetireUtc)
+                    .Set("altitudeKm", s.AltitudeKm)
+                    .Set("inclination", s.InclinationDeg)
+                    .Set("uses", s.UsesLeft)
+                    .Set("job", s.JobId)
+                    .Set("value", s.ValueMillions)
+                    .Set("why", s.RetiredWhy));
+            }
+            var jobs = Json.Array();
+            foreach (var j in market.ServiceJobs)
+            {
+                jobs.Add(Json.Object()
+                    .Set("id", j.Id)
+                    .Set("kind", j.Kind.ToString())
+                    .Set("client", j.ClientName)
+                    .Set("country", j.Country)
+                    .Set("target", j.Target)
+                    .Set("altitudeKm", j.AltitudeKm)
+                    .Set("inclination", j.InclinationDeg)
+                    .Set("posted", j.PostedUtc)
+                    .Set("expires", j.ExpiresUtc)
+                    .Set("payment", j.PaymentMillions)
+                    .Set("monthly", j.MonthlyMillions)
+                    .Set("months", j.Months)
+                    .Set("status", j.Status.ToString())
+                    .Set("servicer", j.ServicerId)
+                    .Set("started", j.StartedUtc)
+                    .Set("arrival", j.ArrivalUtc)
+                    .Set("paid", j.MonthsPaid)
+                    .Set("takenBy", j.TakenBy));
+            }
+            return Json.Object()
+                .Set("servicers", servicers)
+                .Set("jobs", jobs)
+                .Set("nextServicer", market.NextServicerId)
+                .Set("nextJob", market.NextServiceJobId);
+        }
+
+        private static void ReadServicing(Json m, ContractMarket market)
+        {
+            if (!m.Has("servicing")) return;
+            var data = m["servicing"];
+            var servicers = new List<Servicer>();
+            foreach (var s in data["servicers"].Items)
+            {
+                if (!Enum.TryParse(s["type"].AsString(""), out ServicerType type)) continue;
+                var servicer = ContractMarket.RestoreServicer(s["id"].AsInt(), type, s["name"].AsString("Servicer"));
+                servicer.Status = s["status"].AsEnum(ServicerStatus.Ready);
+                servicer.ReadyUtc = s["ready"].AsDate();
+                servicer.LaunchedUtc = s["launched"].AsNullableDate();
+                servicer.RetireUtc = s["retire"].AsNullableDate();
+                servicer.AltitudeKm = s["altitudeKm"].AsDouble();
+                servicer.InclinationDeg = s["inclination"].AsDouble();
+                servicer.UsesLeft = s["uses"].AsInt();
+                servicer.JobId = s["job"].AsInt();
+                servicer.ValueMillions = s["value"].AsDouble();
+                servicer.RetiredWhy = s["why"].AsString();
+                servicers.Add(servicer);
+            }
+            var jobs = new List<ServiceJob>();
+            foreach (var j in data["jobs"].Items)
+            {
+                if (!Enum.TryParse(j["kind"].AsString(""), out ServiceJobKind kind)) continue;
+                var posted = j["posted"].AsDate();
+                var job = ContractMarket.RestoreServiceJob(j["id"].AsInt(), kind, j["client"].AsString("Client"), j["country"].AsString(""),
+                    j["target"].AsString(""), j["altitudeKm"].AsDouble(), j["inclination"].AsDouble(), posted, j["expires"].AsDate(posted),
+                    j["payment"].AsDouble(), j["monthly"].AsDouble(), j["months"].AsInt());
+                job.Status = j["status"].AsEnum(ServiceJobStatus.Open);
+                job.ServicerId = j["servicer"].AsInt();
+                job.StartedUtc = j["started"].AsNullableDate();
+                job.ArrivalUtc = j["arrival"].AsNullableDate();
+                job.MonthsPaid = j["paid"].AsInt();
+                job.TakenBy = j["takenBy"].AsString();
+                jobs.Add(job);
+            }
+            market.RestoreServicing(servicers, jobs, data["nextServicer"].AsInt(1), data["nextJob"].AsInt(1));
+        }
+
+        private static Json WriteGround(ContractMarket market)
+        {
+            var stations = Json.Array();
+            foreach (var s in market.GroundStations)
+            {
+                stations.Add(Json.Object()
+                    .Set("site", s.Site.Id)
+                    .Set("ready", s.ReadyUtc)
+                    .Set("antennas", s.Antennas)
+                    .Set("pending", s.PendingAntennas)
+                    .Set("pendingReady", s.PendingReadyUtc));
+            }
+            return Json.Object()
+                .Set("price", market.PassPriceThousands)
+                .Set("stations", stations);
+        }
+
+        private static void ReadGround(Json m, ContractMarket market)
+        {
+            if (!m.Has("ground")) return;
+            var data = m["ground"];
+            var stations = new List<(string, DateTime, int, int, DateTime)>();
+            foreach (var s in data["stations"].Items)
+            {
+                var ready = s["ready"].AsDate();
+                stations.Add((s["site"].AsString(""), ready, s["antennas"].AsInt(1), s["pending"].AsInt(), s["pendingReady"].AsDate(ready)));
+            }
+            market.RestoreGround(data["price"].AsDouble(), stations);
         }
 
         private static Json WriteProgrammes(ContractMarket market)
@@ -1277,6 +1401,8 @@ namespace SpaceCompany.Core.Save
             market.PlayerEnginePurchasesMillions = m["enginePurchases"].AsDouble();
             ReadProgrammes(m, market);
             ReadCrew(m, market);
+            ReadServicing(m, market);
+            ReadGround(m, market);
             ReadEvents(m, market);
             return market;
         }

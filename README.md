@@ -12,10 +12,35 @@ programs, all on a realistic 3D globe.
 
 - Start menu: found your company with a name, a company type, a logo and headquarters you place by
   clicking the globe; pick your starting money. The HQ shows on the globe with your logo
-- **Company types**: launch provider, satellite manufacturer, satellite operator, Earth observation or
-  propulsion company. Each starts with its own science-tree knowledge, a strength (cheaper launches,
-  cheaper satellites, more income, cheaper engines), starting kit and research team. In-space services and
-  ground networks are listed as coming later
+- **Company types**: launch provider, satellite manufacturer, satellite operator, Earth observation,
+  propulsion company, space tourism, in-space services or ground station network. Each starts with its own
+  science-tree knowledge, a strength (cheaper launches, cheaper satellites, more income, cheaper engines, ticket
+  deposits, cheaper servicers, busier antennas), starting kit and research team. The last three are modern
+  businesses: they can't be picked for a 1961 start
+- **Space tourism** (company type): starts with a suborbital capsule, a launch pad near headquarters and the Wayfarer,
+  a small single-stage hopper (three Pip engines, a six-seat capsule past 100 km). Three test flights human-rate it;
+  people sign up from day one and pay a 10% deposit when they do (refunded if they give up, all refunded after an
+  accident), the rest when they fly. Tickets sell 50% better and crewed flights cost 25% less to run. Research booster
+  landing to fly the hopper again, and the orbital crew capsule for trips to orbit and station visits
+- **In-space services** (Servicing in the top bar, for companies that know autonomous docking): build servicers in
+  your satellite factory (or buy them from a maker for 30% more), launch them on your own or a hired rocket from the
+  Launch planner, and send them after jobs. Debris removers (450 kg, 3 captures) bring down dead stages and satellites
+  for space agencies and tow away operators' dead satellites; refuelling tankers (1.2 t, 6 refuels, needs orbital
+  refuelling) top up satellites' tanks; life-extension vehicles (2.3 t, geostationary, 3 clients over 15 years) dock with
+  old geostationary satellites and are paid monthly for five years each. A low-orbit servicer only reaches targets within
+  3 degrees of the plane it was launched into, so the Launch planner aims it at a job's orbit and lists open jobs by
+  plane. Captures go wrong 6% of the time (half with on-orbit servicing): the servicer burns propellant and the client
+  walks away. Jobs come from 2019 on, about one and a half a month, more each year; ones nobody takes go to rivals that
+  know on-orbit servicing. The in-space services type starts with a debris remover built and a debris job waiting
+- **Ground stations** (Ground in the top bar, for companies that know ground stations): build stations at 21 real
+  places from Svalbard and Troll in Antarctica to Singapore, add antennas (up to 12 each), and rent passes to the
+  world's satellites. Satellites are grouped by orbit (polar and sun-synchronous, inclined around 50 degrees,
+  low-inclination, geostationary); each site sees each group as well as its latitude allows, so the Arctic catches
+  most of the market. You set the price of a pass (about $400 going rate); sales depend on price, reputation and other
+  networks' antennas, and are capped by what your antennas can fly. About 2,500 satellites rent ground time in 2027,
+  growing 7% a year, faster than other networks add antennas; the game's own operators' fleets count too. The ground
+  station type starts with two stations (one near home, one in the far north) and fits 20% more passes on each antenna.
+  Stations show on the globe; free sites show too while the Ground panel is open
 - **Logo maker**: badge (5 shapes, 13 symbols including your initials as a monogram, colours, inner ring)
   plus the name in your choice of lettering (geometric, bold, light, slanted, wide, outline), letter
   spacing, accent (underline, swoosh, orbit) and colour, laid out beside or under the badge, or name only.

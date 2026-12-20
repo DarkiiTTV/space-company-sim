@@ -222,8 +222,27 @@ namespace SpaceCompany.Core.Business
                 case CompanyFocus.PropulsionMaker:
                     yield return (FacilityKind.RocketFactory, 1);
                     break;
+                case CompanyFocus.SpaceTourism:
+                    yield return (FacilityKind.RocketFactory, 1);
+                    yield return (FacilityKind.MissionControl, 1);
+                    break;
+                case CompanyFocus.InSpaceServices:
+                    yield return (FacilityKind.SatelliteFactory, 1);
+                    yield return (FacilityKind.MissionControl, 1);
+                    break;
+                case CompanyFocus.GroundNetwork:
+                    yield return (FacilityKind.MissionControl, 1);
+                    break;
             }
         }
+
+        /// <summary>
+        /// What a crewed flight costs besides the rocket: refurbishing the capsule, training, mission control and recovery (and a
+        /// station's fee). A test flight needs the capsule and mission control, but no passengers to train and no station to pay.
+        /// A space tourism company does it for less.
+        /// </summary>
+        public double CrewOperationsMillions(Market.CrewMissionInfo mission, bool test) =>
+            mission.OperationsMillions * (test ? 0.5 : 1) * FocusInfo.CrewOperationsMultiplier;
 
         /// <summary>Launch pads, factories, the research lab and mission control.</summary>
         public Facilities Facilities { get; }

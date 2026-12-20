@@ -252,7 +252,7 @@ namespace SpaceCompany.Core.Research
             Add(Tech.AutomatedProduction, "Automated rocket production", S, 2, 110, 6, "Robots on the line: rockets cost 12% less to build.", Tech.Staging, Tech.FrictionStirWelding);
             Add(Tech.LandingLegs, "Booster landing legs", S, 2, 120, 8, "Legs and grid fins: land the first stage after staging and fly it again. Unlocks booster recovery in the Hangar (roughly 15-25% less payload; a reflight costs a tenth of a new booster).", Tech.AlLiTanks, Tech.ThrottleRestart, Tech.AutonomousLanding);
             Add(Tech.RapidReuse, "Rapid reuse", S, 3, 300, 18, "Boosters built to fly again within days: refurbishment costs less than half as much, and a booster lasts 40 flights instead of 15.", Tech.LandingLegs);
-            Add(Tech.OrbitalRefuelling, "Orbital refuelling", S, 3, 280, 16, "Move propellant between spacecraft in orbit. Needed for fuel depot and Mars transport work.", Tech.CompositeTanks, Tech.AutonomousDocking);
+            Add(Tech.OrbitalRefuelling, "Orbital refuelling", S, 3, 280, 16, "Move propellant between spacecraft in orbit. Needed for fuel depot and Mars transport work, and refuelling tankers in Servicing.", Tech.CompositeTanks, Tech.AutonomousDocking);
             Add(Tech.InSpaceManufacturing, "In-space manufacturing", S, 3, 260, 14, "Factories that work in weightlessness: fibre, crystals, printed parts. Needed for the orbital factory station.", Tech.AutomatedProduction, Tech.StationModules);
             Add(Tech.InflatableHabitats, "Inflatable habitats", S, 4, 380, 20, "Soft-walled modules that pack small and open up huge in space. Needed for Mars habitats, the lunar settlement and the rotating station.", Tech.CompositeStructures, Tech.StationModules);
 
@@ -262,7 +262,7 @@ namespace SpaceCompany.Core.Research
             Add(Tech.ClosedLoopGuidance, "Closed-loop guidance", G, 2, 80, 4, "Steer by what the rocket is actually doing: lose another 50 m/s on the way up.", Tech.AscentProfiles);
             Add(Tech.FaultTolerantAvionics, "Fault-tolerant avionics", G, 2, 90, 5, "Triple computers that outvote a fault: your rockets fail 15% less often.", Tech.Telemetry);
             Add(Tech.RangeAutomation, "Automated range operations", G, 2, 70, 4, "Autonomous flight safety and a smaller launch crew: launch operations cost 25% less.", Tech.Telemetry);
-            Add(Tech.AutonomousDocking, "Autonomous docking", G, 2, 160, 9, "Spacecraft that find and dock with a station by themselves. Needed for station and gateway work, and for station visits in Crew.", Tech.AscentProfiles);
+            Add(Tech.AutonomousDocking, "Autonomous docking", G, 2, 160, 9, "Spacecraft that find and dock with a station by themselves. Needed for station and gateway work, station visits in Crew, and debris removers in Servicing.", Tech.AscentProfiles);
             Add(Tech.AutonomousLanding, "Autonomous landing", G, 2, 110, 8, "Guidance that flies a spent booster back to a landing zone or a ship. Needed for booster recovery; landings go wrong 40% less often.", Tech.AscentProfiles, Tech.ThrottleRestart);
             Add(Tech.DeepSpaceNavigation, "Deep-space navigation", G, 3, 300, 18, "Find your way to the Moon and back. Needed for Lunar Gateway and Moon base work.", Tech.AutonomousDocking);
             Add(Tech.MarsLanding, "Mars entry, descent and landing", G, 4, 420, 22, "Heat shields, supersonic retro-rockets and a precise touchdown on Mars. Needed for Mars landers.", Tech.LunarLander, Tech.DeepSpaceNavigation);
@@ -279,16 +279,16 @@ namespace SpaceCompany.Core.Research
             Add(Tech.HighEfficiencyPower, "High-efficiency power", T, 2, 90, 6, "Satellite part: triple-junction solar cells and better batteries. 30% more capacity, 20% more imaging income.", Tech.DeployableArrays);
             Add(Tech.CollisionAvoidance, "Autonomous collision avoidance", T, 2, 80, 5, "Satellites dodge debris by themselves: every new satellite lasts 10% longer.", Tech.ElectricPropulsion);
             Add(Tech.IonEngines, "High-power ion engines", T, 3, 200, 10, "Satellite part: ion engines with fuel for 15 years of station keeping. Needed for gateway power and propulsion work.", Tech.ElectricPropulsion);
-            Add(Tech.OrbitalServicing, "On-orbit servicing", T, 3, 240, 12, "Tugs that refuel and repair your satellites: every new satellite lasts 20% longer.", Tech.CollisionAvoidance, Tech.AutonomousDocking);
+            Add(Tech.OrbitalServicing, "On-orbit servicing", T, 3, 240, 12, "Tugs that refuel and repair your satellites: every new satellite lasts 20% longer, and your servicers fail to capture half as often.", Tech.CollisionAvoidance, Tech.AutonomousDocking);
             Add(Tech.LunarRelay, "Lunar relay network", T, 3, 300, 16, "Relay satellites around the Moon. Needed for Moon base communications work.", Tech.LaserLinks, Tech.DeepSpaceNavigation);
             Add(Tech.SolarElectricTugs, "Solar-electric tugs", T, 4, 360, 18, "Huge solar arrays driving ion engines for months: slow, cheap cargo to the Moon and Mars. Needed for the Mars sample return orbiter.", Tech.IonEngines, Tech.HighEfficiencyPower);
 
             // Payloads: what satellites carry, and the ground network they talk to.
-            Add(Tech.GroundStations, "Ground stations", Y, 1, 30, 2, "Run your own ground network: imaging earns full income instead of 60%, network gateways cost less.");
+            Add(Tech.GroundStations, "Ground stations", Y, 1, 30, 2, "Run your own ground network: imaging earns full income instead of 60%, network gateways cost less, and you can build stations in Ground.");
             Add(Tech.ScienceRacks, "Microgravity science racks", Y, 1, 30, 2, "Experiment racks and small instruments for space stations. Needed for station science work.", Tech.CubeSats);
             Add(Tech.Imaging, "Imaging and weather payloads", Y, 2, 70, 5, "Earth observation satellites that sell images and weather data.", Tech.SmallBus);
             Add(Tech.Comms, "Communications payloads", Y, 2, 80, 5, "Communications satellites that sell connectivity through your network.", Tech.SmallBus);
-            Add(Tech.NetworkSoftware, "Network operations software", Y, 2, 70, 4, "Self-service apps and automated fault finding: network customer support costs 25% less.", Tech.Comms);
+            Add(Tech.NetworkSoftware, "Network operations software", Y, 2, 70, 4, "Self-service apps and automated fault finding: network customer support costs 25% less, and each ground antenna handles 15% more passes.", Tech.Comms);
             Add(Tech.FrequencyReuse, "Frequency reuse", Y, 2, 100, 6, "Neighbouring beams share frequencies: 10% more network capacity from every satellite.", Tech.Comms);
             Add(Tech.ImageryAnalytics, "Imagery analytics", Y, 2, 80, 5, "Sell answers, not just pictures: imaging satellites earn 20% more.", Tech.Imaging);
             Add(Tech.PhasedArrays, "Phased-array antennas", Y, 2, 100, 6, "Satellite part: beams steered electronically. 35% more capacity, and dishes work lower in the sky, so each satellite covers more ground.", Tech.Comms);

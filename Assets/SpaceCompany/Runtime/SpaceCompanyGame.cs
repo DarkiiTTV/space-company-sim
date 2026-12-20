@@ -48,7 +48,13 @@ namespace SpaceCompany.Runtime
         private static readonly Color ClientSatelliteColor = new Color(0.75f, 0.9f, 1f);
         private static readonly Color CrewCapsuleColor = new Color(0.55f, 1f, 0.7f);
 
+        private static readonly Color GroundStationColor = new Color(0.3f, 1f, 0.85f);
+        private static readonly Color GroundSiteChoiceColor = new Color(0.55f, 0.62f, 0.7f);
+
         private readonly List<GlobeMarker> _siteMarkers = new List<GlobeMarker>();
+        /// <summary>Every place a ground station can go: the company's own stations bright, the rest shown while choosing.</summary>
+        private readonly Dictionary<string, GlobeMarker> _groundMarkers = new Dictionary<string, GlobeMarker>();
+        private string _groundMarkersKey;
         private readonly List<OrbitView> _orbitViews = new List<OrbitView>();
         private readonly List<AscentView> _ascents = new List<AscentView>();
         private readonly Dictionary<AscentView, LaunchRecord> _ascentBoosters = new Dictionary<AscentView, LaunchRecord>();
@@ -232,6 +238,17 @@ namespace SpaceCompany.Runtime
                 _siteMarkers.Add(marker);
             }
 
+            var groundRoot = new GameObject("Ground stations").transform;
+            groundRoot.SetParent(transform, false);
+            foreach (var site in GroundSites.All)
+            {
+                var marker = GlobeMarker.Create(site.Name, GroundSiteChoiceColor, groundRoot, 0.009f);
+                marker.EcefPosition = Wgs84.ToEcef(new GeodeticPosition(site.Position.LatitudeDeg, site.Position.LongitudeDeg, 1_500));
+                marker.Payload = site;
+                marker.gameObject.SetActive(false);
+                _groundMarkers[site.Id] = marker;
+            }
+
             _borders = BordersView.Create(transform);
             if (globeCamera != null) globeCamera.IdleSpinDegPerSecond = 2;
 
@@ -308,6 +325,72 @@ namespace SpaceCompany.Runtime
             return view;
         }
 
+        /// <summary>
+        /// Pays for the rocket and launches a servicer the company has built (it was paid for when ordered). It goes to work in the
+        /// orbit it reaches, or is lost with the rocket.
+        /// </summary>
+        public AscentView LaunchServicer(LaunchPlan plan, RocketBlueprint blueprint, Servicer servicer)
+        {
+            plan = LaunchPlanner.Plan(plan.Site, plan.Rocket, plan.PayloadKg, plan.Target, Clock.NowUtc, AscentLossesFor(blueprint));
+            double altitudeKm = plan.Target.AltitudeM / 1000;
+            string problem = Market?.ServicerLaunchProblem(servicer, altitudeKm) ?? "No market.";
+            if (problem != null) throw new InvalidOperationException(problem);
+            var outcome = Company.RollLaunch(blueprint);
+            string payloadName = $"{servicer.Info.Name} {servicer.Name}";
+            var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, Company.FlightCostMillions(blueprint), PayloadKind.TestMass,
+                ownRocket: !blueprint.IsHired, outcome, 1, null, blueprint, 0);
+            Market.RecordPlayerFlight(blueprint, outcome.Succeeded, Clock.NowUtc);
+            Market.RecordOwnLaunch(outcome.Succeeded);
+            Market.ServicerLaunched(servicer, outcome.Succeeded, altitudeKm, plan.Target.InclinationDeg, Clock.NowUtc);
+
+            string flightName = $"{blueprint.Name} flight {record.FlightNumber}";
+            var view = AscentView.Create(plan, flightName, servicer.Name, _satellitesRoot, outcome);
+            _ascents.Add(view);
+            _ascentOwners[view] = Company.Name;
+            if (record.BoosterLanded != null && outcome.FailedStage != 1) _ascentBoosters[view] = record;
+            _skipLaunchWatch = false;
+            if (Clock.IsPaused) Clock.TogglePause();
+            if (globeCamera != null) globeCamera.FlyTo(plan.Site.Position.LatitudeDeg, plan.Site.Position.LongitudeDeg, 4_000_000);
+            return view;
+        }
+
+        /// <summary>Takes one of the company's own satellites off the globe (a servicer that has finished its work).</summary>
+        public void RemoveCompanySatellite(string name)
+        {
+            for (int i = _orbitViews.Count - 1; i >= 0; i--)
+            {
+                var view = _orbitViews[i];
+                if (_demoViews.Contains(view) || view.Satellite.Name != name || view.Satellite.Owner != Company?.Name) continue;
+                if (SelectedSatellite == view) SelectSatellite(null);
+                _orbitViews.RemoveAt(i);
+                Destroy(view.gameObject);
+            }
+        }
+
+        /// <summary>Ground station dots on the globe that are showing.</summary>
+        public IEnumerable<GlobeMarker> GroundMarkers => _groundMarkers.Values.Where(m => m.gameObject.activeSelf);
+
+        /// <summary>Show every place a ground station could go (while the player is choosing one), not just the company's own.</summary>
+        public bool ShowGroundSiteChoices { get; set; }
+
+        /// <summary>The company's ground stations on the globe, and the other sites while choosing.</summary>
+        private void RefreshGroundMarkers()
+        {
+            var market = State == GameState.Playing ? Market : null;
+            string key = market == null ? "none" : $"{Session}|{market.GroundVersion}|{ShowGroundSiteChoices}";
+            if (key == _groundMarkersKey) return;
+            _groundMarkersKey = key;
+            foreach (var pair in _groundMarkers)
+            {
+                var station = market?.StationAt(pair.Key);
+                bool show = market != null && (station != null || ShowGroundSiteChoices);
+                if (pair.Value.gameObject.activeSelf != show) pair.Value.gameObject.SetActive(show);
+                if (!show) continue;
+                pair.Value.SetColor(station != null ? GroundStationColor : GroundSiteChoiceColor);
+                pair.Value.Label = station != null ? $"{station.Name} ground station ({station.Antennas} antennas)" : $"{pair.Value.name}: free site";
+            }
+        }
+
         /// <summary>Plans a crewed flight (or a test flight of its capsule) on one of the company's rockets from a site, right now.</summary>
         public LaunchPlan PlanCrewFlight(LaunchSite site, RocketBlueprint blueprint, CrewMissionInfo mission)
         {
@@ -341,7 +424,7 @@ namespace SpaceCompany.Runtime
             string payloadName = test ? $"{info.Name} test flight" : $"{info.Name}, {passengers} aboard";
             var outcome = Company.RollLaunch(blueprint);
             var record = Company.RecordLaunch(plan, blueprint.Name, payloadName, Company.FlightCostMillions(blueprint), PayloadKind.TestMass,
-                ownRocket: true, outcome, 1, null, blueprint, CrewOperationsMillions(info, test));
+                ownRocket: true, outcome, 1, null, blueprint, Company.CrewOperationsMillions(info, test));
             Market.RecordPlayerFlight(blueprint, outcome.Succeeded, Clock.NowUtc);
             // The launch escape is decided now too, from the game and flight number, like the launch itself.
             var result = Market.FlyCrew(mission, outcome, test, Clock.NowUtc, Company.CrewEscapeRoll());
@@ -362,8 +445,6 @@ namespace SpaceCompany.Runtime
             return view;
         }
 
-        /// <summary>A test flight needs the capsule and mission control, but no passengers to train and no station to pay.</summary>
-        public static double CrewOperationsMillions(CrewMissionInfo mission, bool test) => mission.OperationsMillions * (test ? 0.5 : 1);
 
         public OrbitView AddSatellite(SatelliteInfo satellite, Color color)
         {
@@ -422,8 +503,8 @@ namespace SpaceCompany.Runtime
             var knownTech = era == GameEra.SpaceRace ? info.StartingTech.Where(t => TechHistory.YearOf(t) <= year).ToList() : null;
             StartCompany(profile, finances, info.CreateRockets(), focus, knownTech, null, company =>
             {
-                // A launch company starts with a small pad at the launch site nearest its headquarters.
-                if (focus == CompanyFocus.LaunchProvider)
+                // A launch or tourism company starts with a small pad at the launch site nearest its headquarters.
+                if (focus == CompanyFocus.LaunchProvider || focus == CompanyFocus.SpaceTourism)
                 {
                     company.Facilities.AddPad(LaunchSiteCatalog.Nearest(profile.Headquarters, year).Id, 1);
                     company.Facilities.MarkStart();
@@ -664,6 +745,7 @@ namespace SpaceCompany.Runtime
                 AutosaveIfDue(now);
                 RefreshEraVisibility(now);
             }
+            RefreshGroundMarkers();
 
             if (sun != null) sun.UpdateSun(now);
 

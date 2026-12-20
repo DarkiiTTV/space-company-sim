@@ -109,6 +109,8 @@ namespace SpaceCompany.Core.Market
                 MoveEngineSalesOutOfBusinessLines();
                 AnnounceProgrammes(startUtc);
                 OpenCrewSales();
+                OpenServicing(startUtc);
+                OpenGroundNetwork(startUtc);
             }
             _nextPostUtc = startUtc.AddDays(NextGapDays());
             Version++;
@@ -889,6 +891,8 @@ namespace SpaceCompany.Core.Market
             MaybeOfferSeries(monthUtc);
             PlaceOrders(monthUtc);
             StepCrew(monthUtc);
+            StepServicing(monthUtc);
+            StepGround(monthUtc);
 
             if (monthUtc.Month == 1)
             {
